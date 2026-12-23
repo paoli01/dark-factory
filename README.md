@@ -2,6 +2,8 @@
 
 Une usine logicielle locale pilotée par GitHub Copilot CLI, sans clé LLM. Tu écris un ticket, tu valides la spec, la boucle code jusqu'au vert, tu relis la PR.
 
+> **État : expérimental.** Flux validé en simulation sous Linux. Pas encore éprouvé avec le vrai Copilot CLI ni sous Windows.
+
 ```mermaid
 flowchart LR
     T[Ticket] --> B[Base verte ?]
@@ -66,3 +68,7 @@ Commence par un ticket de type « Filet de sécurité ». L'agent ajoute des tes
 - L'état vit dans `~/.dark-factory`. Pour nettoyer un ticket : `git worktree remove --force <chemin>`, puis supprimer son dossier dans `runs`.
 
 Prompts à régler : `src/Prompts.cs`.
+
+## Licence
+
+[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD, qui sont installés séparément sous leurs propres licences.
