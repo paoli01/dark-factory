@@ -1,0 +1,8 @@
+[
+  { "name": "sans remise", "args": "9 10", "expected": "90.00" },
+  { "name": "borne 10", "args": "10 10", "expected": "90.00" },
+  { "name": "borne 99", "args": "99 1", "expected": "89.10" },
+  { "name": "borne 100", "args": "100 1", "expected": "80.00" },
+  { "name": "arrondi après remise", "args": "10 0.005", "expected": "0.05" },
+  { "name": "quantité invalide", "args": "0 10", "expected": "invalid input" }
+]

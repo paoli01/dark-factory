@@ -1,0 +1,95 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace DarkFactory;
+
+[JsonConverter(typeof(JsonStringEnumConverter<RunStatus>))]
+public enum RunStatus { Queued, Running, AwaitingSpec, Ready, Published, Failed, Stopped }
+
+[JsonConverter(typeof(JsonStringEnumConverter<Stage>))]
+public enum Stage { Prepare, Spec, Approve, Code, Sensors, Holdout, Review, Publish }
+
+[JsonConverter(typeof(JsonStringEnumConverter<TicketKind>))]
+public enum TicketKind { Feature, SafetyNet }
+
+public record Sensor(string Name, string Command);
+public record HoldoutConfig(string Command, string Cases);
+public record HoldoutCase(string Name, string Args, string? Stdin, string Expected);
+public record ModelConfig(string? Spec, string? Code, string? Review);
+
+/// <summary>factory.json, à la racine du repo cible. Lu hors du worktree : l'agent ne peut pas le modifier.</summary>
+public record FactoryConfig
+{
+    public required List<Sensor> Sensors { get; init; }
+    public HoldoutConfig? Holdout { get; init; }
+    public List<string> Locked { get; init; } = [];
+    public int MaxIterations { get; init; } = 5;
+    public int MaxCreditsPerSession { get; init; } = 100;
+    public int MaxCreditsPerRun { get; init; } = 500;
+    public int AgentTimeoutMinutes { get; init; } = 30;
+    public bool Sandbox { get; init; }
+    public ModelConfig Models { get; init; } = new(null, null, null);
+    public List<string> AllowTools { get; init; } = ["write", "shell(dotnet:*)", "shell(openspec:*)"];
+
+    public static FactoryConfig Load(string repo)
+    {
+        var path = Path.Combine(repo, "factory.json");
+        if (!File.Exists(path)) throw new FactoryException($"factory.json absent de {repo}. Lance setup.ps1 -RepoPath sur ce repo.");
+        try
+        {
+            var c = JsonSerializer.Deserialize<FactoryConfig>(File.ReadAllText(path), Json.Options)!;
+            if (c.Sensors.Count == 0) throw new FactoryException("factory.json : il faut au moins un capteur (sensors).");
+            return c;
+        }
+        catch (JsonException ex) { throw new FactoryException($"factory.json invalide : {ex.Message}"); }
+    }
+}
+
+public record Check(string Name, bool Ok, double Seconds, string Detail);
+
+public class Iteration
+{
+    public int Number { get; set; }
+    public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.Now;
+    public List<Check> Checks { get; set; } = [];
+    public bool Green { get; set; }
+}
+
+public class FactoryRun
+{
+    public required string Id { get; init; }
+    public required string Repo { get; init; }
+    public required string Title { get; init; }
+    public required string Description { get; init; }
+    public TicketKind Kind { get; init; }
+    public bool AllowTestChanges { get; init; }
+    public bool Simulated { get; init; }
+    public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
+    public DateTimeOffset? FinishedAt { get; set; }
+    public RunStatus Status { get; set; }
+    public Stage Stage { get; set; }
+    public string BaseBranch { get; set; } = "";
+    public string BaseCommit { get; set; } = "";
+    public string SpecCommit { get; set; } = "";
+    public string? Error { get; set; }
+    public string? PrUrl { get; set; }
+    public string? ReviewSummary { get; set; }
+    public double Credits { get; set; }
+    public double PremiumRequests { get; set; }
+    public int AgentCalls { get; set; }
+    public List<Iteration> Iterations { get; set; } = [];
+    public string Branch => $"factory/{Id}";
+}
+
+public record NewTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges);
+public record Feedback(string Comment);
+
+public static class Json
+{
+    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+}

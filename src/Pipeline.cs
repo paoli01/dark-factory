@@ -1,0 +1,360 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO.Enumeration;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace DarkFactory;
+
+public partial class Pipeline(Store store, Agent agent)
+{
+    readonly SemaphoreSlim _slot = new(1);
+    readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new();
+
+    // ---------- commandes de l'interface ----------
+
+    public FactoryRun Create(NewTicket t)
+    {
+        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description))
+            throw new FactoryException("Titre et description sont obligatoires.");
+        if (!Directory.Exists(t.Repo)) throw new FactoryException($"Dossier introuvable : {t.Repo}");
+        FactoryConfig.Load(t.Repo);
+        var run = new FactoryRun
+        {
+            Id = $"{Slug(t.Title)}-{DateTime.Now:MMddHHmmss}",
+            Repo = Path.GetFullPath(t.Repo), Title = t.Title.Trim(), Description = t.Description.Trim(),
+            Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Simulated = Shell.Simulated,
+        };
+        store.Save(run);
+        Start(run, async ct => { await Prepare(run, ct); await WriteSpec(run, null, ct); });
+        return run;
+    }
+
+    public void Approve(FactoryRun run)
+    {
+        Require(run, RunStatus.AwaitingSpec);
+        Start(run, async ct =>
+        {
+            var wt = store.Worktree(run);
+            await Commit(wt, $"spec: {run.Title}");
+            run.SpecCommit = await Shell.GitOk(wt, "rev-parse", "HEAD");
+            await Loop(run, ct);
+        });
+    }
+
+    public void Revise(FactoryRun run, string comment)
+    {
+        Require(run, RunStatus.AwaitingSpec);
+        if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Dis ce qu'il faut corriger dans la spec.");
+        Start(run, ct => WriteSpec(run, comment, ct));
+    }
+
+    public void Stop(FactoryRun run) { if (_active.TryGetValue(run.Id, out var cts)) cts.Cancel(); }
+
+    public async Task<FactoryRun> Publish(FactoryRun run)
+    {
+        Require(run, RunStatus.Ready);
+        var wt = store.Worktree(run);
+        if (!(await Shell.Git(wt, "remote", "get-url", "origin")).Ok)
+            throw new FactoryException($"Pas de remote origin. La branche {run.Branch} est prête en local.");
+        await Shell.GitOk(wt, "push", "-u", "origin", run.Branch);
+        var body = Path.Combine(store.Dir(run), "pr.md");
+        await File.WriteAllTextAsync(body, PrBody(run));
+        var pr = await Shell.Exec(new("gh", []), ["pr", "create", "--base", run.BaseBranch, "--head", run.Branch, "--title", run.Title, "--body-file", body], wt, null, default);
+        if (!pr.Ok) throw new FactoryException($"Branche poussée, mais gh n'a pas créé la PR : {pr.Output.Trim()}");
+        run.PrUrl = UrlRegex().Match(pr.Output).Value;
+        run.Status = RunStatus.Published;
+        store.Save(run);
+        return run;
+    }
+
+    static void Require(FactoryRun run, RunStatus s)
+    {
+        if (run.Status != s) throw new FactoryException($"Action impossible : le ticket est à l'état {run.Status}.");
+    }
+
+    void Start(FactoryRun run, Func<CancellationToken, Task> work)
+    {
+        var cts = new CancellationTokenSource();
+        if (!_active.TryAdd(run.Id, cts)) throw new FactoryException("Ce ticket est déjà en cours.");
+        run.Status = RunStatus.Queued;
+        store.Save(run);
+        _ = Task.Run(async () =>
+        {
+            var entered = false;
+            try
+            {
+                await _slot.WaitAsync(cts.Token);
+                entered = true;
+                run.Status = RunStatus.Running;
+                store.Save(run);
+                await work(cts.Token);
+            }
+            catch (OperationCanceledException) { End(run, RunStatus.Stopped, "Arrêté à la demande."); }
+            catch (Exception ex) { End(run, RunStatus.Failed, ex is FactoryException ? ex.Message : ex.ToString()); }
+            finally
+            {
+                if (entered) _slot.Release();
+                _active.TryRemove(run.Id, out _);
+                store.Save(run);
+            }
+        });
+    }
+
+    void End(FactoryRun run, RunStatus status, string? error = null)
+    {
+        run.Status = status;
+        run.Error = error;
+        run.FinishedAt = DateTimeOffset.Now;
+        store.Log(run, error is null ? $"■ {status}" : $"■ {status} : {error}");
+    }
+
+    void Enter(FactoryRun run, Stage stage)
+    {
+        run.Stage = stage;
+        store.Log(run, $"== {stage}");
+        store.Save(run);
+    }
+
+    // ---------- étapes ----------
+
+    async Task Prepare(FactoryRun run, CancellationToken ct)
+    {
+        Enter(run, Stage.Prepare);
+        if (Shell.OpenSpec() is null) throw new FactoryException("OpenSpec introuvable dans le PATH. Lance setup.ps1.");
+        run.BaseBranch = await Shell.GitOk(run.Repo, "rev-parse", "--abbrev-ref", "HEAD");
+        run.BaseCommit = await Shell.GitOk(run.Repo, "rev-parse", "HEAD");
+        if (!(await Shell.Git(run.Repo, "cat-file", "-e", "HEAD:openspec/config.yaml")).Ok)
+            throw new FactoryException("OpenSpec n'est pas commité dans ce repo. Commite le résultat de setup.ps1 puis relance.");
+
+        var wt = store.Worktree(run);
+        Directory.CreateDirectory(Path.GetDirectoryName(wt)!);
+        await Shell.GitOk(run.Repo, "worktree", "add", "-b", run.Branch, wt, run.BaseCommit);
+        var exclude = await Shell.GitOk(wt, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
+        Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
+        if (!File.Exists(exclude) || !File.ReadLines(exclude).Contains(".factory/")) await File.AppendAllTextAsync(exclude, "\n.factory/\n", ct);
+
+        // Une base rouge ferait réparer à l'agent des pannes sans rapport avec le ticket.
+        var failed = (await RunSensors(run, FactoryConfig.Load(run.Repo), ct)).FirstOrDefault(c => !c.Ok);
+        if (failed is not null) throw new FactoryException($"La base est déjà rouge avant toute modification (capteur « {failed.Name} »). Répare-la d'abord.\n{failed.Detail}");
+    }
+
+    async Task WriteSpec(FactoryRun run, string? comment, CancellationToken ct)
+    {
+        Enter(run, Stage.Spec);
+        var cfg = FactoryConfig.Load(run.Repo);
+        var wt = store.Worktree(run);
+        string? problem = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await agent.Ask(run, cfg, "spec", Prompts.Spec(run, comment, problem), cfg.Models.Spec, false, ct);
+            await RestoreOutsideOpenSpec(run, wt);
+            var v = await Shell.Exec(Shell.OpenSpec()!, ["validate", run.Id, "--type", "change", "--strict", "--no-interactive"], wt, l => store.Log(run, "  " + l), ct);
+            if (v.Ok)
+            {
+                run.Stage = Stage.Approve;
+                run.Status = RunStatus.AwaitingSpec;
+                store.Log(run, "⏸ spec valide, en attente de ta validation");
+                return;
+            }
+            problem = v.Output;
+        }
+        throw new FactoryException($"La spec ne passe pas openspec validate après deux essais.\n{Agent.Tail(problem!, 1000)}");
+    }
+
+    async Task Loop(FactoryRun run, CancellationToken ct)
+    {
+        var cfg = FactoryConfig.Load(run.Repo);
+        var wt = store.Worktree(run);
+        string? feedback = null;
+
+        for (var n = 1; n <= cfg.MaxIterations; n++)
+        {
+            var it = new Iteration { Number = n };
+            run.Iterations.Add(it);
+
+            Enter(run, Stage.Code);
+            await agent.Ask(run, cfg, "code", Prompts.Code(run, feedback), cfg.Models.Code, false, ct);
+
+            Enter(run, Stage.Sensors);
+            var violations = await RestoreLocked(run, cfg, wt);
+            if (violations.Count > 0) it.Checks.Add(new($"verrous : {violations.Count} fichier(s) restauré(s)", true, 0, string.Join(", ", violations)));
+            it.Checks.AddRange(await RunSensors(run, cfg, ct));
+            store.Save(run);
+            if (Red(it) is { } red) { feedback = red; continue; }
+
+            if (cfg.Holdout is not null)
+            {
+                Enter(run, Stage.Holdout);
+                var h = await RunHoldout(run, cfg.Holdout, ct);
+                it.Checks.Add(h);
+                store.Save(run);
+                if (!h.Ok) { feedback = h.Detail; continue; }
+            }
+
+            Enter(run, Stage.Review);
+            await Shell.GitOk(wt, "add", "-A");
+            await File.WriteAllTextAsync(Path.Combine(wt, ".factory", "diff.patch"), await Shell.GitOk(wt, "diff", "--cached", run.SpecCommit), ct);
+            var sw = Stopwatch.StartNew();
+            var review = await agent.Ask(run, cfg, "review", Prompts.Review(run), cfg.Models.Review, true, ct);
+            var verdict = VerdictRegex().Matches(review).LastOrDefault()?.Groups[1].Value;
+            run.ReviewSummary = Agent.Tail(review, 4000);
+            it.Checks.Add(new("revue", verdict == "PASS", sw.Elapsed.TotalSeconds, verdict is null ? "Le relecteur n'a pas rendu de verdict." : run.ReviewSummary));
+            store.Save(run);
+            if (verdict != "PASS") { feedback = "Independent review rejected the change:\n" + run.ReviewSummary; continue; }
+
+            it.Green = true;
+            await Finish(run, wt, ct);
+            return;
+        }
+        throw new FactoryException($"Toujours rouge après {cfg.MaxIterations} itérations. Le worktree est conservé : {wt}");
+    }
+
+    async Task Finish(FactoryRun run, string wt, CancellationToken ct)
+    {
+        Enter(run, Stage.Publish);
+        var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], wt, l => store.Log(run, "  " + l), ct);
+        if (!archive.Ok) store.Log(run, "⚠ archivage OpenSpec impossible, à faire à la main avant le merge");
+        await Commit(wt, $"feat: {run.Title}");
+        await File.WriteAllTextAsync(Path.Combine(store.Dir(run), "final.diff"), await Shell.GitOk(wt, "diff", run.BaseCommit, "HEAD", "--", ".", ":(exclude)openspec"), ct);
+        End(run, RunStatus.Ready);
+    }
+
+    // ---------- capteurs et garde-fous ----------
+
+    async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct)
+    {
+        List<Check> checks = [];
+        foreach (var s in cfg.Sensors)
+        {
+            store.Log(run, $"▶ capteur {s.Name} : {s.Command}");
+            var sw = Stopwatch.StartNew();
+            var r = await Shell.Command(s.Command, store.Worktree(run), l => store.Log(run, "  " + l), ct);
+            checks.Add(new(s.Name, r.Ok, sw.Elapsed.TotalSeconds, r.Ok ? "" : Agent.Tail(r.Output, 6000)));
+            store.Log(run, $"{(r.Ok ? "✔" : "✘")} {s.Name}");
+            if (!r.Ok) break;
+        }
+        return checks;
+    }
+
+    /// <summary>L'agent n'apprend que le nombre d'échecs. Le détail va dans holdout.log, réservé à l'humain.</summary>
+    async Task<Check> RunHoldout(FactoryRun run, HoldoutConfig h, CancellationToken ct)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var file = Path.GetFullPath(h.Cases.StartsWith("~/") ? Path.Combine(home, h.Cases[2..]) : h.Cases, run.Repo);
+        if (file.StartsWith(run.Repo + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new FactoryException("Le holdout doit être stocké hors du repo, sinon l'agent peut le lire.");
+        if (!File.Exists(file)) throw new FactoryException($"Holdout introuvable : {file}");
+        var cases = JsonSerializer.Deserialize<List<HoldoutCase>>(await File.ReadAllTextAsync(file, ct), Json.Options)!;
+        if (cases.Count == 0) throw new FactoryException("Le holdout ne contient aucun cas.");
+        var sw = Stopwatch.StartNew();
+        var failed = 0;
+        List<string> report = [$"--- itération {run.Iterations.Count}"];
+        foreach (var c in cases)
+        {
+            var r = await Shell.Command(h.Command.Replace("{args}", c.Args), store.Worktree(run), null, ct, c.Stdin);
+            var ok = Normalize(r.Output) == Normalize(c.Expected);
+            if (!ok) failed++;
+            report.Add($"{(ok ? "OK " : "KO ")} {c.Name} | attendu: {Normalize(c.Expected)} | obtenu: {Normalize(r.Output)}");
+        }
+        await File.AppendAllLinesAsync(Path.Combine(store.Dir(run), "holdout.log"), report, ct);
+        store.Log(run, $"{(failed == 0 ? "✔" : "✘")} holdout : {cases.Count - failed}/{cases.Count}");
+        var detail = failed == 0 ? "" : $"{failed} of {cases.Count} hidden acceptance scenarios fail. They are hidden on purpose: re-read the spec and look for boundaries, rounding and invalid input you missed.";
+        return new($"holdout {cases.Count - failed}/{cases.Count}", failed == 0, sw.Elapsed.TotalSeconds, detail);
+    }
+
+    static string Normalize(string s) => s.Replace("\r\n", "\n").Trim();
+
+    static string? Red(Iteration it)
+    {
+        var red = it.Checks.Where(c => !c.Ok).ToList();
+        return red.Count == 0 ? null : string.Join("\n\n", red.Select(c => $"### {c.Name}\n{c.Detail}"));
+    }
+
+    /// <summary>Restaure tout fichier verrouillé que l'agent a modifié ou supprimé. Ajouter un fichier reste permis.</summary>
+    async Task<List<string>> RestoreLocked(FactoryRun run, FactoryConfig cfg, string wt)
+    {
+        List<string> restored = [];
+        await Shell.GitOk(wt, "add", "-A");
+        foreach (var f in await Changed(wt, run.SpecCommit))
+        {
+            var tasks = f == $"openspec/changes/{run.Id}/tasks.md";
+            var locked = !tasks && (f.StartsWith("openspec/") || f == "factory.json"
+                || run.Kind == TicketKind.SafetyNet
+                || !run.AllowTestChanges && cfg.Locked.Any(p => Glob(p, f)));
+            if (!locked) continue;
+            await Shell.GitOk(wt, "checkout", run.SpecCommit, "--", f);
+            restored.Add(f);
+            store.Log(run, $"🔒 restauré : {f}");
+        }
+        return restored;
+    }
+
+    /// <summary>La phase spec ne doit produire que des fichiers OpenSpec.</summary>
+    async Task RestoreOutsideOpenSpec(FactoryRun run, string wt)
+    {
+        await Shell.GitOk(wt, "add", "-A");
+        await Shell.GitOk(wt, "restore", $"--source={run.BaseCommit}", "--staged", "--worktree", "--", ".", ":(exclude)openspec/changes");
+    }
+
+    static async Task<string[]> Changed(string wt, string from) =>
+        (await Shell.GitOk(wt, "-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=MDT", from))
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    static bool Glob(string pattern, string path) => FileSystemName.MatchesSimpleExpression(pattern.Replace("**", "*"), path);
+
+    static async Task Commit(string wt, string message)
+    {
+        await Shell.GitOk(wt, "add", "-A");
+        if ((await Shell.Git(wt, "diff", "--cached", "--quiet")).Ok) return;
+        await Shell.GitOk(wt, "commit", "-m", message, "-m", "Produced by Dark Factory (GitHub Copilot CLI). Human review required.");
+    }
+
+    // ---------- lecture pour l'interface ----------
+
+    public async Task<string> SpecText(FactoryRun run)
+    {
+        var changes = Path.Combine(store.Worktree(run), "openspec", "changes");
+        if (!Directory.Exists(changes)) return "";
+        var dir = Path.Combine(changes, run.Id);
+        if (!Directory.Exists(dir) && Directory.Exists(Path.Combine(changes, "archive")))
+            dir = Directory.EnumerateDirectories(Path.Combine(changes, "archive"), "*" + run.Id).FirstOrDefault() ?? dir;
+        if (!Directory.Exists(dir)) return "";
+        int Rank(string f) => Path.GetFileName(f) switch { "proposal.md" => 0, "spec.md" => 1, "design.md" => 2, _ => 3 };
+        var parts = await Task.WhenAll(Directory.EnumerateFiles(dir, "*.md", SearchOption.AllDirectories).OrderBy(Rank).ThenBy(f => f)
+            .Select(async f => $"───── {Path.GetRelativePath(dir, f).Replace('\\', '/')} ─────\n\n{await File.ReadAllTextAsync(f)}"));
+        return string.Join("\n\n", parts);
+    }
+
+    public async Task<string> Diff(FactoryRun run)
+    {
+        var final = Path.Combine(store.Dir(run), "final.diff");
+        if (File.Exists(final)) return await File.ReadAllTextAsync(final);
+        var wt = store.Worktree(run);
+        return Directory.Exists(wt) && run.SpecCommit != "" ? (await Shell.Git(wt, "diff", run.SpecCommit, "--", ".", ":(exclude)openspec")).Output : "";
+    }
+
+    static string PrBody(FactoryRun run) => $"""
+        {run.Description}
+
+        ---
+        Produit par Dark Factory avec GitHub Copilot CLI. **À relire par un humain avant merge.**
+
+        - Itérations : {run.Iterations.Count}
+        - Contrôles du dernier passage : {string.Join(", ", run.Iterations[^1].Checks.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}"))}
+        - Coût : {run.Credits:0.##} crédits IA, {run.AgentCalls} sessions
+        """;
+
+    static string Slug(string s)
+    {
+        var ascii = new string([.. s.Normalize(System.Text.NormalizationForm.FormD).Where(c => c < 128)]).ToLowerInvariant();
+        var slug = SlugRegex().Replace(ascii, "-").Trim('-');
+        // OpenSpec exige un nom qui commence par une lettre ; court pour rester sous MAX_PATH.
+        if (slug.Length == 0 || !char.IsLetter(slug[0])) slug = "t-" + slug;
+        return slug[..Math.Min(slug.Length, 24)].Trim('-');
+    }
+
+    [GeneratedRegex("[^a-z0-9]+")] private static partial Regex SlugRegex();
+    [GeneratedRegex(@"VERDICT:\s*(PASS|FAIL)")] private static partial Regex VerdictRegex();
+    [GeneratedRegex(@"https://\S+")] private static partial Regex UrlRegex();
+}

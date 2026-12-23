@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dark Factory</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%2317181a'/><circle cx='8' cy='8' r='4' fill='%23f2b134'/></svg>">
+<style>
+:root{color-scheme:dark;--bg:#141517;--panel:#1c1e20;--raise:#25282a;--line:#35393c;--text:#ece8df;--dim:#a9a69d;
+--lamp:#f2b134;--ok:#83cc95;--bad:#f28272;--mono:"Cascadia Code",Consolas,ui-monospace,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;min-height:100vh;display:grid;grid-template:auto 1fr/290px minmax(0,1fr)}
+header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line)}
+header b{font-size:17px;font-weight:600}
+#notice{color:var(--lamp);font-size:13.5px}
+header button{margin-left:auto}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button.go{background:var(--lamp);border-color:var(--lamp);color:#1b1503;font-weight:600}
+button.go:hover{background:#ffc758}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:2px}
+nav{border-right:1px solid var(--line);padding:12px;overflow:auto}
+nav button{display:block;width:100%;text-align:left;background:none;border-color:transparent;padding:9px 10px;margin-bottom:2px}
+nav button[aria-current=true]{background:var(--raise);border-color:var(--line)}
+nav .t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav small{color:var(--dim);display:flex;align-items:center;gap:7px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
+.dot.run,.dot.wait{background:var(--lamp)}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+main{padding:24px 28px 40px;min-width:0}
+h1{font-size:23px;line-height:1.25;font-weight:600;margin:0 0 4px;text-wrap:balance}
+h2{font-size:16px;font-weight:600;margin:28px 0 8px}
+.meta{color:var(--dim);font-size:13.5px;overflow-wrap:anywhere}
+.head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+/* la ligne de production */
+.track{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));margin:26px 0;padding:0;list-style:none}
+.track li{position:relative;text-align:center;font-size:13px;color:var(--dim)}
+.track li::before{content:"";position:absolute;top:10px;left:-50%;width:100%;height:2px;background:var(--line)}
+.track li:first-child::before{display:none}
+.track i{position:relative;z-index:1;display:block;width:22px;height:22px;margin:0 auto 8px;border-radius:50%;background:var(--bg);border:2px solid var(--line)}
+.track .human i{border-radius:5px}
+.track .done::before,.track .now::before{background:var(--ok)}
+.track .done i{background:var(--ok);border-color:var(--ok)}
+.track .done,.track .now{color:var(--text)}
+.track .now i{background:var(--lamp);border-color:var(--lamp);box-shadow:0 0 0 5px #f2b13426,0 0 26px 6px #f2b13440}
+.track .now.live i{animation:pulse 1.8s ease-in-out infinite}
+.track .bad i{background:var(--bad);border-color:var(--bad);box-shadow:none}
+@keyframes pulse{50%{box-shadow:0 0 0 8px #f2b13414,0 0 34px 10px #f2b13459}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin-bottom:16px}
+.box.ask{border-color:var(--lamp)}
+.box.err{border-color:var(--bad)}
+.box p{margin:0 0 12px;max-width:75ch}.box p:last-child{margin:0}
+.box.err p{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+label{display:block;margin-bottom:14px}label>span{display:block;margin-bottom:4px}
+label small{color:var(--dim);display:block}
+input[type=text],textarea,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea{min-height:130px;resize:vertical}
+.check{display:flex;gap:9px;align-items:baseline}
+form{max-width:680px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:7px 10px 7px 0;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{width:34px;color:var(--dim);font-variant-numeric:tabular-nums}
+.chip{display:inline-block;margin:0 14px 2px 0}.chip.ok{color:var(--ok)}.chip.bad{color:var(--bad)}
+.tabs{display:flex;gap:4px;margin-top:24px}
+.tabs button{background:none;border-color:transparent;border-radius:6px 6px 0 0}
+.tabs button[aria-selected=true]{background:var(--panel);border-color:var(--line);border-bottom-color:var(--panel);position:relative;top:1px}
+pre{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:14px 16px;font:13px/1.55 var(--mono);height:46vh;min-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--lamp)}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--bad);color:#210905;padding:10px 16px;border-radius:6px;max-width:min(700px,90vw);white-space:pre-wrap}
+[hidden]{display:none!important}
+@media (max-width:800px){body{grid-template:auto auto 1fr/1fr}nav{border-right:0;border-bottom:1px solid var(--line);max-height:180px}main{padding:18px 16px}
+.track{grid-template-columns:1fr;gap:10px}.track li{display:flex;gap:12px;text-align:left}.track li::before{display:none}.track i{margin:0}.head{flex-direction:column}}
+</style>
+</head>
+<body>
+<header><b>Dark Factory</b><span id="notice"></span><button id="new">Nouveau ticket</button></header>
+<nav id="runs" aria-label="Tickets"></nav>
+<main id="main"></main>
+<div id="toast" role="alert" hidden></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const STAGES=[['Prepare','Base verte'],['Spec','Spec'],['Approve','Ta validation'],['Code','Code'],['Sensors','Capteurs'],['Holdout','Holdout'],['Review','Revue'],['Publish','Ta PR']];
+const STATUS={Queued:['En file','run'],Running:['En cours','run'],AwaitingSpec:['Spec à valider','wait'],Ready:['Prêt à publier','ok'],Published:['PR ouverte','ok'],Failed:['Échec',"bad"],Stopped:['Arrêté','bad']};
+let state={runs:[],repos:[],tools:{}},current=null,tab='log',tabReq=0;
+
+async function api(path,body){
+  const r=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Dark-Factory':'1'},body:JSON.stringify(body)});
+  if(!r.ok){const e=await r.json().catch(()=>({error:'Erreur '+r.status}));throw new Error(e.error)}
+  return r.headers.get('content-type')?.includes('json')?r.json():r.text();
+}
+let toastTimer;
+function toast(m){$('#toast').textContent=m;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,9000)}
+async function act(btn,fn){btn.disabled=true;try{await fn()}catch(e){toast(e.message)}finally{btn.disabled=false}}
+
+function nav(){
+  $('#runs').innerHTML=state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||'<p class="meta">Aucun ticket.</p>';
+}
+$('#runs').onclick=e=>{const b=e.target.closest('button');if(b)open(b.dataset.id)};
+$('#new').onclick=()=>{current=null;nav();form()};
+
+function form(){
+  const missing=[!state.tools.copilot&&'Copilot CLI',!state.tools.openspec&&'OpenSpec'].filter(Boolean);
+  $('#main').innerHTML=`<h1>Nouveau ticket</h1><p class="meta">Un ticket borné, avec un résultat vérifiable automatiquement.</p>
+  ${missing.length?`<div class="box err"><p>Introuvable : ${missing.join(', ')}. Lance setup.ps1.</p></div>`:''}
+  <form><label><span>Repo</span><input type="text" name="repo" list="repos" required value="${esc(state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist></label>
+  <label><span>Type</span><select name="kind"><option value="Feature">Évolution ou correction</option><option value="SafetyNet">Filet de sécurité : tests de caractérisation, le code ne change pas</option></select></label>
+  <label><span>Titre</span><input type="text" name="title" required maxlength="100"></label>
+  <label><span>Comportement attendu</span><textarea name="description" required></textarea><small>Donne les bornes, les arrondis et les cas d'erreur. Ce que tu ne dis pas sera une hypothèse dans la spec.</small></label>
+  <label class="check"><input type="checkbox" name="tests"><span>Autoriser la modification des tests existants<small>Seulement si le ticket change un comportement déjà testé.</small></span></label>
+  <button class="go">Lancer</button></form>`;
+  $('form').onsubmit=e=>{e.preventDefault();const f=e.target.elements;act($('form .go'),async()=>{
+    const r=await api('runs',{repo:f.repo.value,kind:f.kind.value,title:f.title.value,description:f.description.value,allowTestChanges:f.tests.checked});put(r);open(r.id)})};
+}
+const put=r=>{const i=state.runs.findIndex(x=>x.id===r.id);if(i<0)state.runs.unshift(r);else state.runs[i]=r};
+
+function open(id){
+  current=id;tab=get()?.status==='AwaitingSpec'?'spec':'log';nav();
+  $('#main').innerHTML=`<div id="top"></div><div class="tabs" role="tablist">${[['log','Journal'],['spec','Spec'],['diff','Diff']].map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('')}</div><pre id="view" tabindex="0"></pre>`;
+  $('.tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;view()}};
+  detail();view();
+}
+const get=()=>state.runs.find(r=>r.id===current);
+
+function detail(){
+  const r=get();if(!r)return;
+  const at=STAGES.findIndex(s=>s[0]===r.stage),bad=['Failed','Stopped'].includes(r.status),live=['Running','Queued'].includes(r.status);
+  const draft=$('#fix')?.value,focused=document.activeElement?.id==='fix';
+  const track=STAGES.map(([k,l],i)=>{const done=i<at||r.status==='Published';const now=i===at&&!done;
+    return `<li class="${['Approve','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}</li>`}).join('');
+  let ask='';
+  if(r.status==='AwaitingSpec')ask=`<div class="box ask"><p><b>La spec t'attend.</b> C'est le contrat de l'agent : ce qui n'y est pas ne sera pas vérifié. Elle est gelée dès que tu la valides.</p>
+    <label><span>Correction à demander</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Valider et lancer la boucle</button><button id="revise">Demander la correction</button></div></div>`;
+  if(r.status==='Ready')ask=`<div class="box ask"><p><b>Tout est vert.</b> Relis le diff. La branche <code>${esc(r.branch)}</code> est commitée en local, rien n'a été poussé.</p><button class="go" id="publish">Pousser et ouvrir la PR</button></div>`;
+  if(r.status==='Published')ask=`<div class="box"><p>PR ouverte : ${/^https:/.test(r.prUrl||'')?`<a style="color:var(--lamp)" href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'voir GitHub'}. Le merge te revient.</p></div>`;
+  if(r.error)ask+=`<div class="box err"><p>${esc(r.error)}</p></div>`;
+  const its=r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">L’agent travaille</span>'}</td></tr>`).join('');
+  const cost=r.agentCalls+' session'+(r.agentCalls>1?'s':'')+(r.credits?`, ${r.credits.toLocaleString('fr-FR',{maximumFractionDigits:1})} crédits IA`:'')+(r.premiumRequests?`, ${r.premiumRequests} requêtes premium`:'');
+  $('#top').innerHTML=`<div class="head"><div><h1>${esc(r.title)}</h1><div class="meta">${esc(r.repo)}${r.baseBranch?', depuis '+esc(r.baseBranch):''}. ${r.simulated?'Simulation':cost}</div></div>${live?'<button id="stop">Arrêter</button>':''}</div>
+    <ol class="track">${track}</ol>${ask}${its?`<h2>Itérations</h2><table>${its}</table>`:''}`;
+  if($('#fix')&&draft){$('#fix').value=draft;if(focused)$('#fix').focus()}
+  const on=(id,fn)=>{const b=$('#'+id);if(b)b.onclick=()=>act(b,fn)};
+  on('approve',()=>api(`runs/${r.id}/approve`,{}));
+  on('revise',()=>api(`runs/${r.id}/revise`,{comment:$('#fix').value}));
+  on('stop',()=>api(`runs/${r.id}/stop`,{}));
+  on('publish',()=>api(`runs/${r.id}/publish`,{}));
+}
+const line=(l,k)=>{const c=k==='diff'?(/^(\+\+\+|---|diff|@@)/.test(l)?'h':l[0]==='+'?'a':l[0]==='-'?'d':''):/^(✔|\+)/.test(l)?'a':/^(✘|⚠)/.test(l)?'d':/^(==|▶|⏸|■|─|🔒)/u.test(l)?'h':'';return c?`<span class="${c}">${esc(l)}</span>`:esc(l)};
+async function view(){
+  const req=++tabReq,k=tab;document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===k));
+  let t='';try{t=await api(`runs/${current}/${k}`)}catch(e){t=e.message}
+  if(req!==tabReq||!$('#view'))return;
+  $('#view').innerHTML=t?t.split('\n').map(l=>line(l,k)).join('\n'):'Rien pour le moment.';
+  $('#view').scrollTop=k==='log'?1e9:0;
+}
+async function load(){
+  state=await api('state');
+  $('#notice').textContent=state.simulated?'Simulation : aucun appel à Copilot':'';nav();
+}
+function listen(){
+  const es=new EventSource('/api/events');let first=true;
+  es.onopen=async()=>{if(!first){await load();if(current){detail();view()}}first=false};
+  es.onmessage=m=>{const e=JSON.parse(m.data);
+    if(e.type==='run'){const r=JSON.parse(e.data),old=state.runs.find(x=>x.id===r.id)?.status;put(r);nav();
+      if(r.id===current){detail();if(old!==r.status&&r.status==='AwaitingSpec'){tab='spec';view()}else if(old!==r.status&&r.status==='Ready'){tab='diff';view()}else if(old==='AwaitingSpec'){tab='log';view()}}}
+    else if(e.runId===current&&tab==='log'&&$('#view')){const v=$('#view'),end=v.scrollHeight-v.scrollTop-v.clientHeight<60;
+      if(v.textContent==='Rien pour le moment.')v.textContent='';
+      v.insertAdjacentHTML('beforeend',line(e.data,'log')+'\n');if(end)v.scrollTop=1e9}};
+}
+load().then(()=>{state.runs.length?open(state.runs[0].id):form();listen()}).catch(e=>toast(e.message));
+</script>
+</body>
+</html>

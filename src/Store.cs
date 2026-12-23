@@ -1,0 +1,77 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Threading.Channels;
+
+namespace DarkFactory;
+
+public record Event(string RunId, string Type, string Data);
+
+/// <summary>État sur disque (~/.dark-factory) : pas de base, tout est lisible et supprimable à la main.</summary>
+public class Store
+{
+    readonly ConcurrentDictionary<string, FactoryRun> _runs = new();
+    readonly ConcurrentDictionary<Guid, Channel<Event>> _listeners = new();
+    readonly Lock _io = new();
+
+    public string Home { get; } = Environment.GetEnvironmentVariable("DARK_FACTORY_HOME")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dark-factory");
+
+    public Store()
+    {
+        Directory.CreateDirectory(Path.Combine(Home, "runs"));
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Home, "runs"), "run.json", SearchOption.AllDirectories))
+        {
+            var run = JsonSerializer.Deserialize<FactoryRun>(File.ReadAllText(file), Json.Options)!;
+            _runs[run.Id] = run;
+            if (run.Status is RunStatus.Running or RunStatus.Queued)
+            {
+                run.Status = RunStatus.Stopped;
+                run.Error = "Interrompu par l'arrêt de l'application.";
+                Save(run);
+            }
+        }
+    }
+
+    public IEnumerable<FactoryRun> Runs => _runs.Values.OrderByDescending(r => r.CreatedAt);
+    public FactoryRun? Get(string id) => _runs.GetValueOrDefault(id);
+    public string Dir(FactoryRun r) => Path.Combine(Home, "runs", r.Id);
+    public string Worktree(FactoryRun r) => Path.Combine(Home, "wt", r.Id);
+    public string LogFile(FactoryRun r) => Path.Combine(Dir(r), "journal.log");
+
+    public string[] Repos()
+    {
+        var file = Path.Combine(Home, "repos.txt");
+        return File.Exists(file) ? [.. File.ReadAllLines(file).Select(l => l.Trim()).Where(Directory.Exists).Distinct()] : [];
+    }
+
+    public void Save(FactoryRun run)
+    {
+        _runs[run.Id] = run;
+        string json;
+        lock (_io)
+        {
+            json = JsonSerializer.Serialize(run, Json.Options);
+            Directory.CreateDirectory(Dir(run));
+            File.WriteAllText(Path.Combine(Dir(run), "run.json"), json);
+        }
+        Publish(new(run.Id, "run", json));
+    }
+
+    public void Log(FactoryRun run, string line)
+    {
+        lock (_io) File.AppendAllText(LogFile(run), line + "\n");
+        Publish(new(run.Id, "log", line));
+    }
+
+    void Publish(Event e) { foreach (var c in _listeners.Values) c.Writer.TryWrite(e); }
+
+    public (Guid, ChannelReader<Event>) Subscribe()
+    {
+        var channel = Channel.CreateBounded<Event>(new BoundedChannelOptions(5000) { FullMode = BoundedChannelFullMode.DropOldest });
+        var id = Guid.NewGuid();
+        _listeners[id] = channel;
+        return (id, channel.Reader);
+    }
+
+    public void Unsubscribe(Guid id) => _listeners.TryRemove(id, out _);
+}
