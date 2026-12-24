@@ -1,11 +1,17 @@
 using System.Text.Json;
 using DarkFactory;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 var port = Environment.GetEnvironmentVariable("DARK_FACTORY_PORT") ?? "5199";
 builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
-builder.Services.AddSingleton<Store>().AddSingleton<Agent>().AddSingleton<Pipeline>();
+builder.Services.AddSingleton<Store>().AddSingleton<Settings>().AddSingleton<Engines>().AddSingleton<Agent>().AddSingleton<Pipeline>().AddSingleton<Setup>();
+var secrets = Path.Combine(Store.DefaultHome, "keys", "protection");
+Settings.PrivateDirectory(Path.GetDirectoryName(secrets)!);
+var protection = builder.Services.AddDataProtection().SetApplicationName("DarkFactory").PersistKeysToFileSystem(new(secrets));
+if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
+builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection", LogLevel.Error);
 var app = builder.Build();
 
 // L'application lance des commandes : elle n'écoute qu'en local, refuse les autres Host (DNS rebinding)
@@ -30,15 +36,25 @@ app.UseStaticFiles();
 
 var store = app.Services.GetRequiredService<Store>();
 var pipeline = app.Services.GetRequiredService<Pipeline>();
+var settings = app.Services.GetRequiredService<Settings>();
+var engines = app.Services.GetRequiredService<Engines>();
+var setup = app.Services.GetRequiredService<Setup>();
 
 IResult With(string id, Func<FactoryRun, object?> f) =>
     store.Get(id) is { } run ? Results.Json(f(run) ?? run, Json.Options) : Results.NotFound();
 
-app.MapGet("/api/state", () => Results.Json(new
+app.MapGet("/api/state", async () => Results.Json(new
 {
     runs = store.Runs, repos = store.Repos(), simulated = Shell.Simulated,
-    tools = new { copilot = Shell.Copilot() is not null, openspec = Shell.OpenSpec() is not null },
+    engine = engines.Current()?.Id,
+    engines = Engines.All.Select(e => new { e.Id, e.Label, installed = e.Find() is not null, takesKey = e.KeyVariable is not null, hasKey = settings.HasKey(e), e.KeyPrefixes }),
+    openspec = Shell.OpenSpec() is not null,
+    gitIdentity = (await Shell.Git(store.Home, "config", "user.email")).Ok,
+    setup = setup.State,
 }, Json.Options));
+app.MapPost("/api/setup", (SetupRequest r) => { setup.Start(r); return Results.NoContent(); });
+app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
+app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/runs", (NewTicket t) => Results.Json(pipeline.Create(t), Json.Options));
 app.MapPost("/api/runs/{id}/approve", (string id) => With(id, r => { pipeline.Approve(r); return null; }));
 app.MapPost("/api/runs/{id}/revise", (string id, Feedback f) => With(id, r => { pipeline.Revise(r, f.Comment); return null; }));
@@ -69,6 +85,6 @@ app.MapGet("/api/events", async (HttpContext ctx) =>
     finally { store.Unsubscribe(key); }
 });
 
-Console.WriteLine($"Dark Factory : http://127.0.0.1:{port}{(Shell.Simulated ? "   [SIMULATION, aucun appel à Copilot]" : "")}");
+Console.WriteLine($"Dark Factory : http://127.0.0.1:{port}{(Shell.Simulated ? "   [SIMULATION, aucun appel à un modèle]" : "")}");
 Console.WriteLine($"Données      : {store.Home}");
 app.Run();

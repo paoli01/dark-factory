@@ -26,6 +26,11 @@ public record FactoryConfig
     public int MaxIterations { get; init; } = 5;
     public int MaxCreditsPerSession { get; init; } = 100;
     public int MaxCreditsPerRun { get; init; } = 500;
+    /// <summary>Claude Code : dollars estimés par le CLI.</summary>
+    public double MaxUsdPerSession { get; init; } = 3;
+    public double MaxUsdPerRun { get; init; } = 10;
+    /// <summary>Codex et Gemini n'annoncent pas de prix : tokens hors cache, vérifiés entre deux sessions.</summary>
+    public long MaxTokensPerRun { get; init; } = 2_000_000;
     public int AgentTimeoutMinutes { get; init; } = 30;
     public bool Sandbox { get; init; }
     public ModelConfig Models { get; init; } = new(null, null, null);
@@ -64,6 +69,7 @@ public class FactoryRun
     public TicketKind Kind { get; init; }
     public bool AllowTestChanges { get; init; }
     public bool Simulated { get; init; }
+    public string? Engine { get; init; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset? FinishedAt { get; set; }
     public RunStatus Status { get; set; }
@@ -76,6 +82,8 @@ public class FactoryRun
     public string? ReviewSummary { get; set; }
     public double Credits { get; set; }
     public double PremiumRequests { get; set; }
+    public double Usd { get; set; }
+    public long Tokens { get; set; }
     public int AgentCalls { get; set; }
     public List<Iteration> Iterations { get; set; } = [];
     public string Branch => $"factory/{Id}";

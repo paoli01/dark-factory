@@ -34,17 +34,20 @@ public static class Shell
         return Run(psi, log, ct, stdin);
     }
 
-    public static Task<ExecResult> Exec(Tool tool, IEnumerable<string> args, string cwd, Action<string>? log, CancellationToken ct)
+    public static Task<ExecResult> Exec(Tool tool, IEnumerable<string> args, string cwd, Action<string>? log, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? env = null, string? stdin = null)
     {
         var psi = new ProcessStartInfo { FileName = tool.File, WorkingDirectory = cwd };
         foreach (var a in tool.Head.Concat(args)) psi.ArgumentList.Add(a);
-        return Run(psi, log, ct, null);
+        foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
+        return Run(psi, log, ct, stdin);
     }
 
     static async Task<ExecResult> Run(ProcessStartInfo psi, Action<string>? log, CancellationToken ct, string? stdin)
     {
         psi.RedirectStandardOutput = psi.RedirectStandardError = psi.RedirectStandardInput = true;
         psi.StandardOutputEncoding = psi.StandardErrorEncoding = Encoding.UTF8;
+        psi.StandardInputEncoding = new UTF8Encoding(false);
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
         psi.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
@@ -92,6 +95,8 @@ public static class Shell
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         foreach (var dir in dirs)
         {
+            // VS Code y pose un faux « copilot » qui propose seulement d'installer le vrai.
+            if (dir.Contains("globalStorage", StringComparison.OrdinalIgnoreCase)) continue;
             if (!Win)
             {
                 if (File.Exists(Path.Combine(dir, name))) return new(Path.Combine(dir, name), []);
@@ -105,17 +110,15 @@ public static class Shell
             using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
             var bin = doc.RootElement.GetProperty("bin");
             var script = bin.ValueKind == JsonValueKind.String ? bin.GetString() : bin.GetProperty(name).GetString();
-            return new("node", [Path.GetFullPath(Path.Combine(root, script!))]);
+            var target = Path.GetFullPath(Path.Combine(root, script!));
+            // Claude Code publie un binaire natif, les autres un script node.
+            return target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? new(target, []) : new("node", [target]);
         }
         return null;
     }
 
-    public static Tool? Copilot()
-    {
-        // Mode simulation : DARK_FACTORY_AGENT pointe vers un script node qui imite Copilot CLI.
-        var fake = Environment.GetEnvironmentVariable("DARK_FACTORY_AGENT");
-        return string.IsNullOrEmpty(fake) ? FindNpmTool("copilot", "@github/copilot") : new("node", [fake]);
-    }
+    /// <summary>Mode simulation : DARK_FACTORY_AGENT pointe vers un script node qui imite Copilot CLI.</summary>
+    public static Tool? FakeAgent() => Simulated ? new("node", [Environment.GetEnvironmentVariable("DARK_FACTORY_AGENT")!]) : null;
 
     public static bool Simulated => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DARK_FACTORY_AGENT"));
 

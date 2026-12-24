@@ -1,65 +1,61 @@
-using System.Text.Json;
-
 namespace DarkFactory;
 
-/// <summary>Un appel = une session Copilot CLI neuve. Le contexte ne s'accumule pas d'une itération à l'autre.</summary>
-public class Agent(Store store)
+/// <summary>Un appel = une session neuve du CLI choisi. Le contexte ne s'accumule pas d'une itération à l'autre.</summary>
+public class Agent(Store store, Settings settings)
 {
-    static readonly string[] AlwaysDenied =
-        ["shell(git push)", "shell(git commit)", "shell(git reset)", "shell(git checkout)", "shell(git worktree)", "shell(gh:*)", "shell(npm publish)", "shell(dotnet nuget)"];
-
     public async Task<string> Ask(FactoryRun run, FactoryConfig cfg, string role, string prompt, string? model, bool readOnly, CancellationToken ct)
     {
-        if (run.Credits >= cfg.MaxCreditsPerRun)
-            throw new FactoryException($"Budget du ticket atteint : {run.Credits:0.#} crédits sur {cfg.MaxCreditsPerRun}.");
-        var tool = Shell.Copilot() ?? throw new FactoryException("Copilot CLI introuvable dans le PATH. Lance setup.ps1.");
+        CheckBudget(run, cfg);
+        var engine = Engines.Get(run.Engine);
+        var tool = Shell.FakeAgent() ?? engine.Find() ?? throw new FactoryException($"{engine.Label} introuvable dans le PATH. Lance l'installation.");
 
         var wt = store.Worktree(run);
         run.AgentCalls++;
-        var name = $"{run.AgentCalls:00}-{role}";
+        var call = new AgentCall(wt, store.Dir(run), $"{run.AgentCalls:00}-{role}", string.IsNullOrWhiteSpace(model) ? null : model, readOnly, cfg, cfg.MaxUsdPerRun - run.Usd);
         // Le prompt passe par un fichier : pas de limite de longueur de ligne de commande, et il reste auditable.
         Directory.CreateDirectory(Path.Combine(wt, ".factory"));
         await File.WriteAllTextAsync(Path.Combine(wt, ".factory", "prompt.md"), prompt, ct);
-        await File.WriteAllTextAsync(Path.Combine(store.Dir(run), name + ".prompt.md"), prompt, ct);
-        var usage = Path.Combine(store.Dir(run), name + ".usage.json");
+        await File.WriteAllTextAsync(call.File(".prompt.md"), prompt, ct);
 
-        List<string> args =
-        [
-            "-p", "Read the file .factory/prompt.md and carry out exactly what it asks.",
-            "--no-ask-user", "--no-color", "--no-auto-update",
-            "--max-ai-credits", Math.Max(30, cfg.MaxCreditsPerSession).ToString(),
-            "--usage-output-file", usage,
-        ];
-        if (!string.IsNullOrWhiteSpace(model)) { args.Add("--model"); args.Add(model); }
-        if (cfg.Sandbox) args.Add("--sandbox");
-        if (readOnly) args.Add("--deny-tool=write");
-        else args.AddRange(cfg.AllowTools.Select(t => $"--allow-tool={t}"));
-        args.AddRange(AlwaysDenied.Select(t => $"--deny-tool={t}"));
-
-        store.Log(run, $"▶ agent {role}{(model is null ? "" : $" ({model})")}");
+        store.Log(run, $"▶ agent {role} : {engine.Label}{(call.Model is null ? "" : $" ({call.Model})")}");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(cfg.AgentTimeoutMinutes));
+        var lines = new List<string>();
+        void OnLine(string line)
+        {
+            lock (lines) lines.Add(line);
+            if (engine.Render(line) is { } text) foreach (var l in text.Split('\n')) store.Log(run, "  " + l.TrimEnd('\r'));
+        }
+        AgentResult Parse() { lock (lines) return engine.Parse(call, string.Join('\n', lines)); }
+
         ExecResult result;
-        try { result = await Shell.Exec(tool, args, wt, l => store.Log(run, "  " + l), timeout.Token); }
+        AgentResult answer;
+        try { result = await Shell.Exec(tool, engine.Args(call), wt, OnLine, timeout.Token, new Dictionary<string, string>([.. engine.Environment(call), .. settings.Environment(engine)]), engine.Stdin(call)); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new FactoryException($"L'agent {role} a dépassé {cfg.AgentTimeoutMinutes} minutes.");
         }
-        finally { ReadUsage(run, usage); }
+        finally
+        {
+            answer = Parse();
+            run.Credits += answer.Usage.Credits;
+            run.PremiumRequests += answer.Usage.PremiumRequests;
+            run.Usd += answer.Usage.Usd;
+            run.Tokens += answer.Usage.Tokens;
+            store.Save(run);
+        }
 
-        if (!result.Ok) throw new FactoryException($"Copilot CLI a échoué ({role}, code {result.Code}) : {Tail(result.Output, 600)}");
-        return result.Output;
+        if (!result.Ok || answer.Error is not null)
+            throw new FactoryException($"{engine.Label} a échoué ({role}, code {result.Code}) : {Tail(answer.Error ?? result.Output, 600)}");
+        return answer.Text;
     }
 
-    void ReadUsage(FactoryRun run, string file)
+    static void CheckBudget(FactoryRun run, FactoryConfig cfg)
     {
-        if (File.Exists(file))
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            if (doc.RootElement.TryGetProperty("totalNanoAiu", out var nano)) run.Credits += nano.GetDouble() / 1e9;
-            if (doc.RootElement.TryGetProperty("totalPremiumRequestCost", out var prem)) run.PremiumRequests += prem.GetDouble();
-        }
-        store.Save(run);
+        string? over = run.Credits >= cfg.MaxCreditsPerRun ? $"{run.Credits:0.#} crédits sur {cfg.MaxCreditsPerRun}"
+            : run.Usd >= cfg.MaxUsdPerRun ? $"{run.Usd:0.00} $ sur {cfg.MaxUsdPerRun:0.00} $"
+            : run.Tokens >= cfg.MaxTokensPerRun ? $"{run.Tokens} tokens sur {cfg.MaxTokensPerRun}" : null;
+        if (over is not null) throw new FactoryException($"Budget du ticket atteint : {over}.");
     }
 
     public static string Tail(string s, int max) => s.Trim() is var t && t.Length <= max ? t : "…" + t[^max..];

@@ -12,6 +12,9 @@
   "maxIterations": 5,
   "maxCreditsPerSession": 100,
   "maxCreditsPerRun": 500,
-  // null = modèle par défaut de Copilot. Idéalement, un modèle différent pour la revue.
+  "maxUsdPerSession": 3,
+  "maxUsdPerRun": 10,
+  "maxTokensPerRun": 2000000,
+  // null = modèle par défaut du moteur choisi. Idéalement, un modèle différent pour la revue.
   "models": { "spec": null, "code": null, "review": null }
 }

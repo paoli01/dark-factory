@@ -13,7 +13,8 @@ public class Store
     readonly ConcurrentDictionary<Guid, Channel<Event>> _listeners = new();
     readonly Lock _io = new();
 
-    public string Home { get; } = Environment.GetEnvironmentVariable("DARK_FACTORY_HOME")
+    public string Home { get; } = DefaultHome;
+    public static string DefaultHome { get; } = Environment.GetEnvironmentVariable("DARK_FACTORY_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dark-factory");
 
     public Store()
@@ -63,7 +64,7 @@ public class Store
         Publish(new(run.Id, "log", line));
     }
 
-    void Publish(Event e) { foreach (var c in _listeners.Values) c.Writer.TryWrite(e); }
+    public void Publish(Event e) { foreach (var c in _listeners.Values) c.Writer.TryWrite(e); }
 
     public (Guid, ChannelReader<Event>) Subscribe()
     {

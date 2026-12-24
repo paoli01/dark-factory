@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace DarkFactory;
 
-public partial class Pipeline(Store store, Agent agent)
+public partial class Pipeline(Store store, Agent agent, Engines engines)
 {
     readonly SemaphoreSlim _slot = new(1);
     readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new();
@@ -19,11 +19,12 @@ public partial class Pipeline(Store store, Agent agent)
             throw new FactoryException("Titre et description sont obligatoires.");
         if (!Directory.Exists(t.Repo)) throw new FactoryException($"Dossier introuvable : {t.Repo}");
         FactoryConfig.Load(t.Repo);
+        var engine = engines.Current() ?? throw new FactoryException("Aucun moteur installé. Ouvre Installation.");
         var run = new FactoryRun
         {
             Id = $"{Slug(t.Title)}-{DateTime.Now:MMddHHmmss}",
             Repo = Path.GetFullPath(t.Repo), Title = t.Title.Trim(), Description = t.Description.Trim(),
-            Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Simulated = Shell.Simulated,
+            Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Simulated = Shell.Simulated, Engine = engine.Id,
         };
         store.Save(run);
         Start(run, async ct => { await Prepare(run, ct); await WriteSpec(run, null, ct); });
@@ -36,7 +37,7 @@ public partial class Pipeline(Store store, Agent agent)
         Start(run, async ct =>
         {
             var wt = store.Worktree(run);
-            await Commit(wt, $"spec: {run.Title}");
+            await Commit(run, wt, $"spec: {run.Title}");
             run.SpecCommit = await Shell.GitOk(wt, "rev-parse", "HEAD");
             await Loop(run, ct);
         });
@@ -215,7 +216,7 @@ public partial class Pipeline(Store store, Agent agent)
         Enter(run, Stage.Publish);
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], wt, l => store.Log(run, "  " + l), ct);
         if (!archive.Ok) store.Log(run, "⚠ archivage OpenSpec impossible, à faire à la main avant le merge");
-        await Commit(wt, $"feat: {run.Title}");
+        await Commit(run, wt, $"feat: {run.Title}");
         await File.WriteAllTextAsync(Path.Combine(store.Dir(run), "final.diff"), await Shell.GitOk(wt, "diff", run.BaseCommit, "HEAD", "--", ".", ":(exclude)openspec"), ct);
         End(run, RunStatus.Ready);
     }
@@ -303,11 +304,11 @@ public partial class Pipeline(Store store, Agent agent)
 
     static bool Glob(string pattern, string path) => FileSystemName.MatchesSimpleExpression(pattern.Replace("**", "*"), path);
 
-    static async Task Commit(string wt, string message)
+    static async Task Commit(FactoryRun run, string wt, string message)
     {
         await Shell.GitOk(wt, "add", "-A");
         if ((await Shell.Git(wt, "diff", "--cached", "--quiet")).Ok) return;
-        await Shell.GitOk(wt, "commit", "-m", message, "-m", "Produced by Dark Factory (GitHub Copilot CLI). Human review required.");
+        await Shell.GitOk(wt, "commit", "-m", message, "-m", $"Produced by Dark Factory ({Engines.Get(run.Engine).Label}). Human review required.");
     }
 
     // ---------- lecture pour l'interface ----------
@@ -338,12 +339,15 @@ public partial class Pipeline(Store store, Agent agent)
         {run.Description}
 
         ---
-        Produit par Dark Factory avec GitHub Copilot CLI. **À relire par un humain avant merge.**
+        Produit par Dark Factory avec {Engines.Get(run.Engine).Label}. **À relire par un humain avant merge.**
 
         - Itérations : {run.Iterations.Count}
         - Contrôles du dernier passage : {string.Join(", ", run.Iterations[^1].Checks.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}"))}
-        - Coût : {run.Credits:0.##} crédits IA, {run.AgentCalls} sessions
+        - Coût : {Cost(run)}{run.AgentCalls} sessions
         """;
+
+    static string Cost(FactoryRun r) =>
+        (r.Credits > 0 ? $"{r.Credits:0.##} crédits IA, " : "") + (r.Usd > 0 ? $"{r.Usd:0.00} $ estimés, " : "") + (r.Tokens > 0 ? $"{r.Tokens} tokens hors cache, " : "");
 
     static string Slug(string s)
     {
