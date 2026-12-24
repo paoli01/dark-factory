@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace DarkFactory;
 
 /// <summary>Repo : null = outils seulement. Demo = crée le repo de démo.</summary>
-public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail, bool New = false);
+public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail, bool New = false, string? Open = null);
 
 /// <summary>L'installation depuis l'interface. Tout le travail est dans setup.ps1 : un seul chemin à maintenir.</summary>
 public class Setup(Store store, Settings settings)
@@ -51,6 +51,7 @@ public class Setup(Store store, Settings settings)
                 if (r.Demo) args.Add("-Demo");
                 else if (r.Repo is not null) args.AddRange(["-RepoPath", Path.GetFullPath(r.Repo)]);
                 if (r.New) args.Add("-New");
+                if (r.Open is "vscode" or "vs" or "both") args.AddRange(["-Open", r.Open]);
                 var shell = OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh";
                 var result = await Shell.Exec(new(shell, []), args, store.Home, Log, CancellationToken.None, engine is null ? null : settings.Environment(engine));
                 if (result.Code == 127) Log(result.Output);

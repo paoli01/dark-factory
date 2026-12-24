@@ -8,6 +8,7 @@
   .\setup.ps1 -RepoPath C:\src\MonApp         # équipe un repo existant
   .\setup.ps1 -Demo -Engine claude            # copilot, claude, codex ou gemini
   .\setup.ps1 -Demo -Engine ide               # Copilot dans VS Code ou Visual Studio, sans aucun CLI
+  .\setup.ps1 -Demo -Engine ide -Open vscode  # puis ouvre le repo : vscode, vs ou both
   .\setup.ps1 -RepoPath C:\src\Neuf -New      # crée un projet .NET vide, prêt pour l'usine
   .\setup.ps1 -Demo -InstallMissing           # installe aussi git, Node, .NET... via winget
 #>
@@ -18,6 +19,8 @@ param(
     [ValidateSet('auto', 'copilot', 'claude', 'codex', 'gemini', 'ide')][string]$Engine = 'auto',
     [switch]$Demo,
     [switch]$New,
+    # Ouvre le repo à la fin.
+    [ValidateSet('none', 'vscode', 'vs', 'both')][string]$Open = 'none',
     [switch]$CheckOnly,
     [switch]$InstallMissing,
     [switch]$SkipBmad,
@@ -85,6 +88,25 @@ if ($Engine -eq 'auto') {
 $Ide = $Engine -eq 'ide'
 $E = if ($Ide) { @{ Label = 'Copilot dans l''IDE' } } else { $Engines[$Engine] }
 Write-Host "Moteur : $($E.Label)   (pour en changer : -Engine copilot|claude|codex|gemini|ide)"
+
+function OpenVsCode($Path) {
+    $exe = @("$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe", "$env:ProgramFiles\Microsoft VS Code\Code.exe") |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $exe) { $exe = Get-Command code -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source }
+    if (-not $exe) { Warn 'VS Code est introuvable, ouvre le repo à la main'; return }
+    Start-Process $exe -ArgumentList "`"$Path`""
+    Ok 'VS Code ouvert sur le repo'
+}
+function OpenVisualStudio($Path) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    # 18 = Visual Studio 2026. Les versions d'avant ne lisent pas les agents du repo.
+    $exe = if (Test-Path $vswhere) { & $vswhere -latest -prerelease -version '[18.0,' -property productPath | Select-Object -First 1 }
+    if (-not $exe) { Warn 'Visual Studio 2026 est introuvable, ouvre le repo à la main'; return }
+    $sln = Get-ChildItem $Path -File | Where-Object { $_.Extension -in '.slnx', '.sln' } | Select-Object -First 1
+    $target = if ($sln) { $sln.FullName } else { $Path }
+    Start-Process $exe -ArgumentList "`"$target`""
+    Ok "Visual Studio ouvert sur $(Split-Path $target -Leaf)"
+}
 
 # ---------------------------------------------------------------- 1. prérequis
 Step '1. Prérequis'
@@ -292,6 +314,18 @@ finally { Pop-Location }
 $repos = Join-Path $FactoryHome 'repos.txt'
 $known = @($RepoPath) + @(if (Test-Path $repos) { Get-Content $repos -Encoding UTF8 }) | Select-Object -Unique
 WriteUtf8 $repos (($known -join "`n") + "`n")
+
+if ($Open -ne 'none') {
+    Step '5. Ouverture'
+    # L'éditeur n'a pas à hériter de la clé API que l'interface a donnée à ce script.
+    if ($E.Key) { Remove-Item "env:$($E.Key)" -ErrorAction SilentlyContinue }
+    try {
+        if ($Open -in 'vscode', 'both') { OpenVsCode $RepoPath }
+        if ($Open -in 'vs', 'both') { OpenVisualStudio $RepoPath }
+    }
+    # Le repo est prêt : un éditeur qui ne s'ouvre pas n'est pas un échec d'installation.
+    catch { Warn "L'éditeur ne s'est pas ouvert : $($_.Exception.Message)" }
+}
 
 Step 'Terminé.'
 if (-not $Demo -and -not $New) { Write-Host '  Relis puis commite factory.json, openspec/, .agents/, skills-lock.json, et .github/ et .dark-factory/ s''ils ont été ajoutés : l''usine part du dernier commit.' }
