@@ -55,6 +55,14 @@ app.MapGet("/api/state", async () => Results.Json(new
     setup = setup.State,
 }, Json.Options));
 app.MapPost("/api/setup", (SetupRequest r) => { setup.Start(r); return Results.NoContent(); });
+app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Select(e => new { e.Id, e.Label, e.Note }), Json.Options));
+app.MapPost("/api/open", async (OpenRequest r) =>
+{
+    // Seulement un repo préparé par l'usine : cette route lance un programme.
+    if (!store.Repos().Contains(r.Repo)) throw new FactoryException("Ce repo n'a pas été préparé par l'usine.");
+    await Editors.Open(r.Editor, r.Repo);
+    return Results.NoContent();
+});
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/runs", (NewTicket t) => Results.Json(pipeline.Create(t), Json.Options));

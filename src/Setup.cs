@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace DarkFactory;
 
 /// <summary>Repo : null = outils seulement. Demo = crée le repo de démo.</summary>
-public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail, bool New = false, string? Open = null);
+public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail, bool New = false);
 
 /// <summary>L'installation depuis l'interface. Tout le travail est dans setup.ps1 : un seul chemin à maintenir.</summary>
 public class Setup(Store store, Settings settings)
@@ -13,8 +13,9 @@ public class Setup(Store store, Settings settings)
     bool _running;
     bool? _ok;
     string? _engine;
+    bool _repo;
 
-    public object State { get { lock (_gate) return new { running = _running, ok = _ok, engine = _engine, log = string.Join('\n', _log) }; } }
+    public object State { get { lock (_gate) return new { running = _running, ok = _ok, engine = _engine, repo = _repo, log = string.Join('\n', _log) }; } }
 
     public void Start(SetupRequest r)
     {
@@ -34,7 +35,7 @@ public class Setup(Store store, Settings settings)
         lock (_gate)
         {
             if (_running) throw new FactoryException("Une installation est déjà en cours.");
-            _running = true; _ok = null; _engine = engine?.Id ?? Engines.Ide; _log.Clear();
+            _running = true; _ok = null; _engine = engine?.Id ?? Engines.Ide; _repo = r.Demo || r.Repo is not null; _log.Clear();
         }
         _ = Task.Run(async () =>
         {
@@ -51,7 +52,6 @@ public class Setup(Store store, Settings settings)
                 if (r.Demo) args.Add("-Demo");
                 else if (r.Repo is not null) args.AddRange(["-RepoPath", Path.GetFullPath(r.Repo)]);
                 if (r.New) args.Add("-New");
-                if (r.Open is "vscode" or "vs" or "both") args.AddRange(["-Open", r.Open]);
                 var shell = OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh";
                 var result = await Shell.Exec(new(shell, []), args, store.Home, Log, CancellationToken.None, engine is null ? null : settings.Environment(engine));
                 if (result.Code == 127) Log(result.Output);

@@ -76,6 +76,12 @@ pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--lamp)}
 .pick label:has(:focus-visible){outline:2px solid var(--lamp);outline-offset:2px}
 .pick input{position:absolute;opacity:0}
 input[type=password]{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:22px 24px;width:min(440px,calc(100vw - 32px))}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 4px;font-size:18px}
+dialog button{display:block;width:100%;text-align:left;margin-top:10px;padding:11px 14px}
+dialog button small{display:block;color:var(--dim)}
+dialog button[data-close]{background:none;text-align:center}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--bad);color:#210905;padding:10px 16px;border-radius:6px;max-width:min(700px,90vw);white-space:pre-wrap}
 [hidden]{display:none!important}
 @media (max-width:800px){body{grid-template:auto auto 1fr/1fr}nav{border-right:0;border-bottom:1px solid var(--line);max-height:180px}main{padding:18px 16px}
@@ -86,6 +92,7 @@ input[type=password]{width:100%;background:var(--bg);border:1px solid var(--line
 <header><b>Dark Factory</b><span id="notice"></span><button id="engine"></button><button id="new">Nouveau ticket</button></header>
 <nav id="runs" aria-label="Tickets"></nav>
 <main id="main"></main>
+<dialog id="editors"></dialog>
 <div id="toast" role="alert" hidden></div>
 <script>
 const $=(s,r=document)=>r.querySelector(s);
@@ -112,14 +119,26 @@ $('#engine').onclick=()=>{current=null;nav();install()};
 const IDE={id:'ide',label:'Copilot dans l’IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
 const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
 
+async function chooseEditor(){
+  const repo=state.repos[0],d=$('#editors');if(!repo||d.open)return;
+  const list=await api('editors');
+  d.innerHTML=`<h2>Le repo est prêt. L'ouvrir maintenant ?</h2><p class="meta">${esc(repo)}</p>
+  ${list.map(e=>`<button type="button" data-editor="${esc(e.id)}"><b>${esc(e.label)}</b>${e.note?`<small>${esc(e.note)}</small>`:''}</button>`).join('')||'<p>Aucun IDE trouvé sur ce poste. Ouvre ce dossier dans le tien.</p>'}
+  <button type="button" data-close>Ne rien ouvrir</button>`;
+  d.onclick=e=>{const b=e.target.closest('button');if(!b)return;if('close' in b.dataset)return d.close();
+    act(b,async()=>{await api('open',{editor:b.dataset.editor,repo});d.close()})};
+  d.showModal();
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-open]'))chooseEditor().catch(x=>toast(x.message))});
+
 function chat(){
   const repo=state.repos[0];
   return `<div class="box ask"><p><b>${repo?'Le repo est prêt. La suite se passe dans ton IDE.':'Les outils sont prêts. Il reste à préparer un repo dans Installation.'}</b></p>${repo?`
-  <p>1. S'il ne s'est pas ouvert tout seul, ouvre <code>${esc(repo)}</code> dans VS Code ou Visual Studio 2026. VS Code demande si tu fais confiance au dossier : accepte, sinon les garde-fous ne tournent pas.</p>
+  <p>1. Ouvre <code>${esc(repo)}</code> dans VS Code ou Visual Studio 2026. VS Code demande si tu fais confiance au dossier : accepte, sinon les garde-fous ne tournent pas.</p>
   <p>2. Dans le chat Copilot, choisis l'agent « Dark Factory » dans la liste des agents.</p>
   <p>3. Écris ton ticket. L'agent rédige la spec, attend ton accord, code, puis fait contrôler son travail par l'usine.</p>
   <p>4. Quand il demande à lancer <code>factory approve</code>, c'est ta validation : accepte seulement après avoir relu la spec.</p>
-  <a href="vscode://file/${encodeURI(repo.replace(/\\/g,'/').replace(/^\//,''))}"><button type="button" class="go">Ouvrir dans VS Code</button></a>`:''}</div>`;
+  <button type="button" class="go" data-open>Ouvrir dans un IDE</button>`:''}</div>`;
 }
 
 function install(){
@@ -131,7 +150,6 @@ function install(){
   ${state.gitIdentity?'':`<label><span>Ton nom, pour signer les commits</span><input type="text" name="gitName" required></label><label><span>Ton email</span><input type="text" name="gitEmail" required></label>`}
   <label><span>Repo à préparer</span><select name="target"><option value="demo">Un repo de démo</option><option value="new">Un nouveau projet .NET</option><option value="repo">Un de mes repos</option><option value="none">Aucun, seulement les outils</option></select></label>
   <label id="path" hidden><span>Dossier du repo</span><input type="text" name="repo" placeholder="C:\\src\\MonApp"><small id="pathhelp"></small></label>
-  <label id="openrow"><span>Ouvrir à la fin</span><select name="open"><option value="vscode">VS Code</option><option value="vs">Visual Studio 2026</option><option value="both">Les deux</option><option value="none">Ne rien ouvrir</option></select></label>
   <p class="meta">Installe aussi ce qui manque parmi git, Node, gh et uv. <span id="testhelp"></span></p>
   <button class="go" ${s.running?'disabled':''}>Installer et tester</button></form>
   <div id="result" aria-live="polite" style="margin-top:16px"></div><pre id="setuplog" tabindex="0" style="border-radius:8px" ${s.log?'':'hidden'}></pre>`;
@@ -141,7 +159,7 @@ function install(){
     $('#keyrow').hidden=!!e?.ide;$('#account').hidden=!!e?.ide;$('#login').hidden=!e?.installed;
     $('#testhelp').textContent=e?.ide?'L’usine ajoute ses agents et ses contrôles au repo. Tu travailles ensuite dans le chat Copilot.':'Un court appel au modèle vérifie que l’agent répond.';$('#forget').hidden=!e?.hasKey;
     $('#keyhelp').textContent=e&&!e.takesKey?`${e.label} passe par ton compte, sans clé. Si tu colles une clé Claude, OpenAI ou Gemini, l'agent correspondant est choisi à la place.`:e?.hasKey?'Une clé est déjà enregistrée. Laisse vide pour la garder.':'Colle-la : le bon agent est choisi tout seul. Elle reste sur ce poste, chiffrée.';
-    const t=f.target.value,needs=t==='repo'||t==='new';$('#path').hidden=!needs;$('#openrow').hidden=!e?.ide||t==='none';f.repo.required=needs;$('#pathhelp').textContent=t==='new'?'Le dossier sera créé. Il ne doit pas exister.':'Il ne doit pas avoir de modification en cours.'};
+    const t=f.target.value,needs=t==='repo'||t==='new';$('#path').hidden=!needs;f.repo.required=needs;$('#pathhelp').textContent=t==='new'?'Le dossier sera créé. Il ne doit pas exister.':'Il ne doit pas avoir de modification en cours.'};
   f.key.oninput=()=>{const hit=state.engines.flatMap(e=>e.keyPrefixes.map(p=>[p,e.id])).filter(([p])=>f.key.value.trim().startsWith(p)).sort((a,b)=>b[0].length-a[0].length)[0];
     if(hit){f.engine.value=hit[1];sync()}};
   $('#setup').onchange=sync;sync();
@@ -149,7 +167,7 @@ function install(){
   $('#forget').onclick=e=>act(e.target,async()=>{await api(`engines/${f.engine.value}/forget-key`,{});await load();install()});
   $('#setup').onsubmit=ev=>{ev.preventDefault();act($('#setup .go'),async()=>{
     const t=f.target.value;
-    await api('setup',{engine:f.engine.value||null,key:f.key.value||null,demo:t==='demo',repo:t==='repo'||t==='new'?f.repo.value:null,new:t==='new',open:f.engine.value==='ide'&&t!=='none'?f.open.value:null,gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
+    await api('setup',{engine:f.engine.value||null,key:f.key.value||null,demo:t==='demo',repo:t==='repo'||t==='new'?f.repo.value:null,new:t==='new',gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
     await load();install()})};
   $('#setuplog').innerHTML=s.log.split('\n').map(l=>line(l,'log')).join('\n')+'\n';$('#setuplog').scrollTop=1e9;
   $('#result').innerHTML=s.running?'<div class="box ask"><p><b>Installation en cours.</b> Quelques minutes la première fois. Windows peut demander une autorisation.</p></div>'
@@ -221,7 +239,7 @@ function listen(){
   const es=new EventSource('/api/events');let first=true;
   es.onopen=async()=>{if(!first){await load();if(current){detail();view()}}first=false};
   es.onmessage=m=>{const e=JSON.parse(m.data);
-    if(e.type==='setup-end'){load().then(()=>{if($('#setup'))install()});return}
+    if(e.type==='setup-end'){load().then(()=>{if($('#setup'))install();const s=state.setup;if(s.ok&&s.repo&&s.engine==='ide')return chooseEditor()}).catch(x=>toast(x.message));return}
     if(e.type==='setup'){const v=$('#setuplog');if(v){v.insertAdjacentHTML('beforeend',line(e.data,'log')+'\n');v.scrollTop=1e9}return}
     if(e.type==='run'){const r=JSON.parse(e.data),old=state.runs.find(x=>x.id===r.id)?.status;put(r);nav();
       if(r.id===current){detail();if(old!==r.status&&r.status==='AwaitingSpec'){tab='spec';view()}else if(old!==r.status&&r.status==='Ready'){tab='diff';view()}else if(old==='AwaitingSpec'){tab='log';view()}}}
