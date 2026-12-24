@@ -109,26 +109,38 @@ function nav(){
 $('#runs').onclick=e=>{const b=e.target.closest('button');if(b)open(b.dataset.id)};
 $('#new').onclick=()=>{current=null;nav();form()};
 $('#engine').onclick=()=>{current=null;nav();install()};
-const engine=id=>state.engines.find(e=>e.id===id);
+const IDE={id:'ide',label:'Copilot dans l’IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
+const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
+
+function chat(){
+  const repo=state.repos[0];
+  return `<div class="box ask"><p><b>${repo?'Le repo est prêt. La suite se passe dans ton IDE.':'Les outils sont prêts. Il reste à préparer un repo dans Installation.'}</b></p>${repo?`
+  <p>1. Ouvre <code>${esc(repo)}</code> dans VS Code et accepte de faire confiance au dossier. Ou ouvre sa solution dans Visual Studio 2026.</p>
+  <p>2. Dans le chat Copilot, choisis l'agent « Dark Factory » dans la liste des agents.</p>
+  <p>3. Écris ton ticket. L'agent rédige la spec, attend ton accord, code, puis fait contrôler son travail par l'usine.</p>
+  <p>4. Quand il demande à lancer <code>factory approve</code>, c'est ta validation : accepte seulement après avoir relu la spec.</p>
+  <a href="vscode://file/${encodeURI(repo.replace(/\\/g,'/').replace(/^\//,''))}"><button type="button" class="go">Ouvrir dans VS Code</button></a>`:''}</div>`;
+}
 
 function install(){
   const s=state.setup,cur=s.engine||state.engine||'';
   $('#main').innerHTML=`<h1>Installation</h1><p class="meta">Choisis l'agent qui écrira le code. Le reste s'installe tout seul, sans terminal.</p>
-  <form id="setup"><fieldset class="pick"><legend>Agent</legend>${state.engines.map(e=>`<label><input type="radio" name="engine" value="${e.id}" ${e.id===cur?'checked':''}><b>${esc(e.label)}</b><small>${e.installed?'installé':'à installer'}${e.hasKey?', clé enregistrée':''}</small></label>`).join('')}</fieldset>
-  <label><span>Clé API, si tu n'as pas d'abonnement</span><input type="password" name="key" autocomplete="off" spellcheck="false"><small id="keyhelp"></small></label>
+  <form id="setup"><fieldset class="pick"><legend>Agent</legend>${[...state.engines,IDE].map(e=>`<label><input type="radio" name="engine" value="${e.id}" ${e.id===cur?'checked':''}><b>${esc(e.label)}</b><small>${e.ide?'VS Code ou Visual Studio, sans CLI':e.installed?'installé':'à installer'}${e.hasKey?', clé enregistrée':''}</small></label>`).join('')}</fieldset>
+  <label id="keyrow"><span>Clé API, si tu n'as pas d'abonnement</span><input type="password" name="key" autocomplete="off" spellcheck="false"><small id="keyhelp"></small></label>
   <div class="row" id="account" style="margin-bottom:14px"><button type="button" id="login">Se connecter avec mon compte</button><button type="button" id="forget">Oublier la clé</button></div>
   ${state.gitIdentity?'':`<label><span>Ton nom, pour signer les commits</span><input type="text" name="gitName" required></label><label><span>Ton email</span><input type="text" name="gitEmail" required></label>`}
-  <label><span>Repo à préparer</span><select name="target"><option value="demo">Un repo de démo</option><option value="repo">Un de mes repos</option><option value="none">Aucun, seulement les outils</option></select></label>
-  <label id="path" hidden><span>Dossier du repo</span><input type="text" name="repo" placeholder="C:\\src\\MonApp"><small>Il ne doit pas avoir de modification en cours.</small></label>
-  <p class="meta">Installe aussi ce qui manque parmi git, Node, gh et uv. Un court appel au modèle vérifie que l'agent répond.</p>
+  <label><span>Repo à préparer</span><select name="target"><option value="demo">Un repo de démo</option><option value="new">Un nouveau projet .NET</option><option value="repo">Un de mes repos</option><option value="none">Aucun, seulement les outils</option></select></label>
+  <label id="path" hidden><span>Dossier du repo</span><input type="text" name="repo" placeholder="C:\\src\\MonApp"><small id="pathhelp"></small></label>
+  <p class="meta">Installe aussi ce qui manque parmi git, Node, gh et uv. <span id="testhelp"></span></p>
   <button class="go" ${s.running?'disabled':''}>Installer et tester</button></form>
   <div id="result" aria-live="polite" style="margin-top:16px"></div><pre id="setuplog" tabindex="0" style="border-radius:8px" ${s.log?'':'hidden'}></pre>`;
   const f=$('#setup').elements;
   if(state.repos.length)f.target.value='none';
   const sync=()=>{const e=engine(f.engine.value);
-    $('#login').hidden=!e?.installed;$('#forget').hidden=!e?.hasKey;
+    $('#keyrow').hidden=!!e?.ide;$('#account').hidden=!!e?.ide;$('#login').hidden=!e?.installed;
+    $('#testhelp').textContent=e?.ide?'L’usine ajoute ses agents et ses contrôles au repo. Tu travailles ensuite dans le chat Copilot.':'Un court appel au modèle vérifie que l’agent répond.';$('#forget').hidden=!e?.hasKey;
     $('#keyhelp').textContent=e&&!e.takesKey?`${e.label} passe par ton compte, sans clé. Si tu colles une clé Claude, OpenAI ou Gemini, l'agent correspondant est choisi à la place.`:e?.hasKey?'Une clé est déjà enregistrée. Laisse vide pour la garder.':'Colle-la : le bon agent est choisi tout seul. Elle reste sur ce poste, chiffrée.';
-    $('#path').hidden=f.target.value!=='repo';f.repo.required=f.target.value==='repo'};
+    const t=f.target.value,needs=t==='repo'||t==='new';$('#path').hidden=!needs;f.repo.required=needs;$('#pathhelp').textContent=t==='new'?'Le dossier sera créé. Il ne doit pas exister.':'Il ne doit pas avoir de modification en cours.'};
   f.key.oninput=()=>{const hit=state.engines.flatMap(e=>e.keyPrefixes.map(p=>[p,e.id])).filter(([p])=>f.key.value.trim().startsWith(p)).sort((a,b)=>b[0].length-a[0].length)[0];
     if(hit){f.engine.value=hit[1];sync()}};
   $('#setup').onchange=sync;sync();
@@ -136,15 +148,16 @@ function install(){
   $('#forget').onclick=e=>act(e.target,async()=>{await api(`engines/${f.engine.value}/forget-key`,{});await load();install()});
   $('#setup').onsubmit=ev=>{ev.preventDefault();act($('#setup .go'),async()=>{
     const t=f.target.value;
-    await api('setup',{engine:f.engine.value||null,key:f.key.value||null,demo:t==='demo',repo:t==='repo'?f.repo.value:null,gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
+    await api('setup',{engine:f.engine.value||null,key:f.key.value||null,demo:t==='demo',repo:t==='repo'||t==='new'?f.repo.value:null,new:t==='new',gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
     await load();install()})};
   $('#setuplog').innerHTML=s.log.split('\n').map(l=>line(l,'log')).join('\n')+'\n';$('#setuplog').scrollTop=1e9;
   $('#result').innerHTML=s.running?'<div class="box ask"><p><b>Installation en cours.</b> Quelques minutes la première fois. Windows peut demander une autorisation.</p></div>'
-    :s.ok===true?'<div class="box"><p><b>C\'est prêt.</b> Tu peux écrire un ticket.</p></div>'
+    :s.ok===true?(s.engine==='ide'?chat():'<div class="box"><p><b>C\'est prêt.</b> Tu peux écrire un ticket.</p></div>')
     :s.ok===false?'<div class="box err"><p>L\'installation s\'est arrêtée. La cause est à la fin du journal.</p></div>':'';
 }
 
 function form(){
+  if(state.engine==='ide'){$('#main').innerHTML='<h1>Nouveau ticket</h1><p class="meta">Avec Copilot dans l’IDE, les tickets s’écrivent dans le chat. Pour les suivre ici, choisis un autre agent dans Installation.</p>'+chat();return}
   const e=engine(state.engine),missing=[!state.simulated&&!e?.installed&&(e?.label||'aucun agent'),!state.openspec&&'OpenSpec'].filter(Boolean);
   $('#main').innerHTML=`<h1>Nouveau ticket</h1><p class="meta">Un ticket borné, avec un résultat vérifiable automatiquement.</p>
   ${missing.length?`<div class="box err"><p>Il manque : ${esc(missing.join(', '))}. Clique sur Installation en haut à droite.</p></div>`:''}

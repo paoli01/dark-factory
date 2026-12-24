@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "command": "sh .dark-factory/factory.sh hook-tool",
+        "windows": ".\\.dark-factory\\factory.cmd hook-tool",
+        "bash": "sh .dark-factory/factory.sh hook-tool",
+        "powershell": ".\\.dark-factory\\factory.cmd hook-tool",
+        "timeoutSec": 15
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "sh .dark-factory/factory.sh hook-stop",
+        "windows": ".\\.dark-factory\\factory.cmd hook-stop",
+        "bash": "sh .dark-factory/factory.sh hook-stop",
+        "powershell": ".\\.dark-factory\\factory.cmd hook-stop",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

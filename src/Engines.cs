@@ -304,9 +304,16 @@ public class Engines(Settings settings)
     /// <summary>Les tickets créés avant le choix du moteur tournaient sous Copilot.</summary>
     public static Engine Get(string? id) => All.FirstOrDefault(e => e.Id == (id ?? "copilot")) ?? throw new FactoryException($"Moteur inconnu : {id}");
 
+    /// <summary>Pas un moteur que l'usine lance : le chat de l'IDE vient la consulter (voir Ide.cs).</summary>
+    public const string Ide = "ide";
+    public const string IdeLabel = "Copilot dans l'IDE";
+    public static string LabelOf(string? id) => id == Ide ? IdeLabel : Get(id).Label;
+    public bool IdeMode => !Shell.Simulated && settings.Engine == Ide;
+
     /// <summary>Le moteur choisi à l'installation, sinon le premier CLI présent. La simulation imite Copilot.</summary>
     public Engine? Current() => Shell.Simulated ? Get("copilot")
-        : settings.Engine is { } id ? Get(id)
+        : settings.Engine is { } id && id != Ide ? Get(id)
+        : IdeMode ? null
         : All.FirstOrDefault(e => e.Find() is not null);
 
     public static Engine? FromKey(string key) => All.SelectMany(e => e.KeyPrefixes.Select(p => (e, p)))

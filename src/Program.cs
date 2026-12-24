@@ -2,11 +2,13 @@ using System.Text.Json;
 using DarkFactory;
 using Microsoft.AspNetCore.DataProtection;
 
+if (Ide.Handles(args)) return await Ide.Run(args);
+
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 var port = Environment.GetEnvironmentVariable("DARK_FACTORY_PORT") ?? "5199";
 builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
-builder.Services.AddSingleton<Store>().AddSingleton<Settings>().AddSingleton<Engines>().AddSingleton<Agent>().AddSingleton<Pipeline>().AddSingleton<Setup>();
+builder.Services.AddSingleton(_ => new Store()).AddSingleton<Settings>().AddSingleton<Engines>().AddSingleton<Agent>().AddSingleton<Pipeline>().AddSingleton<Setup>();
 var secrets = Path.Combine(Store.DefaultHome, "keys", "protection");
 Settings.PrivateDirectory(Path.GetDirectoryName(secrets)!);
 var protection = builder.Services.AddDataProtection().SetApplicationName("DarkFactory").PersistKeysToFileSystem(new(secrets));
@@ -46,7 +48,7 @@ IResult With(string id, Func<FactoryRun, object?> f) =>
 app.MapGet("/api/state", async () => Results.Json(new
 {
     runs = store.Runs, repos = store.Repos(), simulated = Shell.Simulated,
-    engine = engines.Current()?.Id,
+    engine = engines.IdeMode ? Engines.Ide : engines.Current()?.Id,
     engines = Engines.All.Select(e => new { e.Id, e.Label, installed = e.Find() is not null, takesKey = e.KeyVariable is not null, hasKey = settings.HasKey(e), e.KeyPrefixes }),
     openspec = Shell.OpenSpec() is not null,
     gitIdentity = (await Shell.Git(store.Home, "config", "user.email")).Ok,
@@ -88,3 +90,4 @@ app.MapGet("/api/events", async (HttpContext ctx) =>
 Console.WriteLine($"Dark Factory : http://127.0.0.1:{port}{(Shell.Simulated ? "   [SIMULATION, aucun appel à un modèle]" : "")}");
 Console.WriteLine($"Données      : {store.Home}");
 app.Run();
+return 0;

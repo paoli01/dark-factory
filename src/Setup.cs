@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace DarkFactory;
 
 /// <summary>Repo : null = outils seulement. Demo = crée le repo de démo.</summary>
-public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail);
+public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail, bool New = false);
 
 /// <summary>L'installation depuis l'interface. Tout le travail est dans setup.ps1 : un seul chemin à maintenir.</summary>
 public class Setup(Store store, Settings settings)
@@ -20,34 +20,39 @@ public class Setup(Store store, Settings settings)
     {
         var key = r.Key?.Trim();
         if (key == "") key = null;
-        var engine = r.Engine is { Length: > 0 } id ? Engines.Get(id)
+        var ide = r.Engine == Engines.Ide;
+        if (ide) key = null;
+        var engine = ide ? null : r.Engine is { Length: > 0 } id ? Engines.Get(id)
             : key is null ? throw new FactoryException("Choisis un moteur ou colle une clé API.")
             : Engines.FromKey(key) ?? throw new FactoryException("Clé non reconnue. Choisis le moteur auquel elle correspond.");
-        if (!r.Demo && r.Repo is not null && !Directory.Exists(r.Repo)) throw new FactoryException($"Dossier introuvable : {r.Repo}");
+        if (r.Repo is not null && !Path.IsPathFullyQualified(r.Repo)) throw new FactoryException("Donne le chemin complet du dossier.");
+        if (r.New && (r.Repo is null || Directory.Exists(r.Repo))) throw new FactoryException($"Ce dossier existe déjà : {r.Repo}");
+        if (!r.Demo && !r.New && r.Repo is not null && !Directory.Exists(r.Repo)) throw new FactoryException($"Dossier introuvable : {r.Repo}");
         var script = Path.Combine(System.Environment.GetEnvironmentVariable("DARK_FACTORY_ROOT") ?? "", "setup.ps1");
         if (!File.Exists(script)) throw new FactoryException("setup.ps1 introuvable. Lance l'application par « Dark Factory.cmd » ou start.ps1.");
 
         lock (_gate)
         {
             if (_running) throw new FactoryException("Une installation est déjà en cours.");
-            _running = true; _ok = null; _engine = engine.Id; _log.Clear();
+            _running = true; _ok = null; _engine = engine?.Id ?? Engines.Ide; _log.Clear();
         }
         _ = Task.Run(async () =>
         {
             var ok = false;
             try
             {
-                if (key is not null) settings.SaveKey(engine, key);
+                if (key is not null && engine is not null) settings.SaveKey(engine, key);
                 if (r is { GitName.Length: > 0, GitEmail.Length: > 0 })
                 {
                     await Shell.GitOk(store.Home, "config", "--global", "user.name", r.GitName);
                     await Shell.GitOk(store.Home, "config", "--global", "user.email", r.GitEmail);
                 }
-                List<string> args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Engine", engine.Id, "-InstallMissing"];
+                List<string> args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Engine", engine?.Id ?? Engines.Ide, "-InstallMissing"];
                 if (r.Demo) args.Add("-Demo");
                 else if (r.Repo is not null) args.AddRange(["-RepoPath", Path.GetFullPath(r.Repo)]);
+                if (r.New) args.Add("-New");
                 var shell = OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh";
-                var result = await Shell.Exec(new(shell, []), args, store.Home, Log, CancellationToken.None, settings.Environment(engine));
+                var result = await Shell.Exec(new(shell, []), args, store.Home, Log, CancellationToken.None, engine is null ? null : settings.Environment(engine));
                 if (result.Code == 127) Log(result.Output);
                 ok = result.Ok;
                 RefreshPath();

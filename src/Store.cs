@@ -17,14 +17,18 @@ public class Store
     public static string DefaultHome { get; } = Environment.GetEnvironmentVariable("DARK_FACTORY_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dark-factory");
 
-    public Store()
+    readonly string _area;
+
+    /// <summary>area : « runs » pour les tickets de l'interface, « ide » pour ceux du chat, qui vivent dans le repo ouvert.</summary>
+    public Store(string area = "runs")
     {
-        Directory.CreateDirectory(Path.Combine(Home, "runs"));
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(Home, "runs"), "run.json", SearchOption.AllDirectories))
+        _area = area;
+        Directory.CreateDirectory(Path.Combine(Home, area));
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Home, area), "run.json", SearchOption.AllDirectories))
         {
             var run = JsonSerializer.Deserialize<FactoryRun>(File.ReadAllText(file), Json.Options)!;
             _runs[run.Id] = run;
-            if (run.Status is RunStatus.Running or RunStatus.Queued)
+            if (area == "runs" && run.Status is (RunStatus.Running or RunStatus.Queued))
             {
                 run.Status = RunStatus.Stopped;
                 run.Error = "Interrompu par l'arrêt de l'application.";
@@ -35,8 +39,8 @@ public class Store
 
     public IEnumerable<FactoryRun> Runs => _runs.Values.OrderByDescending(r => r.CreatedAt);
     public FactoryRun? Get(string id) => _runs.GetValueOrDefault(id);
-    public string Dir(FactoryRun r) => Path.Combine(Home, "runs", r.Id);
-    public string Worktree(FactoryRun r) => Path.Combine(Home, "wt", r.Id);
+    public string Dir(FactoryRun r) => Path.Combine(Home, _area, r.Id);
+    public string Worktree(FactoryRun r) => _area == "ide" ? r.Repo : Path.Combine(Home, "wt", r.Id);
     public string LogFile(FactoryRun r) => Path.Combine(Dir(r), "journal.log");
 
     public string[] Repos()

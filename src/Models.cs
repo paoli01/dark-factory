@@ -40,9 +40,14 @@ public record FactoryConfig
     {
         var path = Path.Combine(repo, "factory.json");
         if (!File.Exists(path)) throw new FactoryException($"factory.json absent de {repo}. Lance setup.ps1 -RepoPath sur ce repo.");
+        return Parse(File.ReadAllText(path));
+    }
+
+    public static FactoryConfig Parse(string json)
+    {
         try
         {
-            var c = JsonSerializer.Deserialize<FactoryConfig>(File.ReadAllText(path), Json.Options)!;
+            var c = JsonSerializer.Deserialize<FactoryConfig>(json, Json.Options)!;
             if (c.Sensors.Count == 0) throw new FactoryException("factory.json : il faut au moins un capteur (sensors).");
             return c;
         }
@@ -85,6 +90,9 @@ public class FactoryRun
     public double Usd { get; set; }
     public long Tokens { get; set; }
     public int AgentCalls { get; set; }
+    /// <summary>Mode IDE : arbre git du dernier contrôle vert, et refus de rendre la main depuis ce contrôle.</summary>
+    public string? GreenTree { get; set; }
+    public int StopBlocks { get; set; }
     public List<Iteration> Iterations { get; set; } = [];
     public string Branch => $"factory/{Id}";
 }

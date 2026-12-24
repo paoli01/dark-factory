@@ -7,14 +7,17 @@
   .\setup.ps1 -Demo                           # crée un repo de démo prêt à l'emploi
   .\setup.ps1 -RepoPath C:\src\MonApp         # équipe un repo existant
   .\setup.ps1 -Demo -Engine claude            # copilot, claude, codex ou gemini
+  .\setup.ps1 -Demo -Engine ide               # Copilot dans VS Code ou Visual Studio, sans aucun CLI
+  .\setup.ps1 -RepoPath C:\src\Neuf -New      # crée un projet .NET vide, prêt pour l'usine
   .\setup.ps1 -Demo -InstallMissing           # installe aussi git, Node, .NET... via winget
 #>
 [CmdletBinding()]
 param(
     [string]$RepoPath,
     # auto : le choix précédent, sinon le premier CLI présent, sinon celui dont la clé API est dans l'environnement, sinon Copilot.
-    [ValidateSet('auto', 'copilot', 'claude', 'codex', 'gemini')][string]$Engine = 'auto',
+    [ValidateSet('auto', 'copilot', 'claude', 'codex', 'gemini', 'ide')][string]$Engine = 'auto',
     [switch]$Demo,
+    [switch]$New,
     [switch]$CheckOnly,
     [switch]$InstallMissing,
     [switch]$SkipBmad,
@@ -79,8 +82,9 @@ if ($Engine -eq 'auto') {
     $keyed = $Engines.Keys | Where-Object { $Engines[$_].Key -and [Environment]::GetEnvironmentVariable($Engines[$_].Key) } | Select-Object -First 1
     $Engine = @($saved, $found, $keyed, 'copilot') | Where-Object { $_ } | Select-Object -First 1
 }
-$E = $Engines[$Engine]
-Write-Host "Moteur : $($E.Label)   (pour en changer : -Engine copilot|claude|codex|gemini)"
+$Ide = $Engine -eq 'ide'
+$E = if ($Ide) { @{ Label = 'Copilot dans l''IDE' } } else { $Engines[$Engine] }
+Write-Host "Moteur : $($E.Label)   (pour en changer : -Engine copilot|claude|codex|gemini|ide)"
 
 # ---------------------------------------------------------------- 1. prérequis
 Step '1. Prérequis'
@@ -108,7 +112,8 @@ foreach ($t in $tools) {
 if ((Has 'git') -and -not (git config user.email)) { Fail 'git n''a pas d''identité : git config --global user.email / user.name'; $blocking++ }
 
 if ($CheckOnly) {
-    if (FindCli $Engine) { Ok $Engine } else { Warn "$Engine sera installé par le script" }
+    if ($Ide) { Ok 'aucun CLI d''agent nécessaire' }
+    elseif (FindCli $Engine) { Ok $Engine } else { Warn "$Engine sera installé par le script" }
     if (Has 'openspec') { Ok 'openspec' } else { Warn 'openspec sera installé par le script' }
     if ($blocking) { exit 1 } else { exit 0 }
 }
@@ -117,20 +122,23 @@ if ($blocking) { throw "$blocking prérequis manquant(s). Corrige ou relance ave
 # ---------------------------------------------------------------- 2. CLI
 Step "2. $($E.Label) et OpenSpec"
 $npmHelp = 'npm a échoué. Sur un poste d''entreprise, vérifie le registre (npm config get registry) et le proxy.'
-$cli = FindCli $Engine
-$help = $E.Help
-if ($cli -and ((& $cli @help | Out-String) -match $E.Needs)) { Ok "$Engine déjà présent : $cli" }
+if ($Ide) { Ok 'aucun CLI à installer : l''agent est le chat de l''IDE' }
 else {
-    Write-Host "  installation de $($E.Label) (npm)"
-    npm install -g "$($E.Package)@$($E.Version)" --no-fund --no-audit
-    if ($LASTEXITCODE -ne 0 -and $E.Winget -and (Has 'winget')) {
-        Warn 'npm a échoué, essai par winget'
-        winget install --id $E.Winget -e --accept-source-agreements --accept-package-agreements
-    }
-    RefreshPath
     $cli = FindCli $Engine
-    if (-not $cli) { throw "$($E.Label) n'a pas pu être installé. $npmHelp" }
-    Ok "$Engine installé : $cli"
+    $help = $E.Help
+    if ($cli -and ((& $cli @help | Out-String) -match $E.Needs)) { Ok "$Engine déjà présent : $cli" }
+    else {
+        Write-Host "  installation de $($E.Label) (npm)"
+        npm install -g "$($E.Package)@$($E.Version)" --no-fund --no-audit
+        if ($LASTEXITCODE -ne 0 -and $E.Winget -and (Has 'winget')) {
+            Warn 'npm a échoué, essai par winget'
+            winget install --id $E.Winget -e --accept-source-agreements --accept-package-agreements
+        }
+        RefreshPath
+        $cli = FindCli $Engine
+        if (-not $cli) { throw "$($E.Label) n'a pas pu être installé. $npmHelp" }
+        Ok "$Engine installé : $cli"
+    }
 }
 $current = if (Has 'openspec') { "$(openspec --version)".Trim() } else { '' }
 if ($current -eq $OpenSpecVersion) { Ok "openspec $current" }
@@ -141,21 +149,37 @@ else {
 }
 
 # ---------------------------------------------------------------- 3. le point bloquant
-Step "3. $($E.Label) répond-il sans interface ?"
-if ($SkipAgentTest) { Warn 'test sauté' }
+if ($Ide) {
+    Step '3. Outil de contrôle appelé par le chat'
+    $bin = Join-Path $FactoryHome 'bin'
+    # Une sortie séparée : l'interface ouverte verrouille la sienne.
+    $build = Join-Path $FactoryHome 'build'
+    Native 'La compilation' { dotnet build (Join-Path $PSScriptRoot 'src') -c Release -o $build -v quiet --nologo | Out-Null }
+    New-Item -ItemType Directory -Force $bin | Out-Null
+    Copy-Item (Join-Path $build '*') $bin -Recurse -Force
+    Ok "commande factory installée : $bin"
+}
+elseif ($SkipAgentTest) { Step '3. Test de l''agent'; Warn 'test sauté' }
 else {
+    Step "3. $($E.Label) répond-il sans interface ?"
     $test = $E.Test
     # Hors de tout repo : le test ne doit charger ni skills ni configuration de projet.
     New-Item -ItemType Directory -Force $FactoryHome | Out-Null
     Push-Location $FactoryHome
     # Windows PowerShell transforme la moindre ligne de stderr en erreur fatale quand la préférence est Stop.
     $ErrorActionPreference = 'Continue'
-    try { $answer = $null | & $cli @test 2>&1 | Out-String; $code = $LASTEXITCODE }
+    try { $answer = $null | & $cli @test 2>&1 | ForEach-Object { "$_" } | Out-String; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = 'Stop'; Pop-Location }
     if ($code -eq 0 -and $answer -cmatch '\bOK\b') { Ok 'mode non interactif opérationnel' }
     else {
         Fail "$($E.Label) ne répond pas. Sa réponse :"
         Write-Host ($answer.Trim() -replace '(?m)^', '        ')
+        if ($Engine -eq 'copilot' -and $answer -match 'policy') {
+            Write-Host '      Ton organisation n''autorise pas Copilot CLI. Deux solutions :'
+            Write-Host '        1. demander à l''admin GitHub d''activer la policy « Copilot CLI »'
+            Write-Host '        2. si Copilot est autorisé dans ton IDE, choisir « Copilot dans l''IDE » (-Engine ide)'
+            exit 1
+        }
         Write-Host '      À vérifier, dans l''ordre :'
         Write-Host "        1. pas connecté : bouton « Se connecter » de l'interface, ou $($E.Login)$(if ($E.Key) { ", ou une clé API (page Installation, ou variable $($E.Key))" })"
         Write-Host "        2. $($E.Hint)"
@@ -168,6 +192,7 @@ New-Item -ItemType Directory -Force $FactoryHome | Out-Null
 WriteUtf8 $SettingsFile (@{ engine = $Engine } | ConvertTo-Json)
 
 # ---------------------------------------------------------------- 4. repo cible
+if ($New -and -not $RepoPath) { throw '-New demande -RepoPath : le dossier du projet à créer.' }
 if (-not $Demo -and -not $RepoPath) {
     Step 'Poste prêt.'
     Write-Host '  Équipe maintenant un repo : .\setup.ps1 -Demo   ou   .\setup.ps1 -RepoPath <dossier>'
@@ -183,19 +208,44 @@ if ($Demo) {
     Copy-Item (Join-Path $PSScriptRoot 'demo-holdout/demo.json') (Join-Path $FactoryHome 'holdouts/demo.json') -Force
     Native 'git init' { git -C $RepoPath init -q -b main }
 }
+elseif ($New) {
+    Step "4. Nouveau projet : $RepoPath"
+    if (Test-Path $RepoPath) { throw "$RepoPath existe déjà." }
+    $name = (Split-Path $RepoPath -Leaf) -replace '[^A-Za-z0-9_.]', '_' -replace '^(?=\d)', '_'
+    New-Item -ItemType Directory $RepoPath | Out-Null
+    Push-Location $RepoPath
+    try {
+        Native 'git init' { git init -q -b main }
+        Native 'dotnet new' { dotnet new gitignore | Out-Null }
+        Native 'dotnet new' { dotnet new sln -n $name | Out-Null }
+        Native 'dotnet new' { dotnet new classlib -n $name -o "src/$name" --no-restore | Out-Null }
+        Native 'dotnet new' { dotnet new xunit -n "$name.Tests" -o "tests/$name.Tests" --no-restore | Out-Null }
+        Native 'dotnet add' { dotnet add "tests/$name.Tests" reference "src/$name" | Out-Null }
+        Native 'dotnet sln' { dotnet sln add "src/$name" "tests/$name.Tests" | Out-Null }
+    }
+    finally { Pop-Location }
+    Ok "bibliothèque $name et ses tests"
+}
 else { Step "4. Repo : $RepoPath" }
 
 $RepoPath = (Resolve-Path $RepoPath).Path
 if (-not (Test-Path (Join-Path $RepoPath '.git'))) { throw "$RepoPath n'est pas la racine d'un repo git." }
 Push-Location $RepoPath
 try {
-    if (-not $Demo -and (git status --porcelain)) { throw 'Le repo a des modifications en cours. Commite ou remise-les avant.' }
+    if (-not $Demo -and -not $New -and (git status --porcelain)) { throw 'Le repo a des modifications en cours. Commite ou remise-les avant.' }
 
     if (Test-Path 'openspec/config.yaml') { Ok 'OpenSpec déjà initialisé' }
     else {
         # Les skills vont dans .agents/skills, lu par les quatre moteurs : le repo ne dépend pas du choix de chacun.
         Native 'openspec init' { openspec init --tools github-copilot,claude,codex,gemini --scope project --no-copilot-cloud --no-animation --force | Out-Null }
         Ok 'OpenSpec initialisé'
+    }
+
+    if ($Ide) {
+        # Seuls les fichiers de l'usine sont posés : le reste de .github n'est pas touché.
+        Copy-Item (Join-Path $PSScriptRoot 'ide/*') $RepoPath -Recurse -Force
+        if ($env:OS -ne 'Windows_NT') { Copy-Item (Join-Path $PSScriptRoot 'ide/.github'), (Join-Path $PSScriptRoot 'ide/.dark-factory') $RepoPath -Recurse -Force }
+        Ok 'agents, hooks et commande posés dans .github et .dark-factory'
     }
 
     if ($SkipBmad) { Warn 'BMAD sauté' }
@@ -231,10 +281,10 @@ try {
         Ok 'factory.json créé, relis les commandes des capteurs'
     }
 
-    if ($Demo) {
+    if ($Demo -or $New) {
         Native 'git add' { git add -A }
-        Native 'git commit' { git commit -q -m 'chore: repo de démo Dark Factory' }
-        Ok 'repo de démo commité'
+        Native 'git commit' { git commit -q -m 'chore: mise en place de Dark Factory' }
+        Ok 'repo commité'
     }
 }
 finally { Pop-Location }
@@ -244,5 +294,9 @@ $known = @($RepoPath) + @(if (Test-Path $repos) { Get-Content $repos -Encoding U
 WriteUtf8 $repos (($known -join "`n") + "`n")
 
 Step 'Terminé.'
-if (-not $Demo) { Write-Host '  Relis puis commite factory.json, openspec/, .agents/ et skills-lock.json : l''usine part du dernier commit.' }
-Write-Host '  Lance ensuite : .\start.ps1'
+if (-not $Demo -and -not $New) { Write-Host '  Relis puis commite factory.json, openspec/, .agents/, skills-lock.json, et .github/ et .dark-factory/ s''ils ont été ajoutés : l''usine part du dernier commit.' }
+if ($Ide) {
+    Write-Host "  1. Ouvre $RepoPath dans VS Code (accepte de faire confiance au dossier) ou Visual Studio 2026."
+    Write-Host '  2. Dans le chat Copilot, choisis l''agent « Dark Factory » et écris ton ticket.'
+}
+else { Write-Host '  Lance ensuite : .\start.ps1' }

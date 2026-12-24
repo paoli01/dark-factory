@@ -1,8 +1,8 @@
 # Dark Factory
 
-Une usine logicielle locale pilotée par l'agent que tu as déjà : GitHub Copilot, Claude Code, Codex ou Gemini. Sans agent installé, une clé API suffit. Tu écris un ticket, tu valides la spec, la boucle code jusqu'au vert, tu relis la PR.
+Une usine logicielle locale pilotée par l'agent que tu as déjà : GitHub Copilot, Claude Code, Codex ou Gemini. Sans agent installé, une clé API suffit. Et si ton entreprise n'autorise que Copilot dans l'IDE, l'usine fonctionne depuis le chat de VS Code ou Visual Studio. Tu écris un ticket, tu valides la spec, la boucle code jusqu'au vert, tu relis la PR.
 
-> **État : expérimental.** Flux complet validé sous Linux avec les vrais CLI Claude Code, Codex et Gemini branchés sur un faux modèle, et en simulation pour Copilot. Pas encore éprouvé avec de vrais modèles ni sous Windows.
+> **État : expérimental.** Flux complet validé sous Linux avec les vrais CLI Claude Code, Codex et Gemini branchés sur un faux modèle, et en simulation pour Copilot. Le mode IDE est validé pour sa commande de contrôle et ses hooks, pas encore dans un vrai chat Copilot. Rien n'a encore été éprouvé avec de vrais modèles, et sous Windows seule la page Installation a été ouverte.
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ flowchart LR
 2. Double-clique sur `Dark Factory.cmd`. S'il manque le SDK .NET 10, il propose de l'installer.
 3. La page Installation s'ouvre dans le navigateur. Choisis ton agent ou colle une clé API, puis « Installer et tester ».
 
-Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un avertissement, c'est que le fichier vient d'Internet et n'est pas signé.
+Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un avertissement, c'est que le fichier vient d'Internet et n'est pas signé. Le lanceur propose alors de retirer cette marque, dans ce dossier seulement. Si une GPO impose des scripts signés, il faut passer par l'IT.
 
 ## Démarrer en ligne de commande
 
@@ -34,6 +34,8 @@ Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un ave
 .\setup.ps1 -CheckOnly            # diagnostic, ne modifie rien
 .\setup.ps1 -Demo                 # outils + repo de démo dans ~\dark-factory-demo
 .\setup.ps1 -Demo -Engine claude  # copilot, claude, codex ou gemini
+.\setup.ps1 -Demo -Engine ide     # Copilot dans VS Code ou Visual Studio, sans CLI
+.\setup.ps1 -RepoPath C:\src\Neuf -New   # nouveau projet .NET prêt pour l'usine
 .\start.ps1 -DryRun               # joue le ticket de démo, sans appeler de modèle
 .\start.ps1                       # le vrai flux
 ```
@@ -56,6 +58,44 @@ Prérequis : git, Node 22+, SDK .NET 10. `gh` sert à ouvrir la PR, `uv` à exé
 Une clé seule ne sait pas lire un repo ni lancer des tests : l'installation ajoute donc le CLI du fournisseur, et la clé l'alimente. Elle est chiffrée dans `~/.dark-factory/keys`, lisible par ton seul compte Windows, et ne sert qu'aux agents lancés par l'usine. En ligne de commande, définis plutôt `ANTHROPIC_API_KEY`, `CODEX_API_KEY` ou `GEMINI_API_KEY`.
 
 Le choix est propre à chaque poste. Le repo préparé est le même pour tous : un collègue sous Copilot et un autre sous Claude travaillent sur le même `factory.json`. Un ticket garde l'agent avec lequel il a été créé.
+
+## Copilot dans l'IDE
+
+Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est installé. L'usine ajoute au repo :
+
+| Fichier | Rôle |
+|---|---|
+| `.github/agents/dark-factory.agent.md` | L'agent coordinateur : spec, validation, code, contrôle, revue |
+| `.github/agents/dark-factory-review.agent.md` | Le relecteur, en lecture seule, avec son propre contexte |
+| `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
+| `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape |
+
+Ouvre le repo, choisis l'agent « Dark Factory » dans le chat Copilot et écris ton ticket. Tout se passe sur une branche `factory/…` de ton repo, et rien n'est poussé.
+
+```mermaid
+sequenceDiagram
+    participant H as Toi
+    participant C as Chat Copilot
+    participant F as Commande factory
+    H->>C: ticket
+    C->>F: start, spec
+    F-->>C: spec valide
+    C->>H: résumé de la spec
+    H->>F: approve
+    loop jusqu'au vert
+        C->>F: check
+        F-->>C: build, tests, verrous, holdout
+    end
+    C->>C: revue par un sous-agent
+    C->>F: finish
+    F-->>H: branche commitée en local
+```
+
+Ce que tu perds par rapport à un CLI : pas de plafond de coût, un seul contexte de la spec au code, et la revue est recopiée par l'agent, donc l'usine vérifie qu'elle existe, pas qu'elle est sincère. Relis le diff.
+
+- **VS Code** : agents et hooks. Accepte de faire confiance au dossier, sinon les hooks ne tournent pas.
+- **Visual Studio 2026** (18.5 ou plus) : agents et skills. Microsoft ne documente pas les hooks : `factory finish` refuse toujours un code non contrôlé, mais rien n'empêche l'agent de s'arrêter avant ou de lancer `approve` sans toi. Lis ce qu'il te demande d'autoriser.
+- Chaque collègue lance l'installation une fois sur son poste, pour avoir la commande `factory`.
 
 ## Ce que fait chaque brique
 
@@ -94,7 +134,7 @@ Commence par un ticket de type « Filet de sécurité ». L'agent ajoute des tes
 - Le merge n'est jamais automatique.
 - L'état vit dans `~/.dark-factory`. Pour nettoyer un ticket : `git worktree remove --force <chemin>`, puis supprimer son dossier dans `runs`.
 
-Prompts à régler : `src/Prompts.cs`. Ajouter un agent : `src/Engines.cs` et la table `$Engines` de `setup.ps1`.
+Prompts à régler : `src/Prompts.cs`, et `ide/.github/agents` pour le mode IDE. Ajouter un agent : `src/Engines.cs` et la table `$Engines` de `setup.ps1`.
 
 ## Licence
 

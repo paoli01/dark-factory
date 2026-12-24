@@ -22,7 +22,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         var engine = engines.Current() ?? throw new FactoryException("Aucun moteur installé. Ouvre Installation.");
         var run = new FactoryRun
         {
-            Id = $"{Slug(t.Title)}-{DateTime.Now:MMddHHmmss}",
+            Id = NewId(t.Title),
             Repo = Path.GetFullPath(t.Repo), Title = t.Title.Trim(), Description = t.Description.Trim(),
             Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Simulated = Shell.Simulated, Engine = engine.Id,
         };
@@ -131,13 +131,18 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         var wt = store.Worktree(run);
         Directory.CreateDirectory(Path.GetDirectoryName(wt)!);
         await Shell.GitOk(run.Repo, "worktree", "add", "-b", run.Branch, wt, run.BaseCommit);
-        var exclude = await Shell.GitOk(wt, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
-        Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
-        if (!File.Exists(exclude) || !File.ReadLines(exclude).Contains(".factory/")) await File.AppendAllTextAsync(exclude, "\n.factory/\n", ct);
+        await ExcludeFactoryDir(wt);
 
         // Une base rouge ferait réparer à l'agent des pannes sans rapport avec le ticket.
         var failed = (await RunSensors(run, FactoryConfig.Load(run.Repo), ct)).FirstOrDefault(c => !c.Ok);
         if (failed is not null) throw new FactoryException($"La base est déjà rouge avant toute modification (capteur « {failed.Name} »). Répare-la d'abord.\n{failed.Detail}");
+    }
+
+    public static async Task ExcludeFactoryDir(string dir)
+    {
+        var exclude = await Shell.GitOk(dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
+        Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
+        if (!File.Exists(exclude) || !File.ReadLines(exclude).Contains(".factory/")) await File.AppendAllTextAsync(exclude, "\n.factory/\n");
     }
 
     async Task WriteSpec(FactoryRun run, string? comment, CancellationToken ct)
@@ -198,7 +203,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             await File.WriteAllTextAsync(Path.Combine(wt, ".factory", "diff.patch"), await Shell.GitOk(wt, "diff", "--cached", run.SpecCommit), ct);
             var sw = Stopwatch.StartNew();
             var review = await agent.Ask(run, cfg, "review", Prompts.Review(run), cfg.Models.Review, true, ct);
-            var verdict = VerdictRegex().Matches(review).LastOrDefault()?.Groups[1].Value;
+            var verdict = Verdict(review);
             run.ReviewSummary = Agent.Tail(review, 4000);
             it.Checks.Add(new("revue", verdict == "PASS", sw.Elapsed.TotalSeconds, verdict is null ? "Le relecteur n'a pas rendu de verdict." : run.ReviewSummary));
             store.Save(run);
@@ -223,7 +228,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     // ---------- capteurs et garde-fous ----------
 
-    async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct)
+    public async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct)
     {
         List<Check> checks = [];
         foreach (var s in cfg.Sensors)
@@ -239,7 +244,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     }
 
     /// <summary>L'agent n'apprend que le nombre d'échecs. Le détail va dans holdout.log, réservé à l'humain.</summary>
-    async Task<Check> RunHoldout(FactoryRun run, HoldoutConfig h, CancellationToken ct)
+    public async Task<Check> RunHoldout(FactoryRun run, HoldoutConfig h, CancellationToken ct)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var file = Path.GetFullPath(h.Cases.StartsWith("~/") ? Path.Combine(home, h.Cases[2..]) : h.Cases, run.Repo);
@@ -266,11 +271,22 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     static string Normalize(string s) => s.Replace("\r\n", "\n").Trim();
 
-    static string? Red(Iteration it)
+    public static string? Red(Iteration it)
     {
         var red = it.Checks.Where(c => !c.Ok).ToList();
         return red.Count == 0 ? null : string.Join("\n\n", red.Select(c => $"### {c.Name}\n{c.Detail}"));
     }
+
+    /// <summary>Un fichier existant que l'agent n'a pas le droit de modifier ou supprimer.</summary>
+    public static bool IsLocked(FactoryRun run, FactoryConfig cfg, string f) =>
+        f != $"openspec/changes/{run.Id}/tasks.md"
+        && (f.StartsWith("openspec/") || IsFactoryFile(f)
+            || run.Kind == TicketKind.SafetyNet
+            || !run.AllowTestChanges && cfg.Locked.Any(p => Glob(p, f)));
+
+    /// <summary>Les règles du jeu : l'agent n'y touche jamais, même pour en ajouter.</summary>
+    public static bool IsFactoryFile(string f) =>
+        f == "factory.json" || f.StartsWith(".dark-factory/") || f.StartsWith(".github/hooks/") || f.StartsWith(".github/agents/dark-factory");
 
     /// <summary>Restaure tout fichier verrouillé que l'agent a modifié ou supprimé. Ajouter un fichier reste permis.</summary>
     async Task<List<string>> RestoreLocked(FactoryRun run, FactoryConfig cfg, string wt)
@@ -279,11 +295,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await Shell.GitOk(wt, "add", "-A");
         foreach (var f in await Changed(wt, run.SpecCommit))
         {
-            var tasks = f == $"openspec/changes/{run.Id}/tasks.md";
-            var locked = !tasks && (f.StartsWith("openspec/") || f == "factory.json"
-                || run.Kind == TicketKind.SafetyNet
-                || !run.AllowTestChanges && cfg.Locked.Any(p => Glob(p, f)));
-            if (!locked) continue;
+            if (!IsLocked(run, cfg, f)) continue;
             await Shell.GitOk(wt, "checkout", run.SpecCommit, "--", f);
             restored.Add(f);
             store.Log(run, $"🔒 restauré : {f}");
@@ -307,8 +319,13 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     static async Task Commit(FactoryRun run, string wt, string message)
     {
         await Shell.GitOk(wt, "add", "-A");
+        await CommitIndex(run, wt, message);
+    }
+
+    public static async Task CommitIndex(FactoryRun run, string wt, string message)
+    {
         if ((await Shell.Git(wt, "diff", "--cached", "--quiet")).Ok) return;
-        await Shell.GitOk(wt, "commit", "-m", message, "-m", $"Produced by Dark Factory ({Engines.Get(run.Engine).Label}). Human review required.");
+        await Shell.GitOk(wt, "commit", "-m", message, "-m", $"Produced by Dark Factory ({Engines.LabelOf(run.Engine)}). Human review required.");
     }
 
     // ---------- lecture pour l'interface ----------
@@ -339,7 +356,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         {run.Description}
 
         ---
-        Produit par Dark Factory avec {Engines.Get(run.Engine).Label}. **À relire par un humain avant merge.**
+        Produit par Dark Factory avec {Engines.LabelOf(run.Engine)}. **À relire par un humain avant merge.**
 
         - Itérations : {run.Iterations.Count}
         - Contrôles du dernier passage : {string.Join(", ", run.Iterations[^1].Checks.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}"))}
@@ -348,6 +365,9 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     static string Cost(FactoryRun r) =>
         (r.Credits > 0 ? $"{r.Credits:0.##} crédits IA, " : "") + (r.Usd > 0 ? $"{r.Usd:0.00} $ estimés, " : "") + (r.Tokens > 0 ? $"{r.Tokens} tokens hors cache, " : "");
+
+    public static string NewId(string title) => $"{Slug(title)}-{DateTime.Now:MMddHHmmss}";
+    public static string? Verdict(string review) => VerdictRegex().Matches(review).LastOrDefault()?.Groups[1].Value;
 
     static string Slug(string s)
     {
