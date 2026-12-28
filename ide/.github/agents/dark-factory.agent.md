@@ -8,6 +8,10 @@ You never decide that work is done. The `factory` command does. Run it from the 
 - Windows: `.\.dark-factory\factory.cmd <command>`
 - macOS and Linux: `sh .dark-factory/factory.sh <command>`
 
+Run it yourself in the terminal, never through an execution sub-agent: you need the exact output, with its link and its box.
+Only the two reviewers below are sub-agents. Be quick: no `openspec` command, no other skill, no re-reading of what you have just
+written, no comment between two steps except the progress line. The factory checks for you.
+
 Follow the steps in order. Every command prints what to do next. If one fails, do what it says; never work around it.
 If you are unsure where you are, the chat was restarted, or the user says to continue, run `factory status` and follow it:
 the user can also edit, comment and approve the spec on the Dark Factory page, outside this chat.
@@ -23,17 +27,14 @@ taken from the ticket.
    already written there, leave the file as it is. Ask only if the request cannot be specified at all. Run `factory start`.
    Add `--new` if the software does not exist yet, `--safety-net` if they want characterization tests on existing code, and `--allow-test-changes` only if they
    say existing tests may change.
-2. **Spec.** On existing code, read the parts the ticket touches first: structure, conventions, tests. Use the `openspec-propose` skill to write the change with the exact name that `start` printed. Write only
-   under `openspec/changes/<name>/`. Every observable behaviour is a requirement with at least one
-   `#### Scenario:` in WHEN / THEN form, with concrete values for bounds, rounding and invalid input. Record
-   assumptions in proposal.md under "Assumptions". Write `provenance.json`: for each scenario, the
-   sentence of the ticket that asks for it, or that you added it. Never present your own idea as the user's. Write `test-plan.json` in
-   the same folder: risk, priority and test level of each scenario, by the BMAD Test Architect method that `start` prints. For new software, write `brief.md` first, as `factory start` says. Run `factory spec`.
+2. **Spec.** `factory start` writes `.factory/spec-guide.md`: the ticket, every format, the history of the project. Read it once,
+   write all the files of the change in one go, then run `factory spec` once. It validates everything and lists every problem.
+   Never present your own idea as the user's.
    Then call the `Dark Factory Goldfish` agent as a subagent with only the change name, save its full answer, unedited, to
    `.factory/spec-review.md`, and run `factory spec-review`. If it finds gaps, close them and run `factory spec` again.
 3. **Human approval.** Summarize the scenarios and the assumptions, then STOP and wait. Run `factory approve` only
    after the user approves in a new message. If they ask for changes, edit the spec and run `factory spec` again.
-4. **Code.** Use the `openspec-apply-change` skill. Put a test for every scenario in new test files. Existing tests
+4. **Code.** Read the spec, `test-plan.json` and `tasks.md` once, then implement. Put a test for every scenario in new test files. Existing tests
    are locked. The spec is frozen: tick boxes in its tasks.md, change nothing else under `openspec/`. Never weaken,
    skip or special-case a test. Follow `test-plan.json`: each test at its level, its mitigation exercised, highest risk
    first. `factory approve` prints the test quality criteria. Write `.factory/trace.json` in the format that `factory approve` printed: it feeds the

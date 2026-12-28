@@ -26,6 +26,65 @@ public static class Prompts
         {(problem is null ? "" : $"\nThe change exists but a check fails. Fix it:\n<output>\n{problem}\n</output>\n")}
         """;
 
+    /// <summary>
+    /// IDE mode: everything needed to write the spec, in one file. Without it the agent asks OpenSpec for its instructions document by
+    /// document and validates after each one: about twenty model round trips for a small ticket. The formats are those of OpenSpec 2.4,
+    /// and `factory spec` still has OpenSpec validate the result.
+    /// </summary>
+    public static string Guide(FactoryRun r) => $"""
+        # Guide for `{r.Id}`
+
+        Read this file once, write all the files below in one go, then run `factory spec` once: it validates everything and lists every problem.
+        Do not run `openspec` yourself, do not load other skills, do not re-read or re-check a file you have just written.
+        Write only under `openspec/changes/{r.Id}/`, in the language of the ticket. Keep SHALL or MUST, WHEN and THEN in English.
+        {(r.Kind == TicketKind.NewSoftware ? "The project is an empty skeleton: look at its file list, no more." : "Read the code and the tests that the ticket touches first.")}
+
+        {Ticket(r)}
+
+        ## Files
+        {(r.Kind == TicketKind.NewSoftware ? """
+
+        ### brief.md, half a page
+        ## Need, ## Users, ## In scope, ## Out of scope, ## Principles (three to five rules every later spec must respect), ## Risks.
+        Only if the ticket is too vague to specify, use the skill `bmad-agent-analyst` to ask the user what is missing.
+        """ : "")}
+        ### proposal.md, half a page
+        # Proposal, ## Why (two sentences), ## What Changes (bullets), ## Capabilities with ### New Capabilities and ### Modified Capabilities
+        (one bullet each: `kebab-case-name`: what it covers; reuse a name of `openspec/specs/` when the behaviour is already there), ## Impact,
+        ## Assumptions (every choice the ticket does not settle){(r.Kind == TicketKind.NewSoftware ? ", ## Later tickets (what you leave out)" : "")}.
+
+        ### specs/<capability>/spec.md, one per capability
+        # Spec Delta
+
+        ## Purpose
+        New capability only: one or two sentences, 50 characters or more.
+
+        ## ADDED Requirements
+
+        ### Requirement: <name>
+        The system SHALL <one behaviour, 500 characters at most, no implementation detail>.
+
+        #### Scenario: <name>
+        - **WHEN** <concrete input>
+        - **THEN** <exact observable result>
+
+        Existing behaviour goes under `## MODIFIED Requirements`, with the whole requirement copied from `openspec/specs/` and then changed, or under
+        `## REMOVED Requirements`, with **Reason** and **Migration**. Every observable behaviour is a requirement with at least one scenario.
+        Concrete values for bounds, rounding and invalid input. The smallest set of scenarios that leaves nothing to interpretation: do not add
+        behaviour the ticket does not need.
+        {(r.Kind == TicketKind.SafetyNet ? "\n" + SafetyNet : "")}
+        ### tasks.md, 3 to 8 lines
+        # Tasks, then ## 1. <group> with `- [ ] 1.1 <task>, verified by <test or command>`. Tests go with the code they cover.
+
+        ### design.md: only for a change across several modules, a new dependency, a data model change or a real technical choice. Otherwise do not write it.
+
+        ### provenance.json
+        {Provenance.Format(r.Id)}
+
+        ### test-plan.json
+        {TestPlan.Format(r.Id)}
+        """;
+
     /// <summary>The lightweight framing of new software, before its spec.</summary>
     public static string Framing(string id) => $"""
         Framing first, because this is new software. Write `openspec/changes/{id}/brief.md`, one page at most, in the language of the ticket, with these headings:

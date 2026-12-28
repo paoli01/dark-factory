@@ -128,10 +128,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             i < at ? $"✅ {s}" : i > at ? $"⬜ {s}" : $"{(run.Status is RunStatus.Failed or RunStatus.Stopped ? "⛔" : i is 3 or 7 or 8 ? "👉" : "🔵")} **{s}**{(i == 4 && reds > 0 ? $" (red {reds} time{(reds > 1 ? "s" : "")})" : "")}");
         return "Progress, to show to the user, translated:\n" + string.Join(" → ", steps) + "\nNow: " + at switch
         {
-            1 => run.Kind == TicketKind.NewSoftware ? "the agent frames the need (BMAD analyst method), then writes the spec with OpenSpec and its risk-based test plan (BMAD Test Architect)." : "the agent writes the spec with OpenSpec and its risk-based test plan (BMAD Test Architect).",
+            1 => run.Kind == TicketKind.NewSoftware ? "the agent frames the need (lightweight BMAD), then writes the spec with OpenSpec and its risk-based test plan (BMAD Test Architect)." : "the agent writes the spec with OpenSpec and its risk-based test plan (BMAD Test Architect).",
             2 => "an agent without context reads the spec and says what is missing (EGM, Elephant-Goldfish Model).",
             3 => "the user reads the spec and freezes it.",
-            4 => "the agent codes with the OpenSpec apply skill, at least one test per scenario.",
+            4 => "the agent codes the tasks of the OpenSpec change, at least one test per scenario.",
             5 => "the factory runs the gates: zones, build, tests, test quality (BMAD Test Architect), security, traceability, and the Golden Master if there is one.",
             6 => "a second agent, with its own context, reviews the diff.",
             7 => "the user reads the evidence, then signs it or sends it back.",
@@ -228,18 +228,27 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             throw new FactoryException($"The code is already red before any change (check \"{red.Name}\"). Tell the user to repair it first, do not fix it as part of this ticket.\n{red.Detail}");
         }
         await Shell.GitOk(repo, "switch", "-c", run.Branch);
-        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.\n{Provenance.Format(run.Id)}\n{TestPlan.Format(run.Id)}{(kind == TicketKind.NewSoftware ? "\n" + Prompts.Framing(run.Id) + Prompts.NewSoftware : "")}{(Impact.Digest(repo) is { Length: > 0 } past ? "\n\n" + past : "")}";
+        await Shell.Exec(Shell.OpenSpec()!, ["new", "change", run.Id], repo, null, default);
+        await File.WriteAllTextAsync(Path.Combine(repo, ".factory", "spec-guide.md"), Prompts.Guide(run) + (Impact.Digest(repo) is { Length: > 0 } past ? "\n## " + past + "\n" : ""));
+        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: read `.factory/spec-guide.md`, it holds the ticket and every format. Write all the files of the change `{run.Id}` in one go, then run `factory spec` once.\n{Direct}";
     }
+
+    /// <summary>A chat may delegate each command to a sub-agent: one more model call, and its summary drops the link and the box for the user.</summary>
+    const string Direct = "Run every `factory` command yourself in the terminal, never through an execution sub-agent: you need its exact output. Do not run `openspec` and do not load skills for this.";
 
     async Task<string> Spec()
     {
         var run = await Need(Stage.Spec, Stage.SpecReview, Stage.Approve);
         var outside = (await Changes(run.BaseCommit, await Tree(), "")).Where(f => !f.StartsWith($"openspec/changes/{run.Id}/")).ToList();
         if (outside.Count > 0) throw new FactoryException($"The spec step may only write under openspec/changes/{run.Id}/. Undo these changes:\n{string.Join('\n', outside)}");
-        await Validate(run);
-        if (run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(repo, "openspec", "changes", run.Id, "brief.md"))) throw new FactoryException(Prompts.Framing(run.Id));
-        if (Provenance.Problem(run, Path.Combine(repo, "openspec", "changes", run.Id)) is { } origin) throw new FactoryException(origin);
-        if (TestPlan.Problem(run.Id, Path.Combine(repo, "openspec", "changes", run.Id)) is { } plan) throw new FactoryException(plan);
+        // Everything at once: each problem reported alone would cost one more round trip.
+        var change = Path.Combine(repo, "openspec", "changes", run.Id);
+        string?[] problems = [
+            await Invalid(run),
+            run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(change, "brief.md")) ? "brief.md is missing. " + Prompts.Framing(run.Id) : null,
+            Provenance.Problem(run, change),
+            TestPlan.Problem(run.Id, change)];
+        if (problems.Any(p => p is not null)) throw new FactoryException(string.Join("\n\n", problems.Where(p => p is not null)) + "\n\nFix all of it in one go, then run `factory spec` again.");
         // The agent has just revised the spec: the comments from the page are handled.
         File.Delete(Comments);
         // A repo prepared before this step does not have the reviewer.
@@ -297,7 +306,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Code;
         run.Status = RunStatus.Running;
         store.Save(run);
-        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`.\n\n" + TestQuality.Rules + "\n" + Trace.Format;
+        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: read the spec, test-plan.json and tasks.md of the change once. Implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
     }
 
     async Task<string> Check()
@@ -456,7 +465,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         {
             (RunStatus.Ready, _) => "nothing, the ticket is finished.",
             (RunStatus.Failed or RunStatus.Stopped, _) => "ask the user. They can run `factory resume`.",
-            (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.",
+            (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}` with .factory/spec-guide.md, then run `factory spec`.",
             (_, Stage.SpecReview) => $"call the `Dark Factory Goldfish` agent with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
             (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
             (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
@@ -534,10 +543,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     /// <summary>Read from the starting commit: the agent can change factory.json on disk, not its rules.</summary>
     async Task<FactoryConfig> Config(FactoryRun run) => FactoryConfig.Parse(await Shell.GitOk(repo, "show", $"{run.BaseCommit}:factory.json"));
 
-    async Task Validate(FactoryRun run)
+    async Task Validate(FactoryRun run) { if (await Invalid(run) is { } why) throw new FactoryException(why); }
+
+    async Task<string?> Invalid(FactoryRun run)
     {
         var v = await Shell.Exec(Shell.OpenSpec()!, ["validate", run.Id, "--type", "change", "--strict", "--no-interactive"], repo, null, default);
-        if (!v.Ok) throw new FactoryException($"The spec is not valid. Fix it, then run `factory spec` again.\n{Agent.Tail(v.Output, 3000)}");
+        return v.Ok ? null : $"The spec is not valid. Fix it, then run `factory spec` again.\n{Agent.Tail(v.Output, 3000)}";
     }
 
     /// <summary>Fingerprint of the working tree, computed in a temporary index: the user's own index is not touched.</summary>

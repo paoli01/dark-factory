@@ -120,7 +120,7 @@ What you lose compared to a CLI: no cost cap, a single context from spec to code
 |---|---|
 | The chosen CLI | The agent. A fresh session per step. |
 | OpenSpec | The contract: spec, scenarios, tasks. Used by the loop. |
-| BMAD | The framing of new software: the agent applies the analyst method to write `brief.md`. Its other skills remain available in the chat. |
+| BMAD | The framing of new software, in `brief.md`: need, scope, principles, risks. The analyst skill is used only when the ticket is too vague. Its other skills remain available in the chat. |
 | BMAD Test Architect | The risk-based test plan, written with the spec, then the test quality criteria, checked by the factory and by the reviewer. |
 | EGM | The review of the spec by an agent without context, before your approval. A single round trip, to limit the cost. |
 | This app | The orchestrator: sensors, locks, holdout, budget, PR. |
