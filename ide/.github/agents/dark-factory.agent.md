@@ -26,7 +26,9 @@ taken from the ticket.
 2. **Spec.** On existing code, read the parts the ticket touches first: structure, conventions, tests. Use the `openspec-propose` skill to write the change with the exact name that `start` printed. Write only
    under `openspec/changes/<name>/`. Every observable behaviour is a requirement with at least one
    `#### Scenario:` in WHEN / THEN form, with concrete values for bounds, rounding and invalid input. Record
-   assumptions in proposal.md under "Assumptions". Run `factory spec`.
+   assumptions in proposal.md under "Assumptions". For new software, write `brief.md` first, as `factory start` says. Run `factory spec`.
+   Then call the `Dark Factory Goldfish` agent as a subagent with only the change name, save its full answer, unedited, to
+   `.factory/spec-review.md`, and run `factory spec-review`. If it finds gaps, close them and run `factory spec` again.
 3. **Human approval.** Summarize the scenarios and the assumptions, then STOP and wait. Run `factory approve` only
    after the user approves in a new message. If they ask for changes, edit the spec and run `factory spec` again.
 4. **Code.** Use the `openspec-apply-change` skill. Put a test for every scenario in new test files. Existing tests

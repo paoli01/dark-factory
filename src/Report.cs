@@ -15,7 +15,7 @@ public static class Report
     public const string FileName = "test-report.html";
 
     public static string PathOf(Store store, FactoryRun run) => Path.Combine(store.Dir(run), FileName);
-    static string TestsOf(Store store, FactoryRun run) => Path.Combine(store.Dir(run), "tests.json");
+    static string TestsOf(Store store, FactoryRun run, string file = "tests.json") => Path.Combine(store.Dir(run), file);
     static string TraceOf(Store store, FactoryRun run) => Path.Combine(store.Dir(run), "trace.json");
 
     /// <summary>Dossier où les outils de test écrivent leurs résultats, vidé avant chaque contrôle.</summary>
@@ -24,13 +24,19 @@ public static class Report
         var dir = Path.Combine(store.Dir(run), "results");
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
         File.Delete(TestsOf(store, run));
+        File.Delete(SecurityOf(store, run));
         return Directory.CreateDirectory(dir).FullName;
     }
 
-    public static Task SaveTests(Store store, FactoryRun run, List<TestResult> tests) => File.WriteAllTextAsync(TestsOf(store, run), JsonSerializer.Serialize(tests, Json.Options));
+    public static Task SaveTests(Store store, FactoryRun run, List<TestResult> tests, string file = "tests.json") => File.WriteAllTextAsync(TestsOf(store, run, file), JsonSerializer.Serialize(tests, Json.Options));
 
-    static async Task<List<TestResult>> Tests(Store store, FactoryRun run) =>
-        File.Exists(TestsOf(store, run)) ? JsonSerializer.Deserialize<List<TestResult>>(await File.ReadAllTextAsync(TestsOf(store, run)), Json.Options)! : [];
+    public static async Task<List<TestResult>> Tests(Store store, FactoryRun run, string file = "tests.json") =>
+        File.Exists(TestsOf(store, run, file)) ? JsonSerializer.Deserialize<List<TestResult>>(await File.ReadAllTextAsync(TestsOf(store, run, file)), Json.Options)! : [];
+
+    static string SecurityOf(Store store, FactoryRun run) => Path.Combine(store.Dir(run), "security.json");
+    public static Task SaveSecurity(Store store, FactoryRun run, SecurityReport r) => File.WriteAllTextAsync(SecurityOf(store, run), JsonSerializer.Serialize(r, Json.Options));
+    public static async Task<SecurityReport?> LoadSecurity(Store store, FactoryRun run) =>
+        File.Exists(SecurityOf(store, run)) ? JsonSerializer.Deserialize<SecurityReport>(await File.ReadAllTextAsync(SecurityOf(store, run)), Json.Options) : null;
 
     /// <summary>Le contrôle de traçabilité. La version contrôlée est mise de côté : c'est elle que le rapport montre, même si l'agent change le fichier après.</summary>
     public static async Task<Check> Trace(Store store, Pipeline pipeline, FactoryRun run)
@@ -62,6 +68,8 @@ public static class Report
 
     /// <summary>Ce qui suit THEN : le résultat attendu.</summary>
     static IEnumerable<string> Expected(SpecScenario s) => s.Steps.SkipWhile(x => Step(x).Word != "THEN");
+
+    static readonly Dictionary<string, string> Kinds = new() { ["MODIFIED"] = "Modifiée", ["REMOVED"] = "Retirée", ["RENAMED"] = "Renommée" };
 
     static string Badge(string outcome) => outcome switch
     {
@@ -131,19 +139,46 @@ public static class Report
         h.Append("<h2>3. Tests techniques</h2><p>Ils vérifient le code sans prouver directement une exigence.</p>");
         h.Append(technical.Count == 0 ? "<p>Aucun.</p>" : Table(technical));
 
-        h.Append("<h2>4. Comment ça a été fait</h2><table class=grid><thead><tr><th>Étape</th><th>Par qui</th><th>Méthode</th><th>Preuve</th><th>État</th></tr></thead><tbody>");
+        var impact = await Impact.Of(store, pipeline, run);
+        h.Append("<h2>4. Impact sur l'existant</h2>");
+        if (run.Kind == TicketKind.NewSoftware) h.Append("<p>Logiciel neuf : rien n'existait avant.</p>");
+        else
+        {
+            if (impact.Requirements.Count == 0) h.Append("<p>Aucune exigence existante n'est modifiée ni retirée.</p>");
+            else h.Append("<table class=grid><thead><tr><th>Changement</th><th>Exigence existante</th><th>Prouvée par le ticket</th><th>Tests métier touchés</th></tr></thead><tbody>" + string.Concat(impact.Requirements.Select(x =>
+                $"<tr><td>{Kinds[x.Kind]}</td><td>{Md(x.Requirement)}</td><td>{E(x.Ticket ?? "aucune preuve enregistrée")}</td><td>{string.Join("<br>", x.Items.SelectMany(i => i.Tests).Distinct().Select(t => $"<code>{E(t)}</code>"))}</td></tr>")) + "</tbody></table>");
+            void Names(string title, List<string> names) { if (names.Count > 0) h.Append($"<h3>{title}</h3><ul>{string.Concat(names.Select(n => $"<li><code>{E(n)}</code></li>"))}</ul>"); }
+            Names("Tests existants modifiés ou supprimés (fichiers)", impact.EditedTests);
+            Names("Tests qui passaient avant et ont disparu", impact.Gone);
+            Names("Tests qui passaient avant et ne passent plus", impact.Broken);
+            h.Append(impact.Compared ? $"<p>{impact.Added.Count} test(s) ajouté(s). {(impact.Gone.Count + impact.Broken.Count == 0 ? "Tous les tests d'avant passent encore." : "")}</p>" : "<p>Comparaison des tests avant et après impossible : l'outil de test ne les nomme pas, ou n'a pas tourné.</p>");
+        }
+
+        h.Append("<h2>5. Sécurité</h2>");
+        if (await LoadSecurity(store, run) is not { } sec) h.Append("<p>Pas encore exécuté.</p>");
+        else
+        {
+            h.Append("<table class=grid><thead><tr><th>Contrôle</th><th>État</th></tr></thead><tbody>" + string.Concat(sec.Tools.Select(t => $"<tr><td>{E(t.Name)}</td><td>{E(t.State)}</td></tr>")) + "</tbody></table>");
+            void Found(string title, List<Finding> f) { if (f.Count > 0) h.Append($"<h3>{title} ({f.Count})</h3><table class=grid><thead><tr><th>Règle</th><th>Où</th><th>Problème</th></tr></thead><tbody>" + string.Concat(f.Take(200).Select(x => $"<tr><td>{E(x.Tool)}<br><code>{E(x.Rule)}</code></td><td><code>{E(x.File)}{(x.Line > 0 ? ":" + x.Line : "")}</code></td><td>{E(x.Message)}</td></tr>")) + "</tbody></table>"); }
+            Found("Dans les fichiers du ticket : bloquant", [.. sec.Findings.Where(f => f.InTicket)]);
+            Found("Dette d'avant le ticket : signalée, non bloquante", [.. sec.Findings.Where(f => !f.InTicket)]);
+            if (sec.Findings.Count == 0) h.Append("<p>Aucun problème trouvé par les contrôles exécutés.</p>");
+        }
+
+        h.Append("<h2>6. Comment ça a été fait</h2><table class=grid><thead><tr><th>Étape</th><th>Par qui</th><th>Méthode</th><th>Preuve</th><th>État</th></tr></thead><tbody>");
         foreach (var s in await Method.Steps(store, run))
             h.Append($"<tr><td>{E(s.Name)}</td><td>{E(s.Who)}</td><td>{E(s.How)}</td><td>{E(s.Proof)}</td><td>{(s.State switch { "done" => "✔ fait", "now" => "en cours", "red" => "✘ rouge", "off" => "non utilisé", _ => "à faire" })}</td></tr>");
-        h.Append("</tbody></table><p>BMAD et EGM ne sont pas appelés par la boucle : s'ils ont servi, c'est avant ce ticket, dans le chat.</p>");
+        h.Append("</tbody></table>");
+        if (run.SpecReview is { Length: > 0 } goldfish) h.Append($"<h3>Relecture de la spec sans contexte (EGM)</h3><pre>{E(goldfish)}</pre>");
 
-        h.Append("<h2>5. Passages de contrôle</h2><table class=grid><thead><tr><th>Passage</th><th>Heure</th><th>Contrôles</th></tr></thead><tbody>");
+        h.Append("<h2>7. Passages de contrôle</h2><table class=grid><thead><tr><th>Passage</th><th>Heure</th><th>Contrôles</th></tr></thead><tbody>");
         foreach (var i in run.Iterations)
             h.Append($"<tr><td>{i.Number}</td><td>{i.StartedAt.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture)}</td><td>{string.Join("<br>", i.Checks.Select(c => $"{(c.Ok ? "✔" : "✘")} {E(c.Name)}{(c.Seconds > 0 ? $" <small>{Sec(c.Seconds)}</small>" : "")}"))}</td></tr>");
         h.Append("</tbody></table>");
         if (last is not null && !last.Green && Pipeline.Red(last) is { } red) h.Append($"<h3>Dernier échec</h3><pre>{E(red)}</pre>");
         if (run.Stage is Stage.Sign or Stage.Publish && run.ReviewSummary is { Length: > 0 } review) h.Append($"<h3>Revue indépendante</h3><pre>{E(review)}</pre>");
 
-        h.Append("<h2>6. Tester à la main</h2><ol>");
+        h.Append("<h2>8. Tester à la main</h2><ol>");
         h.Append($"<li>Récupère le code : <pre>git switch {E(run.Branch)}</pre></li>");
         if (trace?.Setup is { Count: > 0 } setup) h.Append($"<li>Prépare le logiciel : <pre>{E(string.Join('\n', setup))}</pre></li>");
         if (!string.IsNullOrWhiteSpace(trace?.Start)) h.Append($"<li>Lance-le : <pre>{E(trace.Start)}</pre></li>");
@@ -153,7 +188,7 @@ public static class Report
             h.Append($"<tr><td>{r.Id}</td><td>{(string.IsNullOrWhiteSpace(r.Item?.Manual) ? Steps(r.Spec.Steps.TakeWhile(x => Step(x).Word != "THEN")) : $"<code class=cmd>{E(r.Item.Manual)}</code>")}</td><td>{Steps(Expected(r.Spec))}</td><td></td><td></td></tr>");
         h.Append("</tbody></table></div><p class=sign>Testeur : ____________________ &nbsp; Date : ______________</p>");
 
-        h.Append("<h2>7. Signature des preuves</h2>");
+        h.Append("<h2>9. Signature des preuves</h2>");
         if (run.Returns.Count > 0) h.Append("<p>Copies renvoyées avant la signature :</p><ul>" + string.Concat(run.Returns.Select(x => $"<li>{When(x.At)} : {E(x.Reason)}</li>")) + "</ul>");
         h.Append(run.Signature is { } sig
             ? $"<div class='verdict ok'><b>Preuves acceptées par {E(sig.Name)}</b><span>Le {When(sig.At)}, depuis {E(sig.Via)}. Spec <code>{E(run.SpecCommit[..10])}</code>, code <code>{E(run.GreenTree?[..10])}</code>.</span></div>"
@@ -166,7 +201,12 @@ public static class Report
 
         var html = h.ToString();
         await File.WriteAllTextAsync(PathOf(store, run), html);
-        if (copyTo is not null) await File.WriteAllTextAsync(Path.Combine(copyTo, FileName), html);
+        if (copyTo is not null)
+        {
+            await File.WriteAllTextAsync(Path.Combine(copyTo, FileName), html);
+            var evidence = new Evidence(run.Id, run.Title, DateTimeOffset.Now, run.Signature?.Name, [.. rows.Select(r => new EvidenceItem(r.Spec.Requirement, r.Spec.Name, [.. r.Cited.SelectMany(c => c.Runs.Count > 0 ? c.Runs.Select(t => t.Name) : [c.Name]).Distinct()]))]);
+            await File.WriteAllTextAsync(Path.Combine(copyTo, Impact.EvidenceFile), JsonSerializer.Serialize(evidence, Json.Options));
+        }
 
         string Count(List<TestResult> t) => tests.Count == 0 ? "" : $"{t.Count(x => x.Outcome == "passed")} verts sur {t.Count}";
     }

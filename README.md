@@ -6,20 +6,23 @@ Une usine logicielle locale pilotée par l'agent que tu as déjà : GitHub Copil
 
 ```mermaid
 flowchart LR
-    T[Ticket] --> B[Base verte ?]
+    T[Ticket] --> E{Code existant ?}
+    E -->|neuf| B[Cadrage<br/>BMAD léger]
+    E -->|existant| Z[Base verte<br/>zones]
     B --> S[Spec OpenSpec]
-    S --> H1{Ta validation}
+    Z --> S
+    S --> G[Relecture sans<br/>contexte, EGM]
+    G -->|manques| S
+    G --> H1{Tu valides<br/>la spec}
     H1 -->|correction| S
-    H1 -->|gelée| C[Code]
-    C --> K[Capteurs<br/>build, tests]
+    H1 -->|gelée| C[Code et tests]
+    C --> K[Portes : zones, tests, sécurité,<br/>traçabilité, golden master]
     K -->|rouge| C
-    K --> O[Holdout caché]
-    O -->|rouge| C
-    O --> R[Revue par une<br/>session séparée]
+    K --> R[Revue par une<br/>session séparée]
     R -->|FAIL| C
     R -->|PASS| P{Tu signes<br/>les preuves}
     P -->|copie renvoyée| C
-    P -->|signées| H2{Ta PR}
+    P -->|signées| O[Ta PR, puis<br/>la recette]
 ```
 
 ## Démarrer sans terminal
@@ -70,6 +73,7 @@ Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est inst
 | Fichier | Rôle |
 |---|---|
 | `.github/agents/dark-factory.agent.md` | L'agent coordinateur : spec, validation, code, contrôle, revue |
+| `.github/agents/dark-factory-goldfish.agent.md` | Le relecteur de la spec, sans contexte |
 | `.github/agents/dark-factory-review.agent.md` | Le relecteur, en lecture seule, avec son propre contexte |
 | `.github/prompts/dark-factory.prompt.md` | La commande `/dark-factory`, qui envoie le ticket au bon agent |
 | `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
@@ -110,13 +114,33 @@ Ce que tu perds par rapport à un CLI : pas de plafond de coût, un seul context
 |---|---|
 | Le CLI choisi | L'agent. Une session neuve par étape. |
 | OpenSpec | Le contrat : spec, scénarios, tâches. Utilisé par la boucle. |
-| BMAD | Le cadrage en amont, dans VS Code : PRD, architecture, découpage. **La boucle ne l'appelle pas.** |
-| EGM | Conception et relecture d'un document par des agents sans contexte, avec `/egm` dans le chat. **La boucle ne l'appelle pas.** |
+| BMAD | Le cadrage d'un logiciel neuf : l'agent applique la méthode de l'analyste pour écrire `brief.md`. Ses autres skills restent disponibles dans le chat. |
+| EGM | La relecture de la spec par un agent sans contexte, avant ta validation. Un seul aller-retour, pour limiter le coût. |
 | Cette appli | L'orchestrateur : capteurs, verrous, holdout, budget, PR. |
 
-BMAD et OpenSpec savent tous les deux écrire des specs. Les empiler dans la boucle paierait deux fois le même travail. BMAD ajoute aussi ses skills au contexte de chaque session : `-SkipBmad` si tu ne t'en sers pas.
+BMAD et OpenSpec savent tous les deux écrire des specs. BMAD s'arrête donc au cadrage, et OpenSpec porte le contrat. BMAD ajoute aussi ses skills au contexte de chaque session : `-SkipBmad` si tu ne t'en sers pas.
 
 EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) ne charge ses skills que si tu les appelles. Google ne le prend pas officiellement en charge dans VS Code avec Copilot, et sa version 0.2.0 ne connaît pas OpenSpec 2 : réponds « classic » quand il demande le format, il écrit alors dans `docs/designs/`. `-SkipEgm` pour t'en passer.
+
+## Les portes
+
+Elles tournent dans l'ordre à chaque contrôle. Un rouge renvoie l'agent au code.
+
+| Porte | Ce qu'elle bloque |
+|---|---|
+| Zones | Un fichier rouge modifié, ou un jaune sans golden master. Inactive sans `zones` dans `factory.json`. |
+| Build et tests | Les commandes de `sensors`. |
+| Sécurité | Un secret, une règle de sécurité ou une dépendance à faille grave, dans un fichier que le ticket touche. |
+| Traçabilité | Un scénario sans code ou sans test qui passe. |
+| Golden Master | Un cas caché dont la sortie change. Inactive sans `holdout`. |
+
+**Sécurité.** Pour .NET : les règles de sécurité de Roslyn, celles de Sonar si le projet référence `SonarAnalyzer.CSharp`, et `dotnet list package --vulnerable`. Pour npm : `npm audit`. Pour les autres langages : Semgrep, s'il est installé et que le repo a un `.semgrep.yml`. Les secrets sont cherchés partout. Ce qui n'a pas pu être vérifié est écrit « non vérifié » dans le rapport : c'est le cas d'une source de paquets d'entreprise qui ne publie pas les failles connues. La dette d'avant le ticket est montrée sans bloquer. Cela ne remplace pas le Quality Gate de SonarQube en CI/CD.
+
+## La vue projet
+
+Le bouton « Projet » montre tout le projet en onglets : exigences et leurs preuves, impact du ticket ouvert, tests métier et techniques, sécurité et zones, tickets signés. Elle lit le repo : `openspec/specs`, et le `evidence.json` commité avec chaque rapport.
+
+Quand une spec modifie ou retire une exigence existante, la page de validation et le chat le disent en premier, avec les tests métier touchés.
 
 ## Le rapport de test
 
@@ -148,6 +172,8 @@ Pour essayer l'image devant quelqu'un : `docker build -t monapp .` puis `docker 
 - `sensors` : commandes exécutées dans l'ordre, arrêt au premier rouge. Elles doivent déjà être vertes, sauf pour un logiciel qui n'existe pas encore. Les fichiers qu'elles laissent sont ignorés localement.
   `"requires": "docker"` saute le capteur, en le disant, quand Docker ne tourne pas.
 - `holdout` : cas entrée/sortie stockés **hors du repo**. `{args}` est remplacé, `stdin` est possible. L'agent n'apprend que le nombre d'échecs, le détail est dans `~/.dark-factory/runs/<ticket>/holdout.log`.
+- `zones` : `[{ "path": "src/Paiement/**", "color": "red" }, { "path": "src/Regles/**", "color": "yellow", "golden": "tests/golden/regles" }]`. La première règle qui correspond l'emporte. `defaultZone` vaut `red` : dès que tu écris une zone, tout le reste est interdit à l'agent.
+- `securityAccepted` : exceptions acceptées par un humain, au format `"règle:fichier"`.
 - `locked` : fichiers existants que l'agent ne peut pas modifier. Ils sont restaurés s'il le fait. Il peut en ajouter.
 - `maxIterations` : le nombre d'allers-retours avant abandon.
 - `maxCreditsPerSession` (30 minimum), `maxCreditsPerRun` : Copilot. Le plafond de session est souple, une réponse peut le dépasser.

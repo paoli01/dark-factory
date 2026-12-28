@@ -455,6 +455,8 @@ $lines
   ],
   // Golden master hors du repo. Décommente quand tu as capturé des cas entrée/sortie :
   // "holdout": { "command": "commande-du-logiciel {args}", "cases": "~/.dark-factory/holdouts/monapp.json" },
+  // Ce que l'agent peut modifier. Dès la première zone, tout fichier non cité est interdit :
+  // "zones": [{ "path": "src/Paiement/**", "color": "red" }, { "path": "**", "color": "green" }],
   "allowTools": [$allow],
   "locked": ["*Test*/**", "*test*/**", "*.test.*", "*.spec.*", "*_test.*", "*test_*.py"],
   "maxIterations": 5,

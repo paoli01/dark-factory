@@ -7,7 +7,7 @@ namespace DarkFactory;
 public enum RunStatus { Queued, Running, AwaitingSpec, AwaitingProof, Ready, Published, Failed, Stopped }
 
 [JsonConverter(typeof(JsonStringEnumConverter<Stage>))]
-public enum Stage { Prepare, Spec, Approve, Code, Sensors, Holdout, Review, Sign, Publish }
+public enum Stage { Prepare, Spec, SpecReview, Approve, Code, Sensors, Holdout, Review, Sign, Publish }
 
 [JsonConverter(typeof(JsonStringEnumConverter<TicketKind>))]
 public enum TicketKind { Feature, SafetyNet, NewSoftware }
@@ -24,6 +24,12 @@ public record FactoryConfig
     public required List<Sensor> Sensors { get; init; }
     public HoldoutConfig? Holdout { get; init; }
     public List<string> Locked { get; init; } = [];
+    /// <summary>Ce que l'agent a le droit de modifier. Vide : pas de zonage.</summary>
+    public List<Zone> Zones { get; init; } = [];
+    /// <summary>La couleur d'un fichier qu'aucune zone ne cite. Rouge : un module oublié est protégé, pas exposé.</summary>
+    public string DefaultZone { get; init; } = "red";
+    /// <summary>Exceptions de sécurité acceptées par un humain, au format « règle:fichier ».</summary>
+    public List<string> SecurityAccepted { get; init; } = [];
     public int MaxIterations { get; init; } = 5;
     public int MaxCreditsPerSession { get; init; } = 100;
     public int MaxCreditsPerRun { get; init; } = 500;
@@ -85,6 +91,9 @@ public class FactoryRun
     public string? Error { get; set; }
     public string? PrUrl { get; set; }
     public string? ReviewSummary { get; set; }
+    /// <summary>Relecture de la spec par un agent sans contexte (EGM), et nombre de passages.</summary>
+    public string? SpecReview { get; set; }
+    public int SpecReviews { get; set; }
     public double Credits { get; set; }
     public double PremiumRequests { get; set; }
     public double Usd { get; set; }

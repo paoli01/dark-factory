@@ -23,19 +23,25 @@ public static class Method
         string Of(Check? c, bool reached) => c is null ? (reached && !stopped ? "now" : "todo") : c.Ok ? "done" : "red";
 
         var trace = Found(c => c.Name.StartsWith("traceability"));
+        var security = Found(c => c.Name.StartsWith("security"));
         var holdout = Found(c => c.Name.StartsWith("holdout"));
         var review = Found(c => c.Name == "revue");
-        var sensors = last?.Checks.Where(c => c != trace && c != holdout && c != review).ToList() ?? [];
+        var sensors = last?.Checks.Where(c => c != trace && c != holdout && c != review && c != security && c.Name != "zones").ToList() ?? [];
         var approval = approved ? (await Shell.Git(repo, "log", "-1", "--format=%an, commit %h", run.SpecCommit)).Output.Trim() : "";
         var checking = run.Stage is Stage.Sensors or Stage.Holdout;
 
         return [
             new("Ticket", "Toi", "Le besoin, en texte libre", run.Title, "done"),
             new("Base de départ", "L'usine", "Contrôles lancés avant tout changement", run.Kind == TicketKind.NewSoftware ? "Projet neuf : une base rouge est admise" : "La base doit être verte, sinon le ticket ne s'ouvre pas", run.Stage == Stage.Prepare ? "now" : "done"),
-            new("Spec", agent, "OpenSpec : exigences et scénarios Quand / Alors", "openspec validate --strict", approved || run.Stage == Stage.Approve ? "done" : run.Stage == Stage.Spec ? "now" : "todo"),
+            run.Kind == TicketKind.NewSoftware
+                ? new("Cadrage", agent, "BMAD léger, méthode de l'analyste : besoin, périmètre, principes, risques", "brief.md, relu avec la spec", run.Stage == Stage.Prepare ? "todo" : run.Stage == Stage.Spec ? "now" : "done")
+                : new("Zones", "L'usine", "Vert, jaune, rouge : ce que l'agent peut modifier", cfg is { Zones.Count: > 0 } ? $"{cfg.Zones.Count} zone(s) dans factory.json, contrôlées à chaque passage" : "Aucune zone dans factory.json : rien n'est interdit à l'agent hors fichiers verrouillés", cfg is { Zones.Count: > 0 } ? Of(Found(c => c.Name == "zones"), checking) : "off"),
+            new("Spec", agent, "OpenSpec : exigences et scénarios Quand / Alors", "openspec validate --strict", approved || run.Stage is Stage.Approve or Stage.SpecReview ? "done" : run.Stage == Stage.Spec ? "now" : "todo"),
+            new("Relecture de la spec", "Un agent sans contexte", "EGM, le poisson rouge : il ne lit que la spec et dit ce qui manque", run.SpecReview is { } sr ? $"{(Pipeline.Ready(sr) == true ? "VERDICT: READY" : "Des manques restent, à toi de juger")}, {run.SpecReviews} passage(s)" : approved || run.Stage == Stage.Approve ? "Pas faite : repo préparé avant cette étape" : "", run.SpecReview is not null && run.Stage != Stage.SpecReview ? "done" : run.Stage == Stage.SpecReview ? "now" : approved || run.Stage == Stage.Approve ? "off" : "todo"),
             new("Ta validation", "Toi", "Relecture, puis spec gelée dans un commit", approval, approved ? "done" : run.Stage == Stage.Approve ? "now" : "todo"),
             new("Code et tests", agent, "OpenSpec, skill openspec-apply-change : au moins un test par scénario", run.Iterations.Count > 0 ? $"{run.Iterations.Count} passage(s)" : "", finished || signing || run.Stage == Stage.Review || checking ? "done" : approved ? "now" : "todo"),
             new("Contrôles", "L'usine", cfg is null ? "Commandes de factory.json, fichiers verrouillés" : string.Join(", ", cfg.Sensors.Select(s => s.Name)) + ", fichiers verrouillés", string.Join(", ", sensors.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}")), sensors.Count == 0 ? (checking ? "now" : "todo") : sensors.All(c => c.Ok) ? "done" : "red"),
+            new("Sécurité", "L'usine", "Règles de sécurité du code, dépendances vulnérables, secrets", security is null ? "" : security.Ok ? security.Name.Contains("not verified") ? "Rien trouvé, mais une partie n'a pas pu être vérifiée" : "Rien trouvé dans les fichiers du ticket" : "Problème dans un fichier du ticket", Of(security, false)),
             new("Traçabilité", "L'usine", "Chaque scénario relié à du code qui existe et à des tests passés", trace is null ? "" : trace.Ok ? "Matrice complète" : "Matrice incomplète", Of(trace, false)),
             cfg?.Holdout is null && holdout is null
                 ? new("Golden Master (holdout)", "L'usine", "Cas de référence cachés à l'agent", "Non configuré dans factory.json : rien n'a été comparé", "off")

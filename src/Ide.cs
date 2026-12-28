@@ -14,7 +14,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     const int MaxStopBlocks = 3;
 
     public static bool Handles(string[] args) =>
-        args is ["start" or "spec" or "approve" or "check" or "finish" or "sign" or "return" or "resume" or "stop" or "status" or "hook-stop" or "hook-tool", ..];
+        args is ["start" or "spec" or "spec-review" or "approve" or "check" or "finish" or "sign" or "return" or "resume" or "stop" or "status" or "hook-stop" or "hook-tool", ..];
 
     public static async Task<int> Run(string[] args)
     {
@@ -31,6 +31,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             {
                 "start" => await ide.Start(args.Contains("--safety-net") ? TicketKind.SafetyNet : args.Contains("--new") ? TicketKind.NewSoftware : TicketKind.Feature, args.Contains("--allow-test-changes")),
                 "spec" => await ide.Spec(),
+                "spec-review" => await ide.ReadSpecReview(),
                 "approve" => await ide.Approve(),
                 "check" => await ide.Check(),
                 "finish" => await ide.Finish(),
@@ -116,18 +117,19 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     /// <summary>Où en est le ticket, en une ligne que tout chat sait afficher. Un diagramme Mermaid ne s'affiche pas partout.</summary>
     static string Flow(FactoryRun run)
     {
-        var at = (run.Status, run.Stage) switch { (RunStatus.Ready, _) => 7, (_, Stage.Sign) => 6, (_, Stage.Spec) => 1, (_, Stage.Approve) => 2, (_, Stage.Sensors) => 4, (_, Stage.Review) => 5, _ => 3 };
+        var at = (run.Status, run.Stage) switch { (RunStatus.Ready, _) => 8, (_, Stage.Sign) => 7, (_, Stage.Spec) => 1, (_, Stage.SpecReview) => 2, (_, Stage.Approve) => 3, (_, Stage.Sensors) => 5, (_, Stage.Review) => 6, _ => 4 };
         var reds = run.RedsSinceReturn;
-        var steps = new[] { "Ticket", "Spec", "Your approval", "Code", "Checks", "Review", "Your signature", "Your pull request" }.Select((s, i) =>
-            i < at ? $"✅ {s}" : i > at ? $"⬜ {s}" : $"{(run.Status is RunStatus.Failed or RunStatus.Stopped ? "⛔" : i is 2 or 6 or 7 ? "👉" : "🔵")} **{s}**{(i == 3 && reds > 0 ? $" (red {reds} time{(reds > 1 ? "s" : "")})" : "")}");
+        var steps = new[] { "Ticket", "Spec", "Spec review", "Your approval", "Code", "Checks", "Review", "Your signature", "Your pull request" }.Select((s, i) =>
+            i < at ? $"✅ {s}" : i > at ? $"⬜ {s}" : $"{(run.Status is RunStatus.Failed or RunStatus.Stopped ? "⛔" : i is 3 or 7 or 8 ? "👉" : "🔵")} **{s}**{(i == 4 && reds > 0 ? $" (red {reds} time{(reds > 1 ? "s" : "")})" : "")}");
         return "Progress, to show to the user, translated:\n" + string.Join(" → ", steps) + "\nNow: " + at switch
         {
-            1 => "the agent writes the spec with OpenSpec.",
-            2 => "the user reads the spec and freezes it.",
-            3 => "the agent codes with the OpenSpec apply skill, at least one test per scenario.",
-            4 => "the factory runs the build, the tests, the traceability check and the Golden Master if there is one.",
-            5 => "a second agent, with its own context, reviews the diff.",
-            6 => "the user reads the evidence, then signs it or sends it back.",
+            1 => run.Kind == TicketKind.NewSoftware ? "the agent frames the need (BMAD analyst method), then writes the spec with OpenSpec." : "the agent writes the spec with OpenSpec.",
+            2 => "an agent without context reads the spec and says what is missing (EGM, Elephant-Goldfish Model).",
+            3 => "the user reads the spec and freezes it.",
+            4 => "the agent codes with the OpenSpec apply skill, at least one test per scenario.",
+            5 => "the factory runs the gates: zones, build, tests, security, traceability, and the Golden Master if there is one.",
+            6 => "a second agent, with its own context, reviews the diff.",
+            7 => "the user reads the evidence, then signs it or sends it back.",
             _ => "the user reads the diff and opens the pull request.",
         };
     }
@@ -140,7 +142,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<string> SpecTurn(FactoryRun run)
     {
         var page = await Pages.Ticket(run.Id);
-        return YourTurn("step 3 of 8, approve the spec",
+        return YourTurn("step 4 of 9, approve the spec",
             ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, start Dark Factory" : $"[read the spec as a page]({page}), and correct it there if you like"),
             ("If it is right", page is null ? "reply \"I approve\"" : "click \"Approve\" on the page, or reply \"I approve\" here"),
             ("If not", "say here what to change"),
@@ -215,21 +217,56 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             throw new FactoryException($"The code is already red before any change (check \"{red.Name}\"). Tell the user to repair it first, do not fix it as part of this ticket.\n{red.Detail}");
         }
         await Shell.GitOk(repo, "switch", "-c", run.Branch);
-        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.{(kind == TicketKind.NewSoftware ? "\n" + Prompts.NewSoftware : "")}";
+        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.{(kind == TicketKind.NewSoftware ? "\n" + Prompts.Framing(run.Id) + Prompts.NewSoftware : "")}";
     }
 
     async Task<string> Spec()
     {
-        var run = await Need(Stage.Spec, Stage.Approve);
+        var run = await Need(Stage.Spec, Stage.SpecReview, Stage.Approve);
         var outside = (await Changes(run.BaseCommit, await Tree(), "")).Where(f => !f.StartsWith($"openspec/changes/{run.Id}/")).ToList();
         if (outside.Count > 0) throw new FactoryException($"The spec step may only write under openspec/changes/{run.Id}/. Undo these changes:\n{string.Join('\n', outside)}");
         await Validate(run);
+        if (run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(repo, "openspec", "changes", run.Id, "brief.md"))) throw new FactoryException(Prompts.Framing(run.Id));
+        // La spec vient d'être revue par l'agent : les remarques de la page sont traitées.
+        File.Delete(Comments);
+        // Un repo préparé avant cette étape n'a pas le relecteur.
+        if (!File.Exists(Path.Combine(repo, ".github", "agents", "dark-factory-goldfish.agent.md"))) return await AskApproval(run);
+        File.Delete(SpecReviewFile);
+        run.Stage = Stage.SpecReview;
+        run.Status = RunStatus.Running;
+        store.Save(run);
+        return $"The spec is valid.\nNext: call the `Dark Factory Goldfish` agent as a subagent and give it only the change name, `{run.Id}`: no summary, no context. Save its full answer, unedited, to .factory/spec-review.md, then run `factory spec-review`.";
+    }
+
+    string SpecReviewFile => Path.Combine(repo, ".factory", "spec-review.md");
+
+    async Task<string> ReadSpecReview()
+    {
+        var run = await Need(Stage.SpecReview);
+        var review = File.Exists(SpecReviewFile) ? await File.ReadAllTextAsync(SpecReviewFile) : throw new FactoryException("No spec review yet. Call the `Dark Factory Goldfish` agent and save its answer to .factory/spec-review.md.");
+        if (Pipeline.Ready(review) is not { } ready) throw new FactoryException("The answer has no `VERDICT: READY` or `VERDICT: GAPS` line. Call the agent again.");
+        run.SpecReview = Agent.Tail(review, 4000);
+        run.SpecReviews++;
+        // Un seul aller-retour : ensuite, c'est à l'humain de juger ce qui reste.
+        if (!ready && run.SpecReviews == 1)
+        {
+            run.Stage = Stage.Spec;
+            store.Save(run);
+            return Prompts.Gaps + "Then run `factory spec` again.";
+        }
+        return await AskApproval(run);
+    }
+
+    async Task<string> AskApproval(FactoryRun run)
+    {
         run.Stage = Stage.Approve;
         run.Status = RunStatus.AwaitingSpec;
         store.Save(run);
-        // La spec vient d'être revue par l'agent : les remarques de la page sont traitées.
-        File.Delete(Comments);
-        return "The spec is valid.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + await SpecTurn(run);
+        var impact = await Impact.Of(store, pipeline, run);
+        var touched = impact.Requirements.Count == 0 ? "" : "\nThis ticket changes EXISTING behaviour. Tell the user first, clearly set apart:\n"
+            + string.Join('\n', impact.Requirements.Select(t => $"- {t.Kind}: \"{t.Requirement}\"{(t.Items.Count == 0 ? "" : ", proved until now by " + string.Join(", ", t.Items.SelectMany(i => i.Tests).Distinct().Select(n => $"`{n}`")))}"));
+        var gaps = run.SpecReview is { } r && Pipeline.Ready(r) == false ? "\nThe context-free reader still sees gaps. Give them to the user, they decide." : "";
+        return "The spec is ready for the user.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + touched + gaps + await SpecTurn(run);
     }
 
     async Task<string> Approve()
@@ -268,8 +305,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             it.Checks.Add(new("locked files", false, 0, $"These files are locked. Restore each one with `git restore --source={run.SpecCommit[..10]} -- <file>`, or delete it if it is new:\n{string.Join('\n', locked)}"));
         else
         {
-            it.Checks.AddRange(await pipeline.RunSensors(run, cfg, default));
-            if (it.Checks.All(c => c.Ok)) it.Checks.Add(await Report.Trace(store, pipeline, run));
+            it.Checks.AddRange(await pipeline.Gates(run, cfg, default));
             if (cfg.Holdout is not null && it.Checks.All(c => c.Ok)) it.Checks.Add(await pipeline.RunHoldout(run, cfg.Holdout, default));
         }
         var summary = string.Join('\n', it.Checks.Select(c => $"{(c.Ok ? "PASS" : "FAIL")} {c.Name}"));
@@ -317,9 +353,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     {
         var page = await Pages.Ticket(run.Id);
         var tryIt = await Report.TryIt(store, run);
-        return YourTurn("step 7 of 8, sign the evidence",
+        return YourTurn("step 8 of 9, sign the evidence",
             ("Read", page is null ? $"the test report, `{Report.PathOf(store, run)}`: every requirement with its code, its tests and their result" : $"[the test report](http://127.0.0.1:{Pages.Port}/api/report/{run.Id}): every requirement with its code, its tests and their result"),
-            ("Try it by hand", (tryIt.Count == 0 ? "" : string.Join(" then ", tryIt.Select(c => $"`{c}`")) + ". ") + "Section 6 of the report lists every case to replay, with the expected result"),
+            ("Try it by hand", (tryIt.Count == 0 ? "" : string.Join(" then ", tryIt.Select(c => $"`{c}`")) + ". ") + "Section 8 of the report lists every case to replay, with the expected result"),
             ("If the evidence holds", page is null ? "reply \"I sign\"" : $"[sign on the page]({page}), or reply \"I sign\" here"),
             ("If not", "say what is wrong: the agent goes back to the code and brings new evidence"));
     }
@@ -361,7 +397,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         Close(run, RunStatus.Ready);
         var report = Path.GetRelativePath(repo, Path.Combine(pipeline.SpecFolder(run)!, Report.FileName)).Replace('\\', '/');
         return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.BaseBranch} and open the pull request themselves."
-            + YourTurn("step 8 of 8, open the pull request", ("Read the code", $"the diff of `{run.Branch}` against `{run.BaseBranch}`"), ("If it is right", "push the branch and open the pull request. Nothing was pushed yet"),
+            + YourTurn("step 9 of 9, open the pull request", ("Read the code", $"the diff of `{run.Branch}` against `{run.BaseBranch}`"), ("If it is right", "push the branch and open the pull request. Nothing was pushed yet"),
                 ("Evidence", $"the signed report is in the branch: `{report}`"), ("If not", "open a new ticket with what to change"));
     }
 
@@ -403,6 +439,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             (RunStatus.Ready, _) => "nothing, the ticket is finished.",
             (RunStatus.Failed or RunStatus.Stopped, _) => "ask the user. They can run `factory resume`.",
             (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.",
+            (_, Stage.SpecReview) => $"call the `Dark Factory Goldfish` agent with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
             (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
             (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
             (_, Stage.Review) => "call the `Dark Factory Review` agent, save its answer to .factory/review.md, then run `factory finish`.",

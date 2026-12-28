@@ -88,6 +88,14 @@ app.MapGet("/api/runs/{id}/spec", async (string id) => store.Get(id) is { } r ? 
 (Store Store, FactoryRun Run)? Find(string id) =>
     store.Get(id) is { } r ? (store, r) : new Store("ide") is var chat && chat.Get(id) is { } c ? (chat, c) : null;
 app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => Directory.Exists(r.Repo)).Take(8).Select(r => new { r.Id, r.Title, r.Repo, r.Status }), Json.Options));
+app.MapGet("/api/project", async (string repo) => { Known(repo); return Results.Json(await Project.Read(repo, store, new Store("ide")), Json.Options); });
+app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ticket) =>
+{
+    Known(repo);
+    if (Project.ReportOf(repo, ticket) is not { } file) return Results.NotFound(new { error = "Pas de rapport pour ce ticket." });
+    ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+    return Results.Text(await File.ReadAllTextAsync(file), "text/html; charset=utf-8");
+});
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
     ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)

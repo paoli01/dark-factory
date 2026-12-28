@@ -18,10 +18,31 @@ public static class Prompts
         - Every observable behaviour is a requirement with at least one `#### Scenario:` using WHEN / THEN.
         - State concrete values for boundaries, rounding, and invalid input. No scenario may be open to interpretation.
         - Smallest change that satisfies the ticket.
-        {(r.Kind == TicketKind.SafetyNet ? SafetyNet : r.Kind == TicketKind.NewSoftware ? "- " + NewSoftware : "")}
+        {(r.Kind == TicketKind.SafetyNet ? SafetyNet : r.Kind == TicketKind.NewSoftware ? "- " + NewSoftware + Framing(r.Id) : "")}
         {Ticket(r)}
         {(comment is null ? "" : $"\nThe change already exists. The human reviewer asks for this correction:\n<correction>\n{comment}\n</correction>\n")}
-        {(problem is null ? "" : $"\nThe change exists but `openspec validate {r.Id} --strict` fails. Fix it:\n<output>\n{problem}\n</output>\n")}
+        {(problem is null ? "" : $"\nThe change exists but a check fails. Fix it:\n<output>\n{problem}\n</output>\n")}
+        """;
+
+    /// <summary>Le cadrage léger d'un logiciel neuf, avant sa spec.</summary>
+    public static string Framing(string id) => $"""
+        Framing first, because this is new software. Write `openspec/changes/{id}/brief.md`, one page at most, in the language of the ticket, with these headings:
+        ## Need, ## Users, ## In scope, ## Out of scope, ## Principles (three to five rules that every later spec must respect), ## Risks.
+        If the skill `bmad-agent-analyst` exists, apply its method, without playing its persona. Ask the user only what the ticket leaves truly open.
+        Then derive the spec from the brief.
+        """;
+
+    public const string Gaps = "The spec is valid, but a reader without context found gaps. Close each Blocker and Major in the spec files. When the ticket does not say, choose the simplest answer and record it under \"Assumptions\". Do not widen the scope.\n";
+
+    /// <summary>Relecture de la spec par un agent qui ne connaît que le document (EGM de Google).</summary>
+    public static string Goldfish(FactoryRun r) => $"""
+        You are a goldfish reviewer of the Elephant-Goldfish Model: you know software, you know nothing about this project. You cannot modify files.
+        Read only `openspec/changes/{r.Id}/` and the files it cites. If `.agents/agents/comprehension.md` and `.agents/agents/implementation_readiness.md`
+        exist, read them first and apply their REVIEW criteria, not their output format.
+        Under **What this proposes**, say in 3 to 5 sentences what will be built. Then list what a developer would have to guess: undefined terms, missing limits,
+        invalid input, contradictions, scenarios that cannot be tested, side effects on existing behaviour.
+        One line each: `[Blocker|Major|Nit] file, heading: what is missing`. At most 12 lines. Do not propose features.
+        Finish with exactly one line: `VERDICT: READY`, or `VERDICT: GAPS` if there is at least one Blocker or Major.
         """;
 
     public const string NewSoftware = """

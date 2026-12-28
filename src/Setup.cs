@@ -152,7 +152,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     public async Task<bool> Prepared(string repo)
     {
         if (!Directory.Exists(repo)) return false;
-        string[] needed = ["factory.json", "openspec/config.yaml", .. engines.IdeMode ? new[] { ".github/agents/dark-factory.agent.md", ".github/prompts/dark-factory.prompt.md" } : []];
+        string[] needed = ["factory.json", "openspec/config.yaml", .. engines.IdeMode ? new[] { ".github/agents/dark-factory.agent.md", ".github/agents/dark-factory-goldfish.agent.md", ".github/prompts/dark-factory.prompt.md" } : []];
         foreach (var f in needed)
             if (!(await Shell.Git(repo, "cat-file", "-e", "HEAD:" + f)).Ok) return false;
         return true;

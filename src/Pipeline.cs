@@ -201,19 +201,29 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         throw new FactoryException($"La fusion de « {run.Title} » a échoué, rien n'a changé. Fais-la à la main.\n{merge.Output.Trim()}");
     }
 
+    /// <summary>Verdict du poisson rouge : null s'il n'en a pas rendu.</summary>
+    public static bool? Ready(string review) => Regex.Matches(review, @"^\W*VERDICT:\s*(READY|GAPS)\b", RegexOptions.Multiline | RegexOptions.IgnoreCase).LastOrDefault()?.Groups[1].Value.ToUpperInvariant() switch { "READY" => true, "GAPS" => false, _ => null };
+
     async Task WriteSpec(FactoryRun run, string? comment, CancellationToken ct)
     {
         Enter(run, Stage.Spec);
         var cfg = FactoryConfig.Load(run.Repo);
         var wt = store.Worktree(run);
         string? problem = null;
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (var attempt = 0; attempt < 3; attempt++)
         {
             await agent.Ask(run, cfg, "spec", Prompts.Spec(run, comment, problem), cfg.Models.Spec, false, ct);
             await RestoreOutsideOpenSpec(run, wt);
             var v = await Shell.Exec(Shell.OpenSpec()!, ["validate", run.Id, "--type", "change", "--strict", "--no-interactive"], wt, l => store.Log(run, "  " + l), ct);
+            if (v.Ok && run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(wt, "openspec", "changes", run.Id, "brief.md")))
+                v = new(1, Prompts.Framing(run.Id));
             if (v.Ok)
             {
+                Enter(run, Stage.SpecReview);
+                run.SpecReview = Agent.Tail(await agent.Ask(run, cfg, "goldfish", Prompts.Goldfish(run), cfg.Models.Review, true, ct), 4000);
+                run.SpecReviews++;
+                // Un seul aller-retour : ensuite, c'est à l'humain de juger ce qui reste.
+                if (Ready(run.SpecReview) == false && attempt == 0) { Enter(run, Stage.Spec); problem = Prompts.Gaps + run.SpecReview; continue; }
                 run.Stage = Stage.Approve;
                 run.Status = RunStatus.AwaitingSpec;
                 store.Log(run, "⏸ spec valide, en attente de ta validation");
@@ -221,7 +231,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             }
             problem = v.Output;
         }
-        throw new FactoryException($"La spec ne passe pas openspec validate après deux essais.\n{Agent.Tail(problem!, 1000)}");
+        throw new FactoryException($"La spec ne passe pas openspec validate après trois essais.\n{Agent.Tail(problem!, 1000)}");
     }
 
     async Task Loop(FactoryRun run, string? feedback, CancellationToken ct)
@@ -240,8 +250,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             Enter(run, Stage.Sensors);
             var violations = await RestoreLocked(run, cfg, wt);
             if (violations.Count > 0) it.Checks.Add(new($"verrous : {violations.Count} fichier(s) restauré(s)", true, 0, string.Join(", ", violations)));
-            it.Checks.AddRange(await RunSensors(run, cfg, ct));
-            if (it.Checks.All(c => c.Ok)) it.Checks.Add(await Report.Trace(store, this, run));
+            it.Checks.AddRange(await Gates(run, cfg, ct));
             await Report.Write(store, this, run);
             store.Save(run);
             if (Red(it) is { } red) { feedback = red; continue; }
@@ -291,6 +300,32 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     // ---------- capteurs et garde-fous ----------
 
+    /// <summary>Les fichiers que le ticket a touchés, même pas encore commités.</summary>
+    static async Task<string[]> Touched(FactoryRun run, string repo)
+    {
+        var diff = await Shell.GitOk(repo, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", run.BaseCommit);
+        var fresh = await Shell.GitOk(repo, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard");
+        return [.. (diff + "\n" + fresh).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct()];
+    }
+
+    /// <summary>Tout ce qu'un contrôle vérifie, de la porte la moins chère à la plus chère. Un rouge arrête la suite.</summary>
+    public async Task<List<Check>> Gates(FactoryRun run, FactoryConfig cfg, CancellationToken ct)
+    {
+        var repo = store.Worktree(run);
+        var touched = await Touched(run, repo);
+        List<Check> checks = [];
+        Report.FreshResults(store, run);
+        if (Zones.Verify(cfg, repo, touched) is { } zones) { checks.Add(zones); if (!zones.Ok) return checks; }
+        checks.AddRange(await RunSensors(run, cfg, ct));
+        if (checks.Any(c => !c.Ok)) return checks;
+        var sw = Stopwatch.StartNew();
+        var audit = await Security.Audit(repo, cfg, touched, l => store.Log(run, l), ct);
+        await Report.SaveSecurity(store, run, audit);
+        checks.Add(Security.Judge(audit) with { Seconds = sw.Elapsed.TotalSeconds });
+        checks.Add(await Report.Trace(store, this, run));
+        return checks;
+    }
+
     /// <summary>baseline : avant le travail de l'agent. Le Dockerfile peut alors manquer, c'est à lui de l'écrire.</summary>
     public async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct, bool baseline = false)
     {
@@ -322,7 +357,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             store.Log(run, $"{(r.Ok ? "✔" : "✘")} {s.Name}");
             if (!r.Ok) break;
         }
-        if (!baseline) await Report.SaveTests(store, run, TestResults.Read(results, store.Worktree(run), since, output));
+        await Report.SaveTests(store, run, TestResults.Read(results, store.Worktree(run), since, output), baseline ? "tests-before.json" : "tests.json");
         return checks;
     }
 
