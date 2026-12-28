@@ -322,7 +322,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     /// <summary>Les règles du jeu : l'agent n'y touche jamais, même pour en ajouter.</summary>
     public static bool IsFactoryFile(string f) =>
-        f == "factory.json" || f.StartsWith(".dark-factory/") || f.StartsWith(".github/hooks/") || f.StartsWith(".github/agents/dark-factory");
+        f == "factory.json" || f.StartsWith(".dark-factory/") || f.StartsWith(".github/hooks/") || f.StartsWith(".github/agents/dark-factory") || f.StartsWith(".github/prompts/dark-factory");
 
     /// <summary>Restaure tout fichier verrouillé que l'agent a modifié ou supprimé. Ajouter un fichier reste permis.</summary>
     async Task<List<string>> RestoreLocked(FactoryRun run, FactoryConfig cfg, string wt)

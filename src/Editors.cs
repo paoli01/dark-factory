@@ -40,6 +40,9 @@ public static class Editors
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             try
             {
+                // --mode seul ne suffit pas : dans une fenêtre neuve, VS Code envoie avant d'avoir chargé les agents du repo,
+                // et le message part à l'agent par défaut. Le fichier de prompt, lui, impose le sien au moment de l'envoi.
+                if (File.Exists(Path.Combine(repo, ".github", "prompts", "dark-factory.prompt.md"))) prompt = "/dark-factory " + prompt;
                 var sent = await Shell.Exec(new(editor.Chat, []), ["chat", "--mode", "Dark Factory", prompt], repo, null, stop.Token);
                 if (sent.Ok) return true;
             }

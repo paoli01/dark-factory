@@ -69,6 +69,7 @@ Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est inst
 |---|---|
 | `.github/agents/dark-factory.agent.md` | L'agent coordinateur : spec, validation, code, contrôle, revue |
 | `.github/agents/dark-factory-review.agent.md` | Le relecteur, en lecture seule, avec son propre contexte |
+| `.github/prompts/dark-factory.prompt.md` | La commande `/dark-factory`, qui envoie le ticket au bon agent |
 | `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
 | `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape |
 
