@@ -30,7 +30,7 @@ flowchart LR
 1. Télécharge le dossier (Code, puis Download ZIP) et décompresse-le.
 2. Double-clique sur `Dark Factory.cmd`. S'il manque le SDK .NET 10, il propose de l'installer.
 3. La page Installation s'ouvre dans le navigateur. Choisis ton agent ou colle une clé API, puis « Installer et tester ».
-4. Écris ton ticket : **nouveau logiciel** (l'usine crée le projet) ou **logiciel existant** (elle s'y ajoute dans un commit local). Tous les langages conviennent, tant qu'une commande sait compiler ou tester le code. Pour un nouveau logiciel, seuls les langages installés sur le poste sont proposés.
+4. Écris ton ticket : **nouveau logiciel** (l'usine crée le projet) ou **logiciel existant** (elle s'y ajoute sur une branche à part, `dark-factory/setup`). Un logiciel neuf naît avec son repo Git. Un logiciel existant garde le sien ; s'il n'en a pas, l'usine le crée et commite d'abord l'existant tel quel sur `main`. Ensuite, la branche principale ne bouge plus : chaque ticket a sa branche, et c'est toi qui pousses et ouvres la PR. Tous les langages conviennent, tant qu'une commande sait compiler ou tester le code. Pour un nouveau logiciel, seuls les langages installés sur le poste sont proposés.
 
 Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un avertissement, c'est que le fichier vient d'Internet et n'est pas signé. Le lanceur propose alors de retirer cette marque, dans ce dossier seulement. Si une GPO impose des scripts signés, il faut passer par l'IT.
 

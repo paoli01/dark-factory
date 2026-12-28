@@ -86,6 +86,9 @@ public class FactoryRun
     public RunStatus Status { get; set; }
     public Stage Stage { get; set; }
     public string BaseBranch { get; set; } = "";
+    /// <summary>La branche principale, que la PR vise. Vide : la branche de départ.</summary>
+    public string TargetBranch { get; set; } = "";
+    public string Target => TargetBranch == "" ? BaseBranch : TargetBranch;
     public string BaseCommit { get; set; } = "";
     public string SpecCommit { get; set; } = "";
     public string? Error { get; set; }

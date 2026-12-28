@@ -367,10 +367,43 @@ if ($New) {
 else { Step "4. Repo : $RepoPath" }
 
 $RepoPath = (Resolve-Path $RepoPath).Path
-if (-not (Test-Path (Join-Path $RepoPath '.git'))) { throw "$RepoPath n'est pas la racine d'un repo git." }
+$SetupBranch = 'dark-factory/setup'
+if (-not (Test-Path (Join-Path $RepoPath '.git'))) {
+    # Un sous-dossier d'un repo a déjà son historique : en créer un second dedans casserait les deux.
+    $parent = git -C $RepoPath rev-parse --show-toplevel 2>$null
+    if ($LASTEXITCODE -eq 0 -and $parent) { throw "$RepoPath est dans le repo git $parent. Donne ce dossier-là." }
+    Push-Location $RepoPath
+    try {
+        Native 'git init' { git init -q -b main }
+        # Avant le premier commit : ni binaires, ni dépendances, ni secrets dans l'historique.
+        if (-not (Test-Path '.gitignore')) {
+            WriteUtf8 (Join-Path $RepoPath '.gitignore') "bin/`nobj/`n.vs/`n*.user`nnode_modules/`n__pycache__/`n*.pyc`n.venv/`ntarget/`n.gradle/`n.env`n.env.*`n*.pfx`n*.p12`n*.pem`n*.key`n"
+        }
+        Native 'git add' { git -c core.safecrlf=false add -A }
+        Native 'git commit' { git commit -q --allow-empty -m 'chore: état initial, avant Dark Factory' }
+        Ok "le dossier n'avait pas de Git : repo créé, avec un premier commit de l'existant ($(@(git ls-files).Count) fichiers)"
+    }
+    finally { Pop-Location }
+}
 Push-Location $RepoPath
 try {
     if (-not $New -and (git status --porcelain)) { throw 'Le repo a des modifications en cours. Commite ou remise-les avant.' }
+
+    # Le code d'origine ne bouge pas : tout ce que l'usine ajoute va sur sa propre branche, que l'utilisateur fusionne ou jette.
+    if (-not $New -and $Commit) {
+        $from = git symbolic-ref --short -q HEAD
+        if (-not $from) { throw 'Le repo n''est sur aucune branche. Passe sur la branche principale, puis recommence.' }
+        if ($from -like 'factory/*') { throw "Le repo est sur la branche d'un ticket, $from. Passe sur la branche principale, puis recommence." }
+        if ($from -ne $SetupBranch) {
+            # La branche principale si on la connaît, sinon celle où se trouve l'utilisateur.
+            $main = @((git symbolic-ref --short -q refs/remotes/origin/HEAD) -replace '^origin/', '') + 'main', 'master' | Where-Object { $_ -and (git rev-parse -q --verify "refs/heads/$_") } | Select-Object -First 1
+            if (-not $main) { $main = $from }
+            Native 'git config' { git config dark-factory.target $main }
+            if (git rev-parse -q --verify "refs/heads/$SetupBranch") { Native 'git switch' { git switch -q $SetupBranch } }
+            else { Native 'git switch' { git switch -q -c $SetupBranch $main } }
+            Ok "branche $SetupBranch, partie de $main : $main n'est pas modifiée"
+        }
+    }
 
     # Avant de toucher au repo : sans commande de build ou de tests, l'usine n'a aucun moyen de juger le code.
     $sensors = @()
@@ -532,7 +565,8 @@ $lines
           docker push --all-tags "$image"
 '@ -replace "`r", '' }
         $run = foreach ($step in $steps) { "      - name: $($step.name)`n        run: |`n          $(($step.command -replace '^mvnw\.cmd', 'sh mvnw') -replace '^gradlew\.bat', 'sh gradlew')`n" }
-        $branch = git symbolic-ref --short HEAD
+        $branch = git config dark-factory.target
+        if (-not $branch) { $branch = git symbolic-ref --short HEAD }
         New-Item -ItemType Directory -Force '.github/workflows' | Out-Null
         WriteUtf8 (Join-Path $RepoPath '.github/workflows/dark-factory.yml') ("# Les mêmes contrôles que factory.json, rejoués hors du poste de l'auteur.`nname: Dark Factory`non:`n  pull_request:`n  push:`n    branches: ['$branch']`npermissions:`n  contents: read`njobs:`n  checks:`n    runs-on: ubuntu-latest`n    steps:`n      - uses: actions/checkout@v7`n" + ($setup -join '') + ($run -join '') + $binary + $publish)
         Ok 'CI GitHub Actions'

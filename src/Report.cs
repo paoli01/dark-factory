@@ -112,7 +112,7 @@ public static class Report
         h.Append("<table class=facts>");
         void Fact(string k, string v) { if (v != "") h.Append($"<tr><th>{k}</th><td>{v}</td></tr>"); }
         Fact("Ticket", E(run.Id));
-        Fact("Branche", $"<code>{E(run.Branch)}</code>, depuis <code>{E(run.BaseBranch)}</code>");
+        Fact("Branche", $"<code>{E(run.Branch)}</code>, destinée à <code>{E(run.Target)}</code>, qui n'a pas été modifiée");
         Fact("Spec validée par", approval == "" ? "" : $"{E(approval)}, commit <code>{E(run.SpecCommit[..Math.Min(10, run.SpecCommit.Length)])}</code>");
         Fact("Code contrôlé", run.GreenTree is { Length: > 10 } g ? $"arbre git <code>{E(g[..10])}</code>" : "");
         Fact("Tests métier", Count(business));

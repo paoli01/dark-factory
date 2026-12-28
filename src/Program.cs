@@ -73,7 +73,8 @@ app.MapPost("/api/repo", async (RepoPath r) =>
 {
     var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo);
     var (exe, docker, ci) = prepared ? await setup.Outputs(r.Repo) : default;
-    return Results.Json(new { prepared, exe, docker, ci, dockerRuns = await setup.DockerRuns, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
+    var git = !Path.IsPathFullyQualified(r.Repo) || !Directory.Exists(r.Repo) || (await Shell.Git(r.Repo, "rev-parse", "--show-toplevel")).Ok;
+    return Results.Json(new { prepared, git, exe, docker, ci, dockerRuns = await setup.DockerRuns, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
 });
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
@@ -98,7 +99,7 @@ app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ti
 });
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {

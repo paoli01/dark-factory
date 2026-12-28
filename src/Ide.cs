@@ -179,6 +179,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task LeaveFinishedTicket()
     {
         if (await Current() is { } done && !InProgress(done)) await Shell.GitOk(repo, "switch", done.BaseBranch);
+        await Pipeline.LeaveSetupBranch(repo);
     }
 
     async Task<string> Start(TicketKind kind, bool allowTestChanges)
@@ -205,7 +206,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         {
             Id = Pipeline.NewId(title), Repo = repo, Title = title.Length > 100 ? title[..100] : title, Description = text, Engine = "ide",
             Kind = kind, AllowTestChanges = allowTestChanges,
-            BaseBranch = baseBranch, BaseCommit = await Shell.GitOk(repo, "rev-parse", "HEAD"), Status = RunStatus.Running, Stage = Stage.Spec,
+            BaseBranch = baseBranch, TargetBranch = await Pipeline.TargetOf(repo, baseBranch), BaseCommit = await Shell.GitOk(repo, "rev-parse", "HEAD"), Status = RunStatus.Running, Stage = Stage.Spec,
         };
         store.Save(run);
         var red = (await pipeline.RunSensors(run, await Config(run), default, true)).FirstOrDefault(c => !c.Ok);
@@ -396,8 +397,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Pipeline.CommitIndex(run, repo, $"feat: {run.Title}");
         Close(run, RunStatus.Ready);
         var report = Path.GetRelativePath(repo, Path.Combine(pipeline.SpecFolder(run)!, Report.FileName)).Replace('\\', '/');
-        return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.BaseBranch} and open the pull request themselves."
-            + YourTurn("step 9 of 9, open the pull request", ("Read the code", $"the diff of `{run.Branch}` against `{run.BaseBranch}`"), ("If it is right", "push the branch and open the pull request. Nothing was pushed yet"),
+        return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.Target} and open the pull request themselves."
+            + YourTurn("step 9 of 9, open the pull request", ("Read the code", $"the diff of `{run.Branch}` against `{run.Target}`, which was not modified"), ("If it is right", $"it is for you to push: `git push -u origin {run.Branch}`, then open a pull request to `{run.Target}`. Nothing was pushed"),
                 ("Evidence", $"the signed report is in the branch: `{report}`"), ("If not", "open a new ticket with what to change"));
     }
 

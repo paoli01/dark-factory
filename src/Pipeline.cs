@@ -81,7 +81,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await Shell.GitOk(wt, "push", "-u", "origin", run.Branch);
         var body = Path.Combine(store.Dir(run), "pr.md");
         await File.WriteAllTextAsync(body, PrBody(run));
-        var pr = await Shell.Exec(new("gh", []), ["pr", "create", "--base", run.BaseBranch, "--head", run.Branch, "--title", run.Title, "--body-file", body], wt, null, default);
+        var pr = await Shell.Exec(new("gh", []), ["pr", "create", "--base", run.Target, "--head", run.Branch, "--title", run.Title, "--body-file", body], wt, null, default);
         if (!pr.Ok) throw new FactoryException($"Branche poussée, mais gh n'a pas créé la PR : {pr.Output.Trim()}");
         run.PrUrl = UrlRegex().Match(pr.Output).Value;
         run.Status = RunStatus.Published;
@@ -144,6 +144,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         Enter(run, Stage.Prepare);
         if (Shell.OpenSpec() is null) throw new FactoryException("OpenSpec introuvable dans le PATH. Lance setup.ps1.");
         run.BaseBranch = await Shell.GitOk(run.Repo, "rev-parse", "--abbrev-ref", "HEAD");
+        run.TargetBranch = await TargetOf(run.Repo, run.BaseBranch);
         run.BaseCommit = await Shell.GitOk(run.Repo, "rev-parse", "HEAD");
         if (!(await Shell.Git(run.Repo, "cat-file", "-e", "HEAD:openspec/config.yaml")).Ok)
             throw new FactoryException("OpenSpec n'est pas commité dans ce repo. Commite le résultat de setup.ps1 puis relance.");
@@ -180,6 +181,22 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         var patterns = left.Select(f => f.Split('/').FirstOrDefault(anywhere.Contains) is { } name ? name + "/" : "/" + f).Distinct();
         var exclude = await Shell.GitOk(dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
         await File.AppendAllTextAsync(exclude, string.Join('\n', patterns) + "\n");
+    }
+
+    /// <summary>Sur un logiciel existant, les fichiers de l'usine vivent sur leur propre branche : la principale reste intacte jusqu'à la PR.</summary>
+    public const string SetupBranch = "dark-factory/setup";
+
+    /// <summary>La branche que la PR vise.</summary>
+    public static async Task<string> TargetOf(string repo, string branch) =>
+        branch == SetupBranch && await Shell.Git(repo, "config", "dark-factory.target") is { Ok: true } t ? t.Output.Trim() : "";
+
+    /// <summary>Une fois l'usine fusionnée dans la branche principale, les tickets repartent de celle-ci.</summary>
+    public static async Task LeaveSetupBranch(string repo)
+    {
+        var at = (await Shell.Git(repo, "rev-parse", "--abbrev-ref", "HEAD")).Output.Trim();
+        var target = await TargetOf(repo, at);
+        if (target == "" || !(await Shell.Git(repo, "cat-file", "-e", target + ":factory.json")).Ok || (await Shell.Git(repo, "status", "--porcelain")).Output.Trim() != "") return;
+        await Shell.Git(repo, "switch", target);
     }
 
     /// <summary>Le dernier ticket fini de ce repo, si son travail n'est pas encore dans la branche d'où partira le suivant.</summary>

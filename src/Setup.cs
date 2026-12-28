@@ -105,6 +105,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("Il faut un titre et une description.");
         var repo = t.Intent switch { "new" => NewRepo(t), "change" or "safety" => Existing(t.Repo), _ => throw new FactoryException("Choisis ce que tu veux faire.") };
 
+        if (Directory.Exists(repo)) await Pipeline.LeaveSetupBranch(repo);
         if (await Prepared(repo))
         {
             if (t.Intent == "new") throw new FactoryException($"{repo} existe déjà. Change le nom, ou choisis « Logiciel existant ».");
