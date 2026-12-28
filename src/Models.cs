@@ -10,7 +10,7 @@ public enum RunStatus { Queued, Running, AwaitingSpec, Ready, Published, Failed,
 public enum Stage { Prepare, Spec, Approve, Code, Sensors, Holdout, Review, Publish }
 
 [JsonConverter(typeof(JsonStringEnumConverter<TicketKind>))]
-public enum TicketKind { Feature, SafetyNet }
+public enum TicketKind { Feature, SafetyNet, NewSoftware }
 
 public record Sensor(string Name, string Command);
 public record HoldoutConfig(string Command, string Cases);
@@ -100,6 +100,11 @@ public class FactoryRun
 public record NewTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges);
 /// <summary>Ticket écrit dans l'interface pour le chat de l'IDE. SetAside : mettre de côté le ticket ouvert dans ce repo.</summary>
 public record IdeTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges, bool SetAside);
+/// <summary>Ce que demande l'utilisateur. Intent : « new » (Name, Parent, Template), « change » ou « safety » (Repo), « demo ».</summary>
+public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null);
+/// <summary>Le ticket est posé. Prompt : à coller dans le chat de l'IDE. RunId : ticket lancé par l'interface.</summary>
+public record TicketReady(string Repo, string Title, string? Prompt, string? RunId);
+public record RepoPath(string Repo);
 public record Feedback(string Comment);
 
 public static class Json

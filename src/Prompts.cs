@@ -18,10 +18,14 @@ public static class Prompts
         - Every observable behaviour is a requirement with at least one `#### Scenario:` using WHEN / THEN.
         - State concrete values for boundaries, rounding, and invalid input. No scenario may be open to interpretation.
         - Smallest change that satisfies the ticket.
-        {(r.Kind == TicketKind.SafetyNet ? SafetyNet : "")}
+        {(r.Kind == TicketKind.SafetyNet ? SafetyNet : r.Kind == TicketKind.NewSoftware ? "- " + NewSoftware : "")}
         {Ticket(r)}
         {(comment is null ? "" : $"\nThe change already exists. The human reviewer asks for this correction:\n<correction>\n{comment}\n</correction>\n")}
         {(problem is null ? "" : $"\nThe change exists but `openspec validate {r.Id} --strict` fails. Fix it:\n<output>\n{problem}\n</output>\n")}
+        """;
+
+    public const string NewSoftware = """
+        The software does not exist yet, only an empty project does. Specify the smallest version a user can try end to end. List what you leave out in proposal.md under "Later tickets".
         """;
 
     const string SafetyNet = """

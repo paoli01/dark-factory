@@ -28,7 +28,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             var ide = new Ide(store, new Pipeline(store, null!, null!), Path.GetFullPath(top.Output.Trim()));
             Console.WriteLine(args[0] switch
             {
-                "start" => await ide.Start(args.Contains("--safety-net"), args.Contains("--allow-test-changes")),
+                "start" => await ide.Start(args.Contains("--safety-net") ? TicketKind.SafetyNet : args.Contains("--new") ? TicketKind.NewSoftware : TicketKind.Feature, args.Contains("--allow-test-changes")),
                 "spec" => await ide.Spec(),
                 "approve" => await ide.Approve(),
                 "check" => await ide.Check(),
@@ -81,8 +81,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await LeaveFinishedTicket();
         var file = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName, "ticket.md");
         await File.WriteAllTextAsync(file, $"# {t.Title.Trim()}\n\n{t.Description.Trim()}\n");
-        var options = (t.Kind == TicketKind.SafetyNet ? " --safety-net" : "") + (t.AllowTestChanges ? " --allow-test-changes" : "");
-        return $"Traite le ticket déjà écrit dans .factory/ticket.md, sans le réécrire. Commence par `factory start{options}`.";
+        var options = (t.Kind switch { TicketKind.SafetyNet => " --safety-net", TicketKind.NewSoftware => " --new", _ => "" }) + (t.AllowTestChanges ? " --allow-test-changes" : "");
+        return $"Suis les instructions de .github/agents/dark-factory.agent.md. Le ticket est déjà écrit dans .factory/ticket.md, ne le réécris pas. Dis-moi d'abord en une courte liste ce que tu vas ajouter au logiciel, puis lance `factory start{options}` et rédige la spec.";
     }
 
     /// <summary>Un ticket fini laisse le repo sur sa branche : le suivant repart de la branche d'origine.</summary>
@@ -91,7 +91,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (await Current() is { } done && !InProgress(done)) await Shell.GitOk(repo, "switch", done.BaseBranch);
     }
 
-    async Task<string> Start(bool safetyNet, bool allowTestChanges)
+    async Task<string> Start(TicketKind kind, bool allowTestChanges)
     {
         await Pipeline.ExcludeFactoryDir(repo);
         if (await Current() is { } open && InProgress(open))
@@ -114,18 +114,19 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var run = new FactoryRun
         {
             Id = Pipeline.NewId(title), Repo = repo, Title = title.Length > 100 ? title[..100] : title, Description = text, Engine = "ide",
-            Kind = safetyNet ? TicketKind.SafetyNet : TicketKind.Feature, AllowTestChanges = allowTestChanges,
+            Kind = kind, AllowTestChanges = allowTestChanges,
             BaseBranch = baseBranch, BaseCommit = await Shell.GitOk(repo, "rev-parse", "HEAD"), Status = RunStatus.Running, Stage = Stage.Spec,
         };
         store.Save(run);
         var red = (await pipeline.RunSensors(run, await Config(run), default)).FirstOrDefault(c => !c.Ok);
-        if (red is not null)
+        // Un logiciel qui n'existe pas encore n'a rien à casser : sa base peut être rouge.
+        if (red is not null && kind != TicketKind.NewSoftware)
         {
             Close(run, RunStatus.Failed);
             throw new FactoryException($"The code is already red before any change (check \"{red.Name}\"). Tell the user to repair it first, do not fix it as part of this ticket.\n{red.Detail}");
         }
         await Shell.GitOk(repo, "switch", "-c", run.Branch);
-        return $"Ticket opened on branch {run.Branch}. The existing checks are green.\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.";
+        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.{(kind == TicketKind.NewSoftware ? "\n" + Prompts.NewSoftware : "")}";
     }
 
     async Task<string> Spec()

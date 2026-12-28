@@ -135,7 +135,8 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
         // Une base rouge ferait réparer à l'agent des pannes sans rapport avec le ticket.
         var failed = (await RunSensors(run, FactoryConfig.Load(run.Repo), ct)).FirstOrDefault(c => !c.Ok);
-        if (failed is not null) throw new FactoryException($"La base est déjà rouge avant toute modification (capteur « {failed.Name} »). Répare-la d'abord.\n{failed.Detail}");
+        // Un logiciel qui n'existe pas encore n'a rien à casser.
+        if (failed is not null && run.Kind != TicketKind.NewSoftware) throw new FactoryException($"La base est déjà rouge avant toute modification (capteur « {failed.Name} »). Répare-la d'abord.\n{failed.Detail}");
     }
 
     public static async Task ExcludeFactoryDir(string dir)

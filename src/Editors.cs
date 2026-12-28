@@ -2,8 +2,9 @@ using System.Diagnostics;
 
 namespace DarkFactory;
 
-public record Editor(string Id, string Label, string Path, string Note = "");
-public record OpenRequest(string Editor, string Repo);
+/// <summary>Chat : la commande qui sait envoyer un premier message au chat (« code chat »).</summary>
+public record Editor(string Id, string Label, string Path, string Note = "", string? Chat = null);
+public record OpenRequest(string Editor, string Repo, string? Prompt = null);
 
 /// <summary>Les IDE présents sur le poste, proposés une fois le repo prêt.</summary>
 public static class Editors
@@ -13,10 +14,14 @@ public static class Editors
     public static async Task<List<Editor>> Find()
     {
         List<Editor> found = [];
-        void Add(string id, string label, string? path, string note = "") { if (path is not null) found.Add(new(id, label, path, note)); }
+        void Add(string id, string label, string? path, string note = "", string? chat = null) { if (path is not null) found.Add(new(id, label, path, note, chat)); }
+        void Code(string id, string label, string folder, string exe, string command)
+        {
+            if (Exe(Path.Combine(folder, exe), command) is { } path) Add(id, label, path, "", ChatCommand(path, command));
+        }
 
-        Add("vscode", "VS Code", Exe(@"Microsoft VS Code\Code.exe", "code"));
-        Add("vscode-insiders", "VS Code Insiders", Exe(@"Microsoft VS Code Insiders\Code - Insiders.exe", "code-insiders"));
+        Code("vscode", "VS Code", "Microsoft VS Code", "Code.exe", "code");
+        Code("vscode-insiders", "VS Code Insiders", "Microsoft VS Code Insiders", "Code - Insiders.exe", "code-insiders");
         Add("vs", "Visual Studio 2026", await VisualStudio(), "agents pris en charge, garde-fous automatiques non garantis");
         Add("rider", "Rider", Rider(), "agents et garde-fous non vérifiés");
         // Pour tout autre IDE : le dossier, à ouvrir soi-même.
@@ -24,9 +29,22 @@ public static class Editors
         return found;
     }
 
-    public static async Task Open(string id, string repo)
+    /// <summary>true : le premier message est parti dans le chat. false : l'IDE est ouvert, le message reste à coller.</summary>
+    public static async Task<bool> Open(string id, string repo, string? prompt)
     {
         var editor = (await Find()).FirstOrDefault(e => e.Id == id) ?? throw new FactoryException("Cet IDE est introuvable sur ce poste.");
+        if (prompt is not null && editor.Chat is not null)
+        {
+            // Le message traverse code.cmd, donc cmd.exe : rien qui y ait un sens.
+            if (prompt.IndexOfAny(['"', '%', '&', '|', '<', '>', '^', '!', '\r', '\n']) >= 0) throw new FactoryException("Message refusé.");
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try
+            {
+                var sent = await Shell.Exec(new(editor.Chat, []), ["chat", "--mode", "Dark Factory", prompt], repo, null, stop.Token);
+                if (sent.Ok) return true;
+            }
+            catch (OperationCanceledException) { return true; } // la commande reste parfois attachée à la fenêtre qu'elle a ouverte
+        }
         // Visual Studio et Rider travaillent sur une solution quand il y en a une.
         var target = id is "vs" or "rider"
             ? Directory.EnumerateFiles(repo).FirstOrDefault(f => Path.GetExtension(f).ToLowerInvariant() is ".slnx" or ".sln") ?? repo
@@ -34,7 +52,7 @@ public static class Editors
         // UseShellExecute : l'IDE vit sa vie, il ne dépend pas de l'usine.
         var psi = new ProcessStartInfo { FileName = editor.Path, UseShellExecute = true, WorkingDirectory = repo };
         psi.ArgumentList.Add(target);
-        try { Process.Start(psi); }
+        try { Process.Start(psi); return false; }
         catch (System.ComponentModel.Win32Exception ex) { throw new FactoryException($"{editor.Label} ne s'est pas ouvert : {ex.Message}"); }
     }
 
@@ -51,6 +69,13 @@ public static class Editors
         var name = OperatingSystem.IsWindows() ? command + ".cmd" : command;
         return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists);
+    }
+
+    static string? ChatCommand(string path, string command)
+    {
+        if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return path;
+        var cmd = Path.Combine(Path.GetDirectoryName(path)!, "bin", command + ".cmd");
+        return File.Exists(cmd) ? cmd : null;
     }
 
     /// <summary>18 = Visual Studio 2026. Les versions d'avant ne lisent pas les agents du repo.</summary>

@@ -11,10 +11,13 @@ You never decide that work is done. The `factory` command does. Run it from the 
 Follow the steps in order. Every command prints what to do next. If one fails, do what it says; never work around it.
 If you are unsure where you are, or the chat was restarted, run `factory status`.
 
+Before anything else, tell the user in one short message what you are about to add or change in the software, as a list
+taken from the ticket.
+
 1. **Ticket.** Write the user's request to `.factory/ticket.md`: a short title on the first line, then the expected
    behaviour. Keep their wording. If they say the ticket is
    already written there, leave the file as it is. Ask only if the request cannot be specified at all. Run `factory start`.
-   Add `--safety-net` if they want characterization tests on existing code, and `--allow-test-changes` only if they
+   Add `--new` if the software does not exist yet, `--safety-net` if they want characterization tests on existing code, and `--allow-test-changes` only if they
    say existing tests may change.
 2. **Spec.** Use the `openspec-propose` skill to write the change with the exact name that `start` printed. Write only
    under `openspec/changes/<name>/`. Every observable behaviour is a requirement with at least one

@@ -8,7 +8,8 @@
   .\setup.ps1 -RepoPath C:\src\MonApp         # équipe un repo existant
   .\setup.ps1 -Demo -Engine claude            # copilot, claude, codex ou gemini
   .\setup.ps1 -Demo -Engine ide               # Copilot dans VS Code ou Visual Studio, sans aucun CLI
-  .\setup.ps1 -RepoPath C:\src\Neuf -New      # crée un projet .NET vide, prêt pour l'usine
+  .\setup.ps1 -RepoPath C:\src\Neuf -New -Template python   # crée un projet vide, prêt pour l'usine
+  .\setup.ps1 -RepoPath C:\src\App -Build 'make' -Test 'make test'   # tout autre langage
   .\setup.ps1 -Demo -InstallMissing           # installe aussi git, Node, .NET... via winget
   .\setup.ps1 -Demo -Proxy http://proxy:8080 -NoProxy .interne.exemple.com   # derrière un proxy, -Proxy none pour le retirer
 #>
@@ -19,6 +20,15 @@ param(
     [ValidateSet('auto', 'copilot', 'claude', 'codex', 'gemini', 'ide')][string]$Engine = 'auto',
     [switch]$Demo,
     [switch]$New,
+    # Type du nouveau logiciel.
+    [ValidateSet('classlib', 'console', 'web', 'blazor', 'node', 'python', 'java', 'go', 'rust', 'other')][string]$Template = 'classlib',
+    # Commandes de build et de tests, pour tout langage que le script ne reconnaît pas seul.
+    [string]$Build,
+    [string]$Test,
+    # Commite la mise en place dans un repo existant, sur la branche courante. Rien n'est poussé.
+    [switch]$Commit,
+    # Les outils sont déjà là : ne prépare que le repo. L'interface s'en sert à chaque ticket.
+    [switch]$RepoOnly,
     [switch]$CheckOnly,
     [switch]$InstallMissing,
     [switch]$SkipBmad,
@@ -30,6 +40,7 @@ param(
     [Alias('SkipCopilotTest')][switch]$SkipAgentTest
 )
 $ErrorActionPreference = 'Stop'
+if ($RepoOnly) { $InstallMissing = $false; $SkipAgentTest = $true }
 $env:OPENSPEC_TELEMETRY = '0'
 $env:NO_COLOR = '1'
 # Lancé par l'interface, qui lit de l'UTF-8.
@@ -75,6 +86,8 @@ function Native([string]$What, [scriptblock]$Cmd) {
     if ($LASTEXITCODE -ne 0) { throw "$What a échoué (code $LASTEXITCODE)." }
 }
 function WriteUtf8($Path, $Text) { [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false)) }
+# La cause en dernière ligne, sans la pile de PowerShell : c'est ce que l'interface affiche.
+trap { Fail $_.Exception.Message; exit 1 }
 function RefreshPath {
     if ($env:OS -eq 'Windows_NT') {
         $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
@@ -132,7 +145,7 @@ foreach ($t in $tools) {
     $min = if ($t.Min) { " $($t.Min)+" } else { '' }
     if ($good) { Ok "$($t.Cmd)$min" }
     elseif ($t.Required) { Fail "$($t.Cmd)$min manque : winget install --id $($t.Id) -e"; $blocking++ }
-    else { Warn "$($t.Cmd) manque, utile pour $($t.Why) : winget install --id $($t.Id) -e" }
+    elseif (-not $RepoOnly) { Warn "$($t.Cmd) manque, utile pour $($t.Why) : winget install --id $($t.Id) -e" }
 }
 if ((Has 'git') -and -not (git config user.email)) { Fail 'git n''a pas d''identité : git config --global user.email / user.name'; $blocking++ }
 
@@ -178,22 +191,25 @@ if ($Ide) {
     Step '3. Outil de contrôle appelé par le chat'
     $bin = Join-Path $FactoryHome 'bin'
     # Une sortie séparée : l'interface ouverte verrouille la sienne.
-    $build = Join-Path $FactoryHome 'build'
-    Native 'La compilation' { dotnet build (Join-Path $PSScriptRoot 'src') -c Release -o $build -v quiet --nologo | Out-Null }
+    $output = Join-Path $FactoryHome 'build'
+    if ($RepoOnly -and (Test-Path (Join-Path $bin 'DarkFactory.dll'))) { Ok 'déjà installé' }
+    else {
+    Native 'La compilation' { dotnet build (Join-Path $PSScriptRoot 'src') -c Release -o $output -v quiet --nologo | Out-Null }
     New-Item -ItemType Directory -Force $bin | Out-Null
-    Copy-Item (Join-Path $build '*') $bin -Recurse -Force
+    Copy-Item (Join-Path $output '*') $bin -Recurse -Force
     Ok "commande factory installée : $bin"
+    }
 }
 elseif ($SkipAgentTest) { Step '3. Test de l''agent'; Warn 'test sauté' }
 else {
     Step "3. $($E.Label) répond-il sans interface ?"
-    $test = $E.Test
+    $probe = $E.Test
     # Hors de tout repo : le test ne doit charger ni skills ni configuration de projet.
     New-Item -ItemType Directory -Force $FactoryHome | Out-Null
     Push-Location $FactoryHome
     # Windows PowerShell transforme la moindre ligne de stderr en erreur fatale quand la préférence est Stop.
     $ErrorActionPreference = 'Continue'
-    try { $answer = $null | & $cli @test 2>&1 | ForEach-Object { "$_" } | Out-String; $code = $LASTEXITCODE }
+    try { $answer = $null | & $cli @probe 2>&1 | ForEach-Object { "$_" } | Out-String; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = 'Stop'; Pop-Location }
     if ($code -eq 0 -and $answer -cmatch '\bOK\b') { Ok 'mode non interactif opérationnel' }
     else {
@@ -241,27 +257,72 @@ if ($Demo) {
 elseif ($New) {
     Step "4. Nouveau projet : $RepoPath"
     $name = (Split-Path $RepoPath -Leaf) -replace '[^A-Za-z0-9_.]', '_' -replace '^(?=\d)', '_'
-    $lib = "src/$name/$name.csproj"
-    $tests = "tests/$name.Tests/$name.Tests.csproj"
-    # Nos deux projets sans aucun commit viennent d'une installation interrompue : on la reprend.
-    $resume = (Test-Path (Join-Path $RepoPath '.git')) -and (Test-Path (Join-Path $RepoPath $lib)) -and (Test-Path (Join-Path $RepoPath $tests)) -and -not (git -C $RepoPath rev-list -n 1 --all)
+    # L'outil du langage, vérifié avant de créer quoi que ce soit.
+    $need = @{ python = 'python'; java = 'mvn'; go = 'go'; rust = 'cargo' }[$Template]
+    if ($need -and -not (Has $need)) { throw "$need est introuvable sur ce poste. Installe-le, puis relance." }
+    if ($Template -eq 'other' -and -not $Test) { throw 'Donne la commande de tests : l''usine s''en sert pour juger le code.' }
+    # La marque dit que ce dossier est à nous : une installation interrompue est reprise, le dossier d'un autre jamais touché.
+    $mark = Join-Path $RepoPath '.git/dark-factory-new'
+    $resume = (Test-Path $mark) -and -not (git -C $RepoPath rev-list -n 1 --all)
     if ($resume) { Ok 'installation interrompue, reprise' }
     elseif (Test-Path $RepoPath) { throw "$RepoPath existe déjà. Supprime-le ou choisis un autre dossier." }
     else { New-Item -ItemType Directory $RepoPath | Out-Null }
     Push-Location $RepoPath
     try {
-        if (-not $resume) {
-            Native 'git init' { git init -q -b main }
-            Native 'dotnet new' { dotnet new gitignore | Out-Null }
-            Native 'dotnet new' { dotnet new classlib -n $name -o "src/$name" --no-restore | Out-Null }
-            Native 'dotnet new' { dotnet new xunit -n "$name.Tests" -o "tests/$name.Tests" --no-restore | Out-Null }
+        Native 'git init' { git init -q -b main }
+        WriteUtf8 $mark ''
+        $root = (Get-Location).ProviderPath
+        function Put($file, $text) { $f = Join-Path $root $file; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; WriteUtf8 $f ($text -replace "`r`n", "`n") }
+        $pkg = $name.ToLowerInvariant() -replace '[^a-z0-9]+', '_' -replace '^_+|_+$', ''
+        # Chaque squelette est minimal : de quoi compiler et passer un premier test. Le reste est le travail du ticket.
+        switch ($Template) {
+            'node' {
+                Put '.gitignore' "node_modules/`ndist/`n.env`n"
+                Put 'package.json' "{`n  `"name`": `"$pkg`",`n  `"version`": `"0.1.0`",`n  `"private`": true,`n  `"type`": `"module`",`n  `"scripts`": {`n    `"test`": `"node --experimental-strip-types --test \`"test/**/*.test.ts\`"`"`n  }`n}`n"
+                Put 'src/index.ts' "export const name = '$name';`n"
+                Put 'test/index.test.ts' "import test from 'node:test';`nimport assert from 'node:assert/strict';`nimport { name } from '../src/index.ts';`n`ntest('project loads', () => assert.equal(name, '$name'));`n"
+            }
+            'python' {
+                Put '.gitignore' "__pycache__/`n*.pyc`n.venv/`ndist/`n.env`n"
+                Put 'pyproject.toml' "[project]`nname = `"$($pkg -replace '_', '-')`"`nversion = `"0.1.0`"`nrequires-python = `">=3.10`"`n"
+                Put "$pkg/__init__.py" "NAME = `"$name`"`n"
+                Put 'tests/__init__.py' ''
+                Put 'tests/test_project.py' "import unittest`n`nimport $pkg`n`n`nclass ProjectTest(unittest.TestCase):`n    def test_project_loads(self):`n        self.assertEqual($pkg.NAME, `"$name`")`n"
+            }
+            'go' {
+                Put '.gitignore' "bin/`n.env`n"
+                Put 'go.mod' "module $pkg`n`ngo 1.22`n"
+                Put 'main.go' "package main`n`nimport `"fmt`"`n`nconst name = `"$name`"`n`nfunc main() {`n`tfmt.Println(name)`n}`n"
+                Put 'main_test.go' "package main`n`nimport `"testing`"`n`nfunc TestProjectLoads(t *testing.T) {`n`tif name != `"$name`" {`n`t`tt.Fatal(name)`n`t}`n}`n"
+            }
+            'rust' {
+                Put '.gitignore' "target/`n.env`n"
+                Put 'Cargo.toml' "[package]`nname = `"$pkg`"`nversion = `"0.1.0`"`nedition = `"2021`"`n"
+                Put 'src/lib.rs' "pub const NAME: &str = `"$name`";`n"
+                Put 'src/main.rs' "fn main() {`n    println!(`"{}`", $pkg::NAME);`n}`n"
+                Put 'tests/project.rs' "#[test]`nfn project_loads() {`n    assert_eq!($pkg::NAME, `"$name`");`n}`n"
+            }
+            'java' {
+                Put '.gitignore' "target/`n.env`n"
+                Put 'pom.xml' "<project xmlns=`"http://maven.apache.org/POM/4.0.0`">`n  <modelVersion>4.0.0</modelVersion>`n  <groupId>$pkg</groupId>`n  <artifactId>$($pkg -replace '_', '-')</artifactId>`n  <version>0.1.0</version>`n  <properties>`n    <maven.compiler.release>17</maven.compiler.release>`n    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>`n  </properties>`n  <dependencies>`n    <dependency>`n      <groupId>org.junit.jupiter</groupId>`n      <artifactId>junit-jupiter</artifactId>`n      <version>5.11.4</version>`n      <scope>test</scope>`n    </dependency>`n  </dependencies>`n  <build>`n    <plugins>`n      <plugin>`n        <artifactId>maven-surefire-plugin</artifactId>`n        <version>3.5.2</version>`n      </plugin>`n    </plugins>`n  </build>`n</project>`n"
+                Put "src/main/java/$pkg/App.java" "package $pkg;`n`npublic final class App {`n    public static final String NAME = `"$name`";`n`n    public static void main(String[] args) {`n        System.out.println(NAME);`n    }`n}`n"
+                Put "src/test/java/$pkg/AppTest.java" "package $pkg;`n`nimport static org.junit.jupiter.api.Assertions.assertEquals;`n`nimport org.junit.jupiter.api.Test;`n`nclass AppTest {`n    @Test`n    void projectLoads() {`n        assertEquals(`"$name`", App.NAME);`n    }`n}`n"
+            }
+            'other' { Put 'README.md' "# $name`n"; Put '.gitignore' ".env`n" }
+            default {
+                $lib = "src/$name/$name.csproj"
+                $tests = "tests/$name.Tests/$name.Tests.csproj"
+                Native 'dotnet new' { dotnet new gitignore --force | Out-Null }
+                Native 'dotnet new' { dotnet new $Template -n $name -o "src/$name" --no-restore --force | Out-Null }
+                Native 'dotnet new' { dotnet new xunit -n "$name.Tests" -o "tests/$name.Tests" --no-restore --force | Out-Null }
+                Native 'dotnet add' { dotnet add $tests reference $lib | Out-Null }
+                # Écrite ici, sans « dotnet sln add » : depuis le SDK 11, dotnet new ajoute déjà le projet à la solution et l'ajout échoue.
+                Put "$name.slnx" "<Solution>`n  <Folder Name=`"/src/`">`n    <Project Path=`"$lib`" />`n  </Folder>`n  <Folder Name=`"/tests/`">`n    <Project Path=`"$tests`" />`n  </Folder>`n</Solution>`n"
+            }
         }
-        Native 'dotnet add' { dotnet add $tests reference $lib | Out-Null }
-        # Écrite ici, sans « dotnet sln add » : depuis le SDK 11, dotnet new ajoute déjà le projet à la solution et l'ajout échoue.
-        WriteUtf8 (Join-Path (Get-Location).ProviderPath "$name.slnx") "<Solution>`n  <Folder Name=`"/src/`">`n    <Project Path=`"$lib`" />`n  </Folder>`n  <Folder Name=`"/tests/`">`n    <Project Path=`"$tests`" />`n  </Folder>`n</Solution>`n"
     }
     finally { Pop-Location }
-    Ok "bibliothèque $name et ses tests"
+    Ok "projet $name ($Template)"
 }
 else { Step "4. Repo : $RepoPath" }
 
@@ -270,6 +331,39 @@ if (-not (Test-Path (Join-Path $RepoPath '.git'))) { throw "$RepoPath n'est pas 
 Push-Location $RepoPath
 try {
     if (-not $Demo -and -not $New -and (git status --porcelain)) { throw 'Le repo a des modifications en cours. Commite ou remise-les avant.' }
+
+    # Avant de toucher au repo : sans commande de build ou de tests, l'usine n'a aucun moyen de juger le code.
+    $sensors = @()
+    if (-not (Test-Path 'factory.json')) {
+        $files = @(git ls-files --cached --others --exclude-standard)
+        # Le fichier le plus proche de la racine : c'est lui qui pilote le reste.
+        function First($pattern) { $files | Where-Object { $_ -match $pattern } | Sort-Object { ($_ -split '/').Count }, { $_ } | Select-Object -First 1 }
+        function Wrapper($file, $else) { if (Test-Path $file) { if ($env:OS -eq 'Windows_NT') { if ($file -eq 'gradlew') { 'gradlew.bat' } else { "$file.cmd" } } else { "sh $file" } } else { $else } }
+        $sln = First '\.slnx?$'
+        if (-not $sln) { $sln = First '\.csproj$' }
+        $scripts = if (Test-Path 'package.json') { (Get-Content 'package.json' -Raw | ConvertFrom-Json).scripts }
+        if ($Build -or $Test) {
+            if ($Build) { $sensors += , @('build', $Build) }
+            if ($Test) { $sensors += , @('tests', $Test) }
+        }
+        elseif ($sln) { $sensors = @(@('build', "dotnet build `"$sln`""), @('tests', "dotnet test `"$sln`" --no-build")) }
+        elseif ($scripts.build -or ($scripts.test -and $scripts.test -notmatch 'no test specified')) {
+            $sensors += , @('install', $(if (Test-Path 'package-lock.json') { 'npm ci' } else { 'npm install --no-package-lock' }))
+            if ($scripts.build) { $sensors += , @('build', 'npm run build') }
+            if ($scripts.test -and $scripts.test -notmatch 'no test specified') { $sensors += , @('tests', 'npm test') }
+        }
+        elseif (Test-Path 'Cargo.toml') { $sensors = @(@('build', 'cargo build'), @('tests', 'cargo test')) }
+        elseif (Test-Path 'go.mod') { $sensors = @(@('build', 'go build ./...'), @('tests', 'go test ./...')) }
+        elseif (Test-Path 'pom.xml') { $sensors += , @('tests', "$(Wrapper 'mvnw' 'mvn') -q -B verify") }
+        elseif ((Test-Path 'build.gradle') -or (Test-Path 'build.gradle.kts')) { $sensors += , @('tests', "$(Wrapper 'gradlew' 'gradle') build --console=plain") }
+        elseif (First '\.py$') {
+            $config = 'pyproject.toml', 'setup.cfg', 'tox.ini', 'pytest.ini', 'requirements.txt', 'requirements-dev.txt' | Where-Object { Test-Path $_ }
+            $pytest = (Test-Path 'pytest.ini') -or (First '(^|/)conftest\.py$') -or ($config -and (Select-String -Path $config -Pattern 'pytest' -Quiet))
+            if ($pytest) { $sensors += , @('tests', 'python -m pytest -q') }
+            elseif (First '(^|/)test[^/]*\.py$') { $sensors += , @('tests', 'python -m unittest') }
+        }
+        if (-not $sensors) { throw 'Je n''ai pas reconnu comment compiler et tester ce logiciel. Donne ses commandes de build et de tests.' }
+    }
 
     if (Test-Path 'openspec/config.yaml') { Ok 'OpenSpec déjà initialisé' }
     else {
@@ -308,18 +402,19 @@ try {
 
     if (Test-Path 'factory.json') { Ok 'factory.json présent' }
     else {
-        $sln = @(Get-ChildItem -File | Where-Object { $_.Extension -in '.slnx', '.sln' })
-        $target = if ($sln.Count) { ' \"' + $sln[0].Name + '\"' } else { '' }
+        $lines = ($sensors | ForEach-Object { "    { `"name`": `"$($_[0])`", `"command`": $(ConvertTo-Json $_[1] -Compress) }" }) -join ",`n"
+        # Ce que l'agent peut lancer lui-même : les outils des capteurs, rien d'autre.
+        $allow = (@('write') + @($sensors | ForEach-Object { "shell($(($_[1] -split '\s+')[0]):*)" }) + 'shell(openspec:*)' | Select-Object -Unique | ForEach-Object { ConvertTo-Json $_ -Compress }) -join ', '
         WriteUtf8 (Join-Path $RepoPath 'factory.json') @"
 {
   // Chaque capteur doit être rapide, déterministe et VERT avant de lancer un ticket.
   "sensors": [
-    { "name": "build", "command": "dotnet build$target" },
-    { "name": "tests", "command": "dotnet test$target --no-build" }
+$lines
   ],
   // Golden master hors du repo. Décommente quand tu as capturé des cas entrée/sortie :
-  // "holdout": { "command": "dotnet run --no-build --project src/MonApp -- {args}", "cases": "~/.dark-factory/holdouts/monapp.json" },
-  "locked": ["*Test*/**", "*test*/**"],
+  // "holdout": { "command": "commande-du-logiciel {args}", "cases": "~/.dark-factory/holdouts/monapp.json" },
+  "allowTools": [$allow],
+  "locked": ["*Test*/**", "*test*/**", "*.test.*", "*.spec.*", "*_test.*", "*test_*.py"],
   "maxIterations": 5,
   "maxCreditsPerSession": 100,
   "maxCreditsPerRun": 500,
@@ -332,10 +427,10 @@ try {
         Ok 'factory.json créé, relis les commandes des capteurs'
     }
 
-    if ($Demo -or $New) {
+    if ($Demo -or $New -or $Commit) {
         Native 'git add' { git -c core.safecrlf=false add -A }
-        Native 'git commit' { git commit -q -m 'chore: mise en place de Dark Factory' }
-        Ok 'repo commité'
+        git diff --cached --quiet
+        if ($LASTEXITCODE -ne 0) { Native 'git commit' { git commit -q -m 'chore: mise en place de Dark Factory' }; Ok 'repo commité, rien n''est poussé' }
     }
 }
 finally { Pop-Location }
@@ -345,7 +440,7 @@ $known = @($RepoPath) + @(if (Test-Path $repos) { Get-Content $repos -Encoding U
 WriteUtf8 $repos (($known -join "`n") + "`n")
 
 Step 'Terminé.'
-if (-not $Demo -and -not $New) { Write-Host '  Relis puis commite factory.json, openspec/, .agents/, skills-lock.json, et .github/ et .dark-factory/ s''ils ont été ajoutés : l''usine part du dernier commit.' }
+if (-not $Demo -and -not $New -and -not $Commit) { Write-Host '  Relis puis commite factory.json, openspec/, .agents/, skills-lock.json, et .github/ et .dark-factory/ s''ils ont été ajoutés : l''usine part du dernier commit.' }
 if ($Ide) {
     Write-Host "  1. Ouvre $RepoPath dans VS Code (accepte de faire confiance au dossier) ou Visual Studio 2026."
     Write-Host '  2. Dans le chat Copilot, choisis l''agent « Dark Factory » et écris ton ticket.'

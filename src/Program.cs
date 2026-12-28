@@ -54,21 +54,24 @@ app.MapGet("/api/state", async () => Results.Json(new
     engines = Engines.All.Select(e => new { e.Id, e.Label, installed = e.Find() is not null, takesKey = e.KeyVariable is not null, hasKey = settings.HasKey(e), e.KeyPrefixes }),
     openspec = Shell.OpenSpec() is not null,
     gitIdentity = (await Shell.Git(store.Home, "config", "user.email")).Ok,
-    setup = setup.State,
+    setup = setup.State, workspace = setup.Workspace,
     proxy = Environment.GetEnvironmentVariable("HTTPS_PROXY") ?? Environment.GetEnvironmentVariable("HTTP_PROXY") ?? "",
     noProxy = Environment.GetEnvironmentVariable("NO_PROXY") ?? "",
 }, Json.Options));
 app.MapPost("/api/setup", (SetupRequest r) => { setup.Start(r); return Results.NoContent(); });
-app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Select(e => new { e.Id, e.Label, e.Note }), Json.Options));
+app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Select(e => new { e.Id, e.Label, e.Note, chat = e.Chat is not null }), Json.Options));
 app.MapPost("/api/open", async (OpenRequest r) =>
 {
     // Seulement un repo préparé par l'usine : cette route lance un programme.
     Known(r.Repo);
-    await Editors.Open(r.Editor, r.Repo);
-    return Results.NoContent();
+    return Results.Json(new { sent = await Editors.Open(r.Editor, r.Repo, r.Prompt) }, Json.Options);
 });
-app.MapGet("/api/ide/open-ticket", async (string repo) => { Known(repo); return Results.Json(new { title = await Ide.OpenTicket(repo) }, Json.Options); });
-app.MapPost("/api/ide/tickets", async (IdeTicket t) => { Known(t.Repo); return Results.Json(new { prompt = await Ide.WriteTicket(t) }, Json.Options); });
+app.MapPost("/api/tickets", async (TicketRequest t) => Results.Json(new { ready = await setup.Ask(t) }, Json.Options));
+app.MapPost("/api/repo", async (RepoPath r) =>
+{
+    var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo);
+    return Results.Json(new { prepared, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null }, Json.Options);
+});
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/runs", (NewTicket t) => Results.Json(pipeline.Create(t), Json.Options));
