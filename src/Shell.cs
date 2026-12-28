@@ -63,7 +63,8 @@ public static class Shell
         void OnLine(object _, DataReceivedEventArgs e)
         {
             if (e.Data is null) return;
-            lock (sb) sb.AppendLine(e.Data);
+            // Not AppendLine: on Windows it leaves a \r at the end of every file name that git lists.
+            lock (sb) sb.Append(e.Data).Append('\n');
             log?.Invoke(e.Data);
         }
         p.OutputDataReceived += OnLine;

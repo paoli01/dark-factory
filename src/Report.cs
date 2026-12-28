@@ -120,11 +120,15 @@ public static class Report
         var allGood = proved == rows.Count && rows.Count > 0 && last?.Green == true;
         var approval = run.SpecCommit == "" ? "" : (await Shell.Git(repo, "log", "-1", "--format=%an, on %ad", "--date=format:%Y-%m-%d %H:%M", run.SpecCommit)).Output.Trim();
 
+        // Said at the top: a green report must not hide that a security check did not run.
+        var skipped = (await LoadSecurity(store, run))?.Tools.Where(t => t.State.StartsWith("not verified")).Select(t => t.Name).ToList() ?? [];
+        var blind = skipped.Count == 0 ? "" : $"<div>Security not verified: {E(string.Join(", ", skipped))}. Read section 7 before signing.</div>";
+
         var h = new StringBuilder();
         h.Append($"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Test report: {E(run.Title)}</title><style>{Css}</style></head><body>");
         h.Append($"<h1>Test report</h1><p class=sub>{E(run.Title)}</p>");
         h.Append($"<div class='verdict {(allGood ? "ok" : "ko")}'><b>{(allGood ? "All requirements are proven" : rows.Count > 0 && rows.All(r => r.Status is "passed" or "unverified") && last?.Green == true ? "Checks are green, but the links to the tests are not verified" : "Some requirements are not proven or some checks are red")}</b>"
-            + $"<span>{proved} scenario{(proved > 1 ? "s" : "")} proven{(proved > 1 ? "s" : "")} out of {rows.Count}{(done ? "" : run.Stage == Stage.Sign ? ". Evidence to sign" : ". Provisional report: the ticket is not finished")}</span></div>");
+            + $"<span>{proved} scenario{(proved > 1 ? "s" : "")} proven out of {rows.Count}{(done ? "" : run.Stage == Stage.Sign ? ". Evidence to sign" : ". Provisional report: the ticket is not finished")}</span>{blind}</div>");
         h.Append("<table class=facts>");
         void Fact(string k, string v) { if (v != "") h.Append($"<tr><th>{k}</th><td>{v}</td></tr>"); }
         Fact("Ticket", E(run.Id));
