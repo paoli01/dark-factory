@@ -12,7 +12,8 @@ public enum Stage { Prepare, Spec, Approve, Code, Sensors, Holdout, Review, Publ
 [JsonConverter(typeof(JsonStringEnumConverter<TicketKind>))]
 public enum TicketKind { Feature, SafetyNet, NewSoftware }
 
-public record Sensor(string Name, string Command);
+/// <summary>Requires « docker » : le capteur est sauté, et le dit, quand Docker ne tourne pas sur ce poste.</summary>
+public record Sensor(string Name, string Command, string? Requires = null);
 public record HoldoutConfig(string Command, string Cases);
 public record HoldoutCase(string Name, string Args, string? Stdin, string Expected);
 public record ModelConfig(string? Spec, string? Code, string? Review);
@@ -100,7 +101,7 @@ public record NewTicket(string Repo, string Title, string Description, TicketKin
 /// <summary>Ticket écrit dans l'interface pour le chat de l'IDE. SetAside : mettre de côté le ticket ouvert dans ce repo.</summary>
 public record IdeTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges, bool SetAside);
 /// <summary>Ce que demande l'utilisateur. Intent : « new » (Name, Parent, Template), « change » ou « safety » (Repo).</summary>
-public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false);
+public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false, string? Framework = null, bool Exe = false, bool Docker = false, bool Ci = false);
 /// <summary>Le ticket est posé. Prompt : à coller dans le chat de l'IDE. RunId : ticket lancé par l'interface.</summary>
 public record TicketReady(string Repo, string Title, string? Prompt, string? RunId);
 public record RepoPath(string Repo);

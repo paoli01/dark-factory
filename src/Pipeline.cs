@@ -134,7 +134,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await ExcludeFactoryDir(wt);
 
         // Une base rouge ferait réparer à l'agent des pannes sans rapport avec le ticket.
-        var failed = (await RunSensors(run, FactoryConfig.Load(run.Repo), ct)).FirstOrDefault(c => !c.Ok);
+        var failed = (await RunSensors(run, FactoryConfig.Load(run.Repo), ct, true)).FirstOrDefault(c => !c.Ok);
         await IgnoreLeftovers(wt);
         // Un logiciel qui n'existe pas encore n'a rien à casser.
         if (failed is not null && run.Kind != TicketKind.NewSoftware) throw new FactoryException($"La base est déjà rouge avant toute modification (capteur « {failed.Name} »). Répare-la d'abord.\n{failed.Detail}");
@@ -264,11 +264,27 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     // ---------- capteurs et garde-fous ----------
 
-    public async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct)
+    /// <summary>baseline : avant le travail de l'agent. Le Dockerfile peut alors manquer, c'est à lui de l'écrire.</summary>
+    public async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct, bool baseline = false)
     {
         List<Check> checks = [];
         foreach (var s in cfg.Sensors)
         {
+            if (s.Requires == "docker")
+            {
+                if (!File.Exists(Path.Combine(store.Worktree(run), "Dockerfile")))
+                {
+                    if (baseline) continue;
+                    checks.Add(new(s.Name, false, 0, "There is no Dockerfile at the repository root. Write one that builds and starts the software."));
+                    break;
+                }
+                if (!(await Shell.Exec(new("docker", []), ["info"], store.Worktree(run), null, ct)).Ok)
+                {
+                    checks.Add(new($"{s.Name} (not checked, Docker is not running on this machine)", true, 0, ""));
+                    store.Log(run, $"⚠ {s.Name} : sauté, Docker ne tourne pas sur ce poste");
+                    continue;
+                }
+            }
             store.Log(run, $"▶ capteur {s.Name} : {s.Command}");
             var sw = Stopwatch.StartNew();
             var r = await Shell.Command(s.Command, store.Worktree(run), l => store.Log(run, "  " + l), ct);
@@ -322,7 +338,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     /// <summary>Les règles du jeu : l'agent n'y touche jamais, même pour en ajouter.</summary>
     public static bool IsFactoryFile(string f) =>
-        f == "factory.json" || f.StartsWith(".dark-factory/") || f.StartsWith(".github/hooks/") || f.StartsWith(".github/agents/dark-factory") || f.StartsWith(".github/prompts/dark-factory");
+        f == "factory.json" || f.StartsWith(".dark-factory/") || f.StartsWith(".github/hooks/") || f.StartsWith(".github/agents/dark-factory") || f.StartsWith(".github/prompts/dark-factory") || f == ".github/workflows/dark-factory.yml";
 
     /// <summary>Restaure tout fichier verrouillé que l'agent a modifié ou supprimé. Ajouter un fichier reste permis.</summary>
     async Task<List<string>> RestoreLocked(FactoryRun run, FactoryConfig cfg, string wt)

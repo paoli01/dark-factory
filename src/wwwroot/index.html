@@ -72,6 +72,9 @@ pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--lamp)}
 .pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;border:0;padding:0;margin:0 0 14px}
 .pick legend{padding:0;margin-bottom:4px}
 .pick label{margin:0;border:1px solid var(--line);border-radius:6px;padding:10px 12px;cursor:pointer}
+.outs{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.pick label:has(:disabled){cursor:default}
+.pick label:has(:disabled:not(:checked)){opacity:.55}
 .pick label:has(:checked){border-color:var(--lamp);background:var(--raise)}
 .pick label:has(:focus-visible){outline:2px solid var(--lamp);outline-offset:2px}
 .pick input{position:absolute;opacity:0}
@@ -177,11 +180,17 @@ function form(){
   <form><fieldset class="pick"><legend>Que veux-tu faire ?</legend>${INTENTS.map(([k,l,d],i)=>`<label><input type="radio" name="intent" value="${k}" ${k===(was.intent||'new')?'checked':''}><b>${l}</b><small>${d}</small></label>`).join('')}</fieldset>
   <div data-for="new"><label><span>Nom du logiciel</span><input type="text" name="name" spellcheck="false" placeholder="SuiviFactures" value="${esc(was.name)}"></label>
   <label><span>Langage et type</span><select name="template">${TEMPLATES.map(([g,o])=>`<optgroup label="${g}">${o.map(([k,l])=>`<option value="${k}" ${k===was.template?'selected':''}>${l}</option>`).join('')}</optgroup>`).join('')}</select></label>
+  <small id="toolhelp" class="meta" style="display:block;margin:-8px 0 14px"></small><label id="fw" hidden><span>Version de .NET</span><select name="framework"></select></label>
   <label><span>Créé dans</span><input type="text" name="parent" spellcheck="false" value="${esc(was.parent||state.workspace)}"></label></div>
   <div data-for="change safety"><label><span>Dossier du logiciel</span><input type="text" name="repo" list="repos" spellcheck="false" placeholder="C:\\src\\MonApp" value="${esc(was.repo||state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist><small id="repohelp"></small></label></div>
   <div data-for="change safety"><label><span>Titre</span><input type="text" name="title" maxlength="100" value="${esc(was.title)}"></label></div>
   <div data-for="new change safety"><label><span id="desclabel"></span><textarea name="description">${esc(was.description)}</textarea><small id="deschelp"></small></label></div>
   <div data-for="change"><label class="check"><input type="checkbox" name="tests" ${was.allowTestChanges?'checked':''}><span>Autoriser la modification des tests existants<small>Seulement si le ticket change un comportement déjà testé.</small></span></label></div>
+  <fieldset class="pick outs" data-for="new change"><legend>Ce qui sort de l'usine, au choix</legend>
+  <label><input type="checkbox" checked disabled><b>Le code source</b><small>Avec ses tests et sa spec, dans le repo</small></label>
+  <label><input type="checkbox" name="exe" ${was.exe?'checked':''}><b>Un exécutable</b><small id="exehelp"></small></label>
+  <label><input type="checkbox" name="docker" ${!failed||was.docker?'checked':''}><b>Un Dockerfile</b><small id="dockerhelp"></small></label>
+  <label><input type="checkbox" name="ci" ${was.ci?'checked':''}><b>Une CI/CD GitHub</b><small id="cihelp"></small></label></fieldset>
   <details id="cmds" ${failed?'open':''} style="margin-bottom:14px"><summary style="cursor:pointer;margin-bottom:10px">Commandes de build et de tests</summary><p class="meta" id="cmdhelp"></p>
   <label><span>Build</span><input type="text" name="build" spellcheck="false" placeholder="make" value="${esc(was.build)}"></label><label><span>Tests</span><input type="text" name="test" spellcheck="false" placeholder="make test" value="${esc(was.test)}"></label></details>
   <div id="open" class="box ask" hidden><p><b>Un ticket est encore ouvert dans ce logiciel : <span id="opentitle"></span></b></p><label class="check" style="margin:0"><input type="checkbox" name="aside"><span>Le mettre de côté<small>Son travail est commité sur sa branche, puis le repo revient sur sa branche de départ.</small></span></label></div>
@@ -189,9 +198,28 @@ function form(){
   <button class="go">Lancer</button></form>${failed?'<h2>Journal</h2><pre id="setuplog" tabindex="0" style="border-radius:8px"></pre>':''}`;
   if(failed)fillLog();
   const f=$('form').elements;let asked=0;
+  /* seulement ce que ce poste sait compiler et tester */
+  const kit=t=>['web','blazor','console','classlib'].includes(t)?'dotnet':t;let kits=null;
+  const tools=()=>{if(!kits)return;const by=Object.fromEntries(kits.map(k=>[k.id,k])),off=[];
+    for(const o of f.template.options){const k=by[kit(o.value)];o.textContent=o.textContent.replace(/ \(indisponible\)$/,'');o.disabled=!!k?.problem;if(k?.problem){o.textContent+=' (indisponible)';if(k.id!=='dotnet'||!off.includes(k.problem))off.push(k.problem)}}
+    if(f.template.selectedOptions[0]?.disabled)f.template.value=[...f.template.options].find(o=>!o.disabled).value;
+    const k=by[kit(f.template.value)],v=k?.versions||[],was0=f.framework.value||was.framework;
+    f.framework.innerHTML=v.map(x=>`<option value="${x}" ${x===was0?'selected':''}>${x.replace('net','.NET ')}</option>`).join('');$('#fw').hidden=v.length<2;
+    $('#toolhelp').textContent=(k?.found?`Sur ce poste : ${k.id==='dotnet'?'SDK .NET ':''}${k.found}. `:'')+(off.length?'Non proposé : '+off.join(', ')+'.':'')};
+  api('toolchains').then(k=>{kits=k;if($('#toolhelp')){tools();sync();outs()}}).catch(()=>{});
+  let has={},touched=!!failed;
+  const outs=()=>{const fresh=f.intent.value==='new',t=f.template.value,no={exe:fresh&&!['web','blazor','console','go','rust'].includes(t),docker:fresh&&t==='classlib'};
+    /* neuf : le Dockerfile est coché d'office. Existant : rien ne l'est, c'est à l'utilisateur de le demander */
+    if(!touched)f.docker.checked=fresh;
+    for(const k of ['exe','docker','ci']){f[k].disabled=!!no[k]||!!has[k];if(no[k])f[k].checked=false;else if(has[k])f[k].checked=true}
+    $('#exehelp').textContent=has.exe?'Déjà en place':no.exe?'Seulement pour une application .NET, Go ou Rust':'Pour le système de ce poste, .exe sous Windows'+(fresh?'':'. .NET, Go ou Rust');
+    $('#dockerhelp').textContent=has.docker?'Déjà en place':no.docker?'Une bibliothèque ne se lance pas':has.dockerRuns===false?'Livré sans être essayé : Docker ne tourne pas sur ce poste':'Son image est construite à chaque contrôle';
+    $('#cihelp').textContent=has.ci?'Déjà en place':'Contrôles rejoués à chaque PR'+(f.exe.checked||f.docker.checked?', livrables publiés après la fusion':'')};
+  for(const k of ['exe','docker','ci'])f[k].onchange=()=>{touched=true;outs()};
   const check=async()=>{const n=++asked,k=f.intent.value,repo=f.repo.value.trim();let r={prepared:true};
-    if(repo&&(k==='change'||k==='safety'))r=await api('repo',{repo}).catch(()=>r);
+    r=await api('repo',{repo:k==='new'?'':repo}).catch(()=>r);if(k==='new')r.prepared=true;
     if(n!==asked||!$('#open'))return;$('#open').hidden=!r.open;$('#opentitle').textContent=r.open||'';f.aside.checked=false;$('#undone').hidden=!r.done;$('#donetitle').textContent=r.done?.title||'';$('#donebase').textContent=r.done?.baseBranch||'';f.merge.checked=false;
+    for(const k of ['exe','docker','ci'])if(has[k]&&!r[k])f[k].checked=false;has=r;outs();
     $('#repohelp').textContent=r.prepared?'':'Première fois sur ce logiciel : l’usine y ajoute ses fichiers dans un commit local. Rien n’est poussé.'};
   const sync=()=>{const k=f.intent.value;document.querySelectorAll('[data-for]').forEach(d=>{d.hidden=!d.dataset.for.split(' ').includes(k);d.querySelectorAll('input[type=text],textarea').forEach(i=>i.required=!d.hidden)});
     const other=k==='new'&&f.template.value==='other',c=$('#cmds');c.hidden=k==='new'&&!other;if(other)c.open=true;f.test.required=other;
@@ -199,10 +227,10 @@ function form(){
     $('#desclabel').textContent=k==='new'?'Ce que le logiciel doit faire':k==='safety'?'Partie du code à couvrir':'Comportement attendu';
     $('#deschelp').textContent=k==='new'?'Pour qui, et ce qu’on doit pouvoir faire avec. L’usine commence par la plus petite version utilisable, le reste devient des tickets suivants.'
       :k==='safety'?'Les tests figent ce que le code fait aujourd’hui, bugs compris.':'Donne les bornes, les arrondis et les cas d’erreur. Ce que tu ne dis pas sera une hypothèse dans la spec.'};
-  document.querySelectorAll('[name=intent]').forEach(i=>i.onchange=()=>{sync();check()});f.template.onchange=sync;f.repo.onchange=check;sync();check();
+  document.querySelectorAll('[name=intent]').forEach(i=>i.onchange=()=>{sync();check()});f.template.onchange=()=>{tools();sync();outs()};f.repo.onchange=check;sync();check();
   $('form').onsubmit=ev=>{ev.preventDefault();act($('form .go'),async()=>{
     const v=k=>f[k].value.trim();
-    const {ready}=await api('tickets',{intent:f.intent.value,name:v('name'),parent:v('parent'),template:f.template.value,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked,merge:f.merge.checked});
+    const {ready}=await api('tickets',{intent:f.intent.value,name:v('name'),parent:v('parent'),template:f.template.value,framework:f.intent.value==='new'&&kit(f.template.value)==='dotnet'?f.framework.value||null:null,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked,merge:f.merge.checked,...Object.fromEntries(['exe','docker','ci'].map(o=>[o,f.intent.value!=='safety'&&!f[o].disabled&&f[o].checked]))});
     if(ready)return done(ready);
     await load();state.setup.running?waiting():after()})};
 }

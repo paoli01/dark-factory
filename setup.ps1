@@ -20,6 +20,8 @@ param(
     [switch]$New,
     # Type du nouveau logiciel.
     [ValidateSet('classlib', 'console', 'web', 'blazor', 'node', 'python', 'java', 'go', 'rust', 'other')][string]$Template = 'classlib',
+    # .NET seulement : net8.0, net10.0... Par défaut, le plus récent des SDK installés.
+    [string]$Framework,
     # Commandes de build et de tests, pour tout langage que le script ne reconnaît pas seul.
     [string]$Build,
     [string]$Test,
@@ -29,6 +31,10 @@ param(
     [switch]$RepoOnly,
     [switch]$CheckOnly,
     [switch]$InstallMissing,
+    # Sorties en plus du code : un exécutable pour le système du poste (.exe sous Windows), un Dockerfile, une CI GitHub Actions qui rejoue les capteurs.
+    [switch]$Exe,
+    [switch]$Docker,
+    [switch]$Ci,
     [switch]$SkipBmad,
     [switch]$SkipEgm,
     # http://hote:port, posé dans les variables d'environnement de l'utilisateur. 'none' les retire.
@@ -84,6 +90,26 @@ function Native([string]$What, [scriptblock]$Cmd) {
     if ($LASTEXITCODE -ne 0) { throw "$What a échoué (code $LASTEXITCODE)." }
 }
 function WriteUtf8($Path, $Text) { [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false)) }
+# À la fin de la liste : les plus lents passent en dernier.
+function AddSensor($Name, $Command, $Requires) {
+    $file = Join-Path $RepoPath 'factory.json'
+    $json = [IO.File]::ReadAllText($file)
+    $end = [regex]::Match($json, '"sensors"\s*:\s*\[[\s\S]*?\}(?=\s*\])')
+    if (-not $end.Success) { throw 'factory.json : je n''ai pas trouvé la liste des capteurs.' }
+    $extra = if ($Requires) { ", `"requires`": `"$Requires`"" } else { '' }
+    WriteUtf8 $file $json.Insert($end.Index + $end.Length, ",`n    { `"name`": `"$Name`", `"command`": $(ConvertTo-Json $Command -Compress)$extra }")
+}
+# Le programme livrable de ce repo. Appelée avant d'y écrire : une demande impossible ne doit rien laisser derrière elle.
+function ExeCommand {
+    $tracked = @(git ls-files --cached --others --exclude-standard)
+    # Le projet qui se lance, pas une bibliothèque ni les tests.
+    $app = $tracked | Where-Object { $_ -match '\.csproj$' } | Where-Object { $t = [IO.File]::ReadAllText((Join-Path $RepoPath $_)); $t -notmatch 'Microsoft\.NET\.Test\.Sdk' -and $t -match 'Microsoft\.NET\.Sdk\.Web|<OutputType>(Win)?Exe' } | Select-Object -First 1
+    $package = if ($app) { "dotnet publish `"$app`" -c Release --use-current-runtime --self-contained -p:PublishSingleFile=true -o dist" }
+        elseif (Test-Path 'go.mod') { 'go build -o dist/ .' }
+        elseif (Test-Path 'Cargo.toml') { 'cargo install --path . --root dist --force' }
+    if (-not $package) { throw 'Pas d''exécutable possible ici : il faut une application .NET, Go ou Rust. Décoche cette sortie, ou choisis le Dockerfile.' }
+    $package
+}
 # La cause en dernière ligne, sans la pile de PowerShell : c'est ce que l'interface affiche.
 trap { Fail $_.Exception.Message; exit 1 }
 function RefreshPath {
@@ -242,7 +268,13 @@ if ($New) {
     $name = (Split-Path $RepoPath -Leaf) -replace '[^A-Za-z0-9_.]', '_' -replace '^(?=\d)', '_'
     # L'outil du langage, vérifié avant de créer quoi que ce soit.
     $need = @{ python = 'python'; java = 'mvn'; go = 'go'; rust = 'cargo' }[$Template]
-    if ($need -and -not (Has $need)) { throw "$need est introuvable sur ce poste. Installe-le, puis relance." }
+    # Le lancer, pas seulement le trouver : Windows a un faux python qui renvoie vers le Store.
+    if ($need) {
+        $works = $false
+        if (Has $need) { try { & $need $(if ($need -eq 'go') { 'version' } else { '--version' }) 2>&1 | Out-Null; $works = $LASTEXITCODE -eq 0 } catch { } }
+        if (-not $works) { throw "$need ne marche pas sur ce poste. Installe-le, puis relance." }
+    }
+    $target = if ($Framework) { @('-f', $Framework) } else { @() }
     if ($Template -eq 'other' -and -not $Test) { throw 'Donne la commande de tests : l''usine s''en sert pour juger le code.' }
     # La marque dit que ce dossier est à nous : une installation interrompue est reprise, le dossier d'un autre jamais touché.
     $mark = Join-Path $RepoPath '.git/dark-factory-new'
@@ -269,6 +301,7 @@ if ($New) {
                 Put '.gitignore' "__pycache__/`n*.pyc`n.venv/`ndist/`n.env`n"
                 Put 'pyproject.toml' "[project]`nname = `"$($pkg -replace '_', '-')`"`nversion = `"0.1.0`"`nrequires-python = `">=3.10`"`n"
                 Put "$pkg/__init__.py" "NAME = `"$name`"`n"
+                Put "$pkg/__main__.py" "from . import NAME`n`nprint(NAME)`n"
                 Put 'tests/__init__.py' ''
                 Put 'tests/test_project.py' "import unittest`n`nimport $pkg`n`n`nclass ProjectTest(unittest.TestCase):`n    def test_project_loads(self):`n        self.assertEqual($pkg.NAME, `"$name`")`n"
             }
@@ -297,8 +330,8 @@ if ($New) {
                 $lib = "src/$name/$name.csproj"
                 $tests = "tests/$name.Tests/$name.Tests.csproj"
                 Native 'dotnet new' { dotnet new gitignore --force | Out-Null }
-                Native 'dotnet new' { dotnet new $Template -n $name -o "src/$name" --no-restore --force | Out-Null }
-                Native 'dotnet new' { dotnet new xunit -n "$name.Tests" -o "tests/$name.Tests" --no-restore --force | Out-Null }
+                Native 'dotnet new' { dotnet new $Template -n $name -o "src/$name" --no-restore --force @target | Out-Null }
+                Native 'dotnet new' { dotnet new xunit -n "$name.Tests" -o "tests/$name.Tests" --no-restore --force @target | Out-Null }
                 Native 'dotnet add' { dotnet add $tests reference $lib | Out-Null }
                 # Écrite ici, sans « dotnet sln add » : depuis le SDK 11, dotnet new ajoute déjà le projet à la solution et l'ajout échoue.
                 Put "$name.slnx" "<Solution>`n  <Folder Name=`"/src/`">`n    <Project Path=`"$lib`" />`n  </Folder>`n  <Folder Name=`"/tests/`">`n    <Project Path=`"$tests`" />`n  </Folder>`n</Solution>`n"
@@ -306,6 +339,29 @@ if ($New) {
         }
     }
     finally { Pop-Location }
+    if ($Docker) {
+        # Deux étapes quand il y a une compilation, jamais root à l'exécution. L'agent le fait évoluer avec le logiciel.
+        $recipe = switch ($Template) {
+            { $_ -in 'web', 'blazor', 'console' } {
+                $net = [regex]::Match([IO.File]::ReadAllText((Join-Path $root "src/$name/$name.csproj")), 'net(\d+\.\d+)').Groups[1].Value
+                $base = if ($Template -eq 'console') { 'runtime' } else { 'aspnet' }
+                $port = if ($Template -eq 'console') { '' } else { "EXPOSE 8080`n" }
+                "FROM mcr.microsoft.com/dotnet/sdk:$net AS build`nWORKDIR /src`nCOPY . .`nRUN dotnet publish src/$name/$name.csproj -c Release -o /app`n`nFROM mcr.microsoft.com/dotnet/${base}:$net`nWORKDIR /app`nCOPY --from=build /app .`nUSER `$APP_UID`n${port}ENTRYPOINT [`"dotnet`", `"$name.dll`"]`n"
+            }
+            'node' { "FROM node:22-slim`nWORKDIR /app`nCOPY package*.json ./`nRUN npm install --omit=dev`nCOPY src ./src`nUSER node`nENTRYPOINT [`"node`", `"--experimental-strip-types`", `"src/index.ts`"]`n" }
+            'python' { "FROM python:3.13-slim`nWORKDIR /app`nENV PYTHONUNBUFFERED=1`nCOPY pyproject.toml ./`nCOPY $pkg ./$pkg`nUSER nobody`nENTRYPOINT [`"python`", `"-m`", `"$pkg`"]`n" }
+            'go' { "FROM golang:1 AS build`nWORKDIR /src`nCOPY . .`nRUN CGO_ENABLED=0 go build -o /app .`n`nFROM gcr.io/distroless/static-debian12:nonroot`nCOPY --from=build /app /app`nENTRYPOINT [`"/app`"]`n" }
+            'rust' { "FROM rust:1-slim-bookworm AS build`nWORKDIR /src`nCOPY . .`nRUN cargo build --release`n`nFROM debian:bookworm-slim`nCOPY --from=build /src/target/release/$pkg /usr/local/bin/app`nUSER nobody`nENTRYPOINT [`"app`"]`n" }
+            'java' { "FROM maven:3-eclipse-temurin-17 AS build`nWORKDIR /src`nCOPY . .`nRUN mvn -q -B package -DskipTests`n`nFROM eclipse-temurin:17-jre`nCOPY --from=build /src/target/*.jar /app.jar`nUSER nobody`nENTRYPOINT [`"java`", `"-cp`", `"/app.jar`", `"$pkg.App`"]`n" }
+        }
+        if ($recipe) {
+            Put 'Dockerfile' $recipe
+            Put '.dockerignore' ".git`n.github`n.agents`n.claude`n.dark-factory`n.factory`nopenspec`n**/bin`n**/obj`n**/node_modules`n**/__pycache__`ntarget`n.env`n"
+            Ok 'Dockerfile'
+        }
+        elseif ($Template -eq 'classlib') { Warn 'une bibliothèque ne se lance pas : pas d''image Docker'; $Docker = $false }
+        # Autre langage : l'agent écrit le Dockerfile, le capteur l'exige.
+    }
     Ok "projet $name ($Template)"
 }
 else { Step "4. Repo : $RepoPath" }
@@ -348,6 +404,8 @@ try {
         }
         if (-not $sensors) { throw 'Je n''ai pas reconnu comment compiler et tester ce logiciel. Donne ses commandes de build et de tests.' }
     }
+
+    if ($Exe) { ExeCommand | Out-Null }
 
     if (Test-Path 'openspec/config.yaml') { Ok 'OpenSpec déjà initialisé' }
     else {
@@ -409,6 +467,73 @@ $lines
 }
 "@
         Ok 'factory.json créé, relis les commandes des capteurs'
+    }
+
+    if ($Exe -and [IO.File]::ReadAllText((Join-Path $RepoPath 'factory.json')) -notmatch '"name"\s*:\s*"executable"') {
+        $package = ExeCommand
+        AddSensor 'executable' $package
+        $ignore = Join-Path $RepoPath '.gitignore'
+        $rules = if (Test-Path $ignore) { [IO.File]::ReadAllText($ignore) } else { '' }
+        if ($rules -notmatch '(?m)^/?dist/?\s*$') { WriteUtf8 $ignore ($rules.TrimEnd() + "`n`n# Exécutable produit par l'usine`n/dist/`n") }
+        Ok 'exécutable produit dans dist/ à chaque contrôle'
+    }
+    $image = ((Split-Path $RepoPath -Leaf).ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+    $config = [IO.File]::ReadAllText((Join-Path $RepoPath 'factory.json'))
+    if ($Docker -and $config -notmatch '"requires"\s*:\s*"docker"') {
+        AddSensor 'docker' "docker build -t $image ." 'docker'
+        Ok 'Dockerfile vérifié à chaque contrôle, si Docker tourne sur le poste'
+    }
+    $config = [IO.File]::ReadAllText((Join-Path $RepoPath 'factory.json'))
+    if ($Ci -and (Test-Path '.github/workflows/dark-factory.yml')) { Ok 'CI déjà en place' }
+    elseif ($Ci) {
+        $steps = @((($config -split "`n" | Where-Object { $_ -notmatch '^\s*//' }) -join "`n" | ConvertFrom-Json).sensors)
+        # Les runners sont sous Linux.
+        $commands = $steps | ForEach-Object { ($_.command -replace '^mvnw\.cmd', 'sh mvnw') -replace '^gradlew\.bat', 'sh gradlew' }
+        $setup = switch -Regex ($commands -join "`n") {
+            '(?m)^dotnet' {
+                $proj = @(git ls-files --cached --others --exclude-standard '*.csproj' '*.props') | ForEach-Object { [IO.File]::ReadAllText((Join-Path $RepoPath $_)) }
+                $net = [regex]::Matches(($proj -join "`n"), 'net(\d+)\.0') | ForEach-Object { [int]$_.Groups[1].Value } | Sort-Object -Unique
+                if (-not $net) { $net = 10 }
+                "      - uses: actions/setup-dotnet@v6`n        with:`n          dotnet-version: |`n" + (($net | ForEach-Object { "            $_.0.x" }) -join "`n") + "`n"
+            }
+            '(?m)^npm' { "      - uses: actions/setup-node@v7`n        with:`n          node-version: 22`n" }
+            '(?m)^python' {
+                "      - uses: actions/setup-python@v7`n        with:`n          python-version: '3.13'`n"
+                if (Test-Path 'requirements.txt') { "      - run: pip install -r requirements.txt`n" }
+                if ($commands -match 'pytest') { "      - run: pip install pytest`n" }
+            }
+            '(?m)^go ' { "      - uses: actions/setup-go@v7`n        with:`n          go-version: stable`n" }
+            '(?m)^(mvn|gradle|sh mvnw|sh gradlew)' { "      - uses: actions/setup-java@v6`n        with:`n          distribution: temurin`n          java-version: 17`n" }
+        }
+        $package = $steps | Where-Object { $_.name -eq 'executable' }
+        $steps = @($steps | Where-Object { $_.name -ne 'executable' })
+        $binary = if (-not $package) { '' } else { "`n  # Après la fusion : un exécutable par système, à télécharger depuis la page du run.`n  executable:`n    needs: checks`n    if: github.event_name == 'push'`n    strategy:`n      matrix:`n        os: [windows-latest, ubuntu-latest]`n    runs-on: `${{ matrix.os }}`n    steps:`n      - uses: actions/checkout@v7`n" + ($setup -join '') + "      - run: |`n          $($package.command)`n      - uses: actions/upload-artifact@v7`n        with:`n          name: $image-`${{ matrix.os }}`n          path: dist/`n" }
+        $publish = if ($config -notmatch '"requires"\s*:\s*"docker"') { '' } else { @'
+
+  # Après la fusion seulement : l'image validée part dans le registre du repo.
+  image:
+    needs: checks
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$image:$GITHUB_SHA" -t "$image:latest" .
+          docker push --all-tags "$image"
+'@ -replace "`r", '' }
+        $run = foreach ($step in $steps) { "      - name: $($step.name)`n        run: |`n          $(($step.command -replace '^mvnw\.cmd', 'sh mvnw') -replace '^gradlew\.bat', 'sh gradlew')`n" }
+        $branch = git symbolic-ref --short HEAD
+        New-Item -ItemType Directory -Force '.github/workflows' | Out-Null
+        WriteUtf8 (Join-Path $RepoPath '.github/workflows/dark-factory.yml') ("# Les mêmes contrôles que factory.json, rejoués hors du poste de l'auteur.`nname: Dark Factory`non:`n  pull_request:`n  push:`n    branches: ['$branch']`npermissions:`n  contents: read`njobs:`n  checks:`n    runs-on: ubuntu-latest`n    steps:`n      - uses: actions/checkout@v7`n" + ($setup -join '') + ($run -join '') + $binary + $publish)
+        Ok 'CI GitHub Actions'
     }
 
     if ($New -or $Commit) {

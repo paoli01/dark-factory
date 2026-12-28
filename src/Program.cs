@@ -66,11 +66,13 @@ app.MapPost("/api/open", async (OpenRequest r) =>
     Known(r.Repo);
     return Results.Json(new { sent = await Editors.Open(r.Editor, r.Repo, r.Prompt) }, Json.Options);
 });
+app.MapGet("/api/toolchains", async () => Results.Json(await Toolchains.Find(), Json.Options));
 app.MapPost("/api/tickets", async (TicketRequest t) => Results.Json(new { ready = await setup.Ask(t) }, Json.Options));
 app.MapPost("/api/repo", async (RepoPath r) =>
 {
     var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo);
-    return Results.Json(new { prepared, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
+    var (exe, docker, ci) = prepared ? await setup.Outputs(r.Repo) : default;
+    return Results.Json(new { prepared, exe, docker, ci, dockerRuns = await setup.DockerRuns, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
 });
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });

@@ -64,13 +64,15 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     /// <summary>Remet le repo sur sa branche de départ et y pose le ticket, que l'agent du chat n'a plus qu'à lancer.</summary>
     public static async Task<string> WriteTicket(IdeTicket t) => await (await At(t.Repo)).Write(t);
 
-    async Task<string> Write(IdeTicket t)
+    /// <summary>Remet le repo sur sa branche de départ, prêt pour un autre ticket.</summary>
+    public static async Task Free(string repo, bool setAside) => await (await At(repo)).Free(setAside);
+
+    async Task Free(bool setAside)
     {
-        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("Il faut un titre et un comportement attendu.");
         await Pipeline.ExcludeFactoryDir(repo);
         if (await Current() is { } open && InProgress(open))
         {
-            if (!t.SetAside) throw new FactoryException($"Le ticket « {open.Title} » est encore ouvert dans ce repo. Termine-le dans le chat, ou coche « Le mettre de côté ».");
+            if (!setAside) throw new FactoryException($"Le ticket « {open.Title} » est encore ouvert dans ce repo. Termine-le dans le chat, ou coche « Le mettre de côté ».");
             // Son travail reste sur sa branche, y compris ce qui n'était pas commité.
             await Shell.GitOk(repo, "add", "-A");
             await Pipeline.CommitIndex(open, repo, $"wip: {open.Title}");
@@ -79,6 +81,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (await Shell.GitOk(repo, "status", "--porcelain") is { Length: > 0 } dirty)
             throw new FactoryException($"Le repo a des modifications non commitées. Commite-les ou remise-les, puis recommence.\n{dirty}");
         await LeaveFinishedTicket();
+    }
+
+    async Task<string> Write(IdeTicket t)
+    {
+        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("Il faut un titre et un comportement attendu.");
+        await Free(t.SetAside);
         var file = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName, "ticket.md");
         await File.WriteAllTextAsync(file, $"# {t.Title.Trim()}\n\n{t.Description.Trim()}\n");
         var options = (t.Kind switch { TicketKind.SafetyNet => " --safety-net", TicketKind.NewSoftware => " --new", _ => "" }) + (t.AllowTestChanges ? " --allow-test-changes" : "");
@@ -118,7 +126,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             BaseBranch = baseBranch, BaseCommit = await Shell.GitOk(repo, "rev-parse", "HEAD"), Status = RunStatus.Running, Stage = Stage.Spec,
         };
         store.Save(run);
-        var red = (await pipeline.RunSensors(run, await Config(run), default)).FirstOrDefault(c => !c.Ok);
+        var red = (await pipeline.RunSensors(run, await Config(run), default, true)).FirstOrDefault(c => !c.Ok);
         await Pipeline.IgnoreLeftovers(repo);
         // Un logiciel qui n'existe pas encore n'a rien à casser : sa base peut être rouge.
         if (red is not null && kind != TicketKind.NewSoftware)
@@ -212,7 +220,18 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Shell.GitOk(repo, "add", "-A");
         await Pipeline.CommitIndex(run, repo, $"feat: {run.Title}");
         Close(run, RunStatus.Ready);
-        return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.BaseBranch} and open the pull request themselves.";
+        return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.BaseBranch} and open the pull request themselves.";
+    }
+
+    /// <summary>De quoi essayer le logiciel tout de suite, devant celui qui l'a demandé.</summary>
+    string Try()
+    {
+        var dist = Path.Combine(repo, "dist");
+        var exe = Directory.Exists(dist) && Directory.EnumerateFileSystemEntries(dist).Any() ? "\nTell the user that the executable is in `dist/`, ready to run on this kind of system." : "";
+        if (!File.Exists(Path.Combine(repo, "Dockerfile"))) return exe;
+        var image = Regex.Replace(Path.GetFileName(repo).ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+        var port = File.ReadLines(Path.Combine(repo, "Dockerfile")).Select(l => Regex.Match(l, @"^\s*EXPOSE\s+(\d+)", RegexOptions.IgnoreCase)).FirstOrDefault(m => m.Success)?.Groups[1].Value;
+        return $"{exe}\nTell the user how to try it where Docker is installed: `docker build -t {image} .` then `docker run --rm {(port is null ? "" : $"-p {port}:{port} ")}{image}`{(port is null ? "" : $", and open http://localhost:{port}")}.";
     }
 
     async Task<string> Resume()

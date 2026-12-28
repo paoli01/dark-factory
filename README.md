@@ -25,7 +25,7 @@ flowchart LR
 1. Télécharge le dossier (Code, puis Download ZIP) et décompresse-le.
 2. Double-clique sur `Dark Factory.cmd`. S'il manque le SDK .NET 10, il propose de l'installer.
 3. La page Installation s'ouvre dans le navigateur. Choisis ton agent ou colle une clé API, puis « Installer et tester ».
-4. Écris ton ticket : **nouveau logiciel** (l'usine crée le projet) ou **logiciel existant** (elle s'y ajoute dans un commit local). Tous les langages conviennent, tant qu'une commande sait compiler ou tester le code.
+4. Écris ton ticket : **nouveau logiciel** (l'usine crée le projet) ou **logiciel existant** (elle s'y ajoute dans un commit local). Tous les langages conviennent, tant qu'une commande sait compiler ou tester le code. Pour un nouveau logiciel, seuls les langages installés sur le poste sont proposés.
 
 Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un avertissement, c'est que le fichier vient d'Internet et n'est pas signé. Le lanceur propose alors de retirer cette marque, dans ce dossier seulement. Si une GPO impose des scripts signés, il faut passer par l'IT.
 
@@ -114,9 +114,22 @@ BMAD et OpenSpec savent tous les deux écrire des specs. Les empiler dans la bou
 
 EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) ne charge ses skills que si tu les appelles. Google ne le prend pas officiellement en charge dans VS Code avec Copilot, et sa version 0.2.0 ne connaît pas OpenSpec 2 : réponds « classic » quand il demande le format, il écrit alors dans `docs/designs/`. `-SkipEgm` pour t'en passer.
 
+## Ce qui sort de l'usine
+
+Toujours : une branche avec le code, ses tests et sa spec. Le reste se coche dans le ticket, ou s'ajoute avec `-Exe`, `-Docker` et `-Ci` :
+
+| Sortie | Ce que tu obtiens |
+|---|---|
+| Un exécutable | Dans `dist/`, pour le système du poste (`.exe` sous Windows). .NET, Go et Rust seulement. Il n'est pas signé : un poste d'entreprise peut le bloquer. |
+| Un Dockerfile | L'usine construit l'image à chaque contrôle si Docker tourne sur le poste. Sinon il est livré sans être essayé, et le contrôle le dit. |
+| Une CI/CD GitHub Actions | `.github/workflows/dark-factory.yml` rejoue les contrôles à chaque PR. Après la fusion, elle publie l'exécutable (Windows et Linux) et l'image dans le registre du repo. Le déploiement reste à ta charge. |
+
+Pour essayer l'image devant quelqu'un : `docker build -t monapp .` puis `docker run --rm -p 8080:8080 monapp`.
+
 ## factory.json
 
 - `sensors` : commandes exécutées dans l'ordre, arrêt au premier rouge. Elles doivent déjà être vertes, sauf pour un logiciel qui n'existe pas encore. Les fichiers qu'elles laissent sont ignorés localement.
+  `"requires": "docker"` saute le capteur, en le disant, quand Docker ne tourne pas.
 - `holdout` : cas entrée/sortie stockés **hors du repo**. `{args}` est remplacé, `stdin` est possible. L'agent n'apprend que le nombre d'échecs, le détail est dans `~/.dark-factory/runs/<ticket>/holdout.log`.
 - `locked` : fichiers existants que l'agent ne peut pas modifier. Ils sont restaurés s'il le fait. Il peut en ajouter.
 - `maxIterations` : le nombre d'allers-retours avant abandon.

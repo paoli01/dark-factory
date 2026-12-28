@@ -57,9 +57,12 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
                 List<string> args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Engine", engine?.Id ?? Engines.Ide];
                 args.Add(r.Ticket is null ? "-InstallMissing" : "-RepoOnly");
                 if (r.Repo is not null) args.AddRange(["-RepoPath", Path.GetFullPath(r.Repo)]);
-                if (r.New) args.AddRange(["-New", "-Template", r.Template ?? "classlib"]);
+                if (r.New) { args.AddRange(["-New", "-Template", r.Template ?? "classlib"]); if (r.Ticket?.Framework is { Length: > 0 } f) args.AddRange(["-Framework", f]); }
                 if (r.Ticket?.Build?.Trim() is { Length: > 0 } build) args.AddRange(["-Build", build]);
                 if (r.Ticket?.Test?.Trim() is { Length: > 0 } test) args.AddRange(["-Test", test]);
+                if (r.Ticket is { Exe: true }) args.Add("-Exe");
+                if (r.Ticket is { Docker: true }) args.Add("-Docker");
+                if (r.Ticket is { Ci: true }) args.Add("-Ci");
                 if (r.Ticket is not null && !r.New) args.Add("-Commit");
                 if (r.Proxy is { Length: > 0 }) args.AddRange(["-Proxy", r.Proxy]);
                 if (r.Proxy is { Length: > 0 } && r.NoProxy?.Trim() is { Length: > 0 } except) args.AddRange(["-NoProxy", except]);
@@ -105,7 +108,10 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (await Prepared(repo))
         {
             if (t.Intent == "new") throw new FactoryException($"{repo} existe déjà. Change le nom, ou choisis « Logiciel existant ».");
-            return await Write(t, repo);
+            var (exe, docker, ci) = await Outputs(repo);
+            if ((exe || !t.Exe) && (docker || !t.Docker) && (ci || !t.Ci)) return await Write(t, repo);
+            // Les sorties demandées s'ajoutent sur la branche de départ, pas sur celle d'un ticket fini.
+            if (engines.IdeMode) await Ide.Free(repo, t.SetAside);
         }
         if (t.Intent == "new") Directory.CreateDirectory(Path.GetDirectoryName(repo)!);
         Start(new(engines.IdeMode ? Engines.Ide : engines.Current()!.Id, null, repo, null, null, t.Intent == "new", Template: t.Template, Ticket: t));
@@ -115,6 +121,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     async Task<TicketReady> Write(TicketRequest t, string repo)
     {
         var kind = t.Intent switch { "new" => TicketKind.NewSoftware, "safety" => TicketKind.SafetyNet, _ => TicketKind.Feature };
+        if (t.Exe) t = t with { Description = t.Description!.Trim() + "\n\nLivraison : un exécutable autonome, produit dans dist/, qui marche sans rien installer à côté." };
+        if (t.Docker) t = t with { Description = t.Description!.Trim() + "\n\nLivraison : un Dockerfile. Placé à la racine, il construit et démarre le logiciel, avec ses dépendances et sans aucun secret. Une application web écoute sur le port 8080." };
         var done = t.Merge ? await Finished(repo) : null;
         if (engines.IdeMode)
         {
@@ -126,6 +134,16 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (done is not null) await Pipeline.Merge(done, repo);
         return new(repo, t.Title!, null, pipeline.Create(new(repo, t.Title!, t.Description!, kind, t.AllowTestChanges)).Id);
     }
+
+    /// <summary>Les sorties que ce repo produit déjà.</summary>
+    public async Task<(bool Exe, bool Docker, bool Ci)> Outputs(string repo)
+    {
+        var config = (await Shell.Git(repo, "show", "HEAD:factory.json")).Output.Replace(" ", "");
+        return (config.Contains("\"name\":\"executable\""), config.Contains("\"requires\":\"docker\""), (await Shell.Git(repo, "cat-file", "-e", "HEAD:.github/workflows/dark-factory.yml")).Ok);
+    }
+
+    /// <summary>Regardé une fois : sans Docker, le Dockerfile est livré mais pas vérifié ici.</summary>
+    public Task<bool> DockerRuns { get; } = Task.Run(async () => { try { return (await Shell.Exec(new("docker", []), ["info"], Path.GetTempPath(), null, new CancellationTokenSource(8000).Token)).Ok; } catch (OperationCanceledException) { return false; } });
 
     /// <summary>Un ticket fini dont le travail manquerait au suivant.</summary>
     public Task<FactoryRun?> Finished(string repo) => Pipeline.Unmerged(engines.IdeMode ? new Store("ide").Runs : store.Runs, repo);
