@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace DarkFactory;
 
 /// <summary>Repo : null = outils seulement. Demo = crée le repo de démo.</summary>
-public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail, bool New = false);
+public record SetupRequest(string? Engine, string? Key, string? Repo, bool Demo, string? GitName, string? GitEmail, bool New = false, string? Proxy = null, string? NoProxy = null);
 
 /// <summary>L'installation depuis l'interface. Tout le travail est dans setup.ps1 : un seul chemin à maintenir.</summary>
 public class Setup(Store store, Settings settings)
@@ -34,6 +34,7 @@ public class Setup(Store store, Settings settings)
         var script = Path.Combine(System.Environment.GetEnvironmentVariable("DARK_FACTORY_ROOT") ?? "", "setup.ps1");
         if (!File.Exists(script)) throw new FactoryException("setup.ps1 introuvable. Lance l'application par « Dark Factory.cmd » ou start.ps1.");
 
+        r = r with { Proxy = CleanProxy(r.Proxy) };
         lock (_gate)
         {
             if (_running) throw new FactoryException("Une installation est déjà en cours.");
@@ -55,10 +56,13 @@ public class Setup(Store store, Settings settings)
                 if (r.Demo) args.Add("-Demo");
                 else if (r.Repo is not null) args.AddRange(["-RepoPath", Path.GetFullPath(r.Repo)]);
                 if (r.New) args.Add("-New");
+                if (r.Proxy is { Length: > 0 }) args.AddRange(["-Proxy", r.Proxy]);
+                if (r.Proxy is { Length: > 0 } && r.NoProxy?.Trim() is { Length: > 0 } except) args.AddRange(["-NoProxy", except]);
                 var shell = OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh";
                 var result = await Shell.Exec(new(shell, []), args, store.Home, Log, CancellationToken.None, engine is null ? null : settings.Environment(engine));
                 if (result.Code == 127) Log(result.Output);
                 ok = result.Ok;
+                if (r.Proxy is not null) UseProxy(r.Proxy, r.NoProxy);
                 RefreshPath();
             }
             catch (Exception ex) { Log(ex is FactoryException ? ex.Message : ex.ToString()); }
@@ -68,6 +72,27 @@ public class Setup(Store store, Settings settings)
                 store.Publish(new("", "setup-end", ""));
             }
         });
+    }
+
+    /// <summary>null : ne rien changer. « none » : retirer le proxy.</summary>
+    static string? CleanProxy(string? proxy)
+    {
+        proxy = proxy?.Trim();
+        if (proxy is null or "none") return proxy;
+        if (proxy == "") return "none";
+        if (!proxy.Contains("://")) proxy = "http://" + proxy;
+        return Uri.TryCreate(proxy, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.Host != "" ? proxy
+            : throw new FactoryException("Proxy illisible. Forme attendue : http://hote:port");
+    }
+
+    /// <summary>setup.ps1 pose les variables de l'utilisateur. Ce processus, lancé avant, les prend pour les agents qu'il démarre.</summary>
+    static void UseProxy(string proxy, string? except)
+    {
+        var on = proxy != "none";
+        foreach (var v in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) Environment.SetEnvironmentVariable(v, on ? proxy : null);
+        string[] local = ["localhost", "127.0.0.1"];
+        Environment.SetEnvironmentVariable("NO_PROXY", on
+            ? string.Join(',', local.Concat((except ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Distinct()) : null);
     }
 
     void Log(string line)

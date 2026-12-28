@@ -146,6 +146,9 @@ function install(target){
   ${state.gitIdentity?'':`<label><span>Ton nom, pour signer les commits</span><input type="text" name="gitName" required></label><label><span>Ton email</span><input type="text" name="gitEmail" required></label>`}
   <label><span>Repo à préparer</span><select name="target"><option value="demo">Un repo de démo</option><option value="new">Un nouveau projet .NET</option><option value="repo">Un de mes repos</option><option value="none">Aucun, seulement les outils</option></select></label>
   <label id="path" hidden><span>Dossier du repo</span><input type="text" name="repo" placeholder="C:\\src\\MonApp"><small id="pathhelp"></small></label>
+  <details id="net" ${state.proxy?'open':''} style="margin-bottom:14px"><summary style="cursor:pointer;margin-bottom:10px">Proxy d'entreprise</summary>
+  <label><span>Adresse du proxy</span><input type="text" name="proxy" autocomplete="off" spellcheck="false" placeholder="http://proxy.exemple.com:8080" value="${esc(state.proxy)}"><small>Enregistrée dans tes variables d'environnement HTTP_PROXY et HTTPS_PROXY : tes autres outils l'utiliseront aussi. Un mot de passe y serait lisible en clair. Vide pour ne pas en utiliser.</small></label>
+  <label><span>Adresses sans proxy</span><input type="text" name="noProxy" autocomplete="off" spellcheck="false" placeholder=".interne.exemple.com" value="${esc(state.noProxy)}"><small>Séparées par des virgules, enregistrées dans NO_PROXY. Mets-y ton registre npm interne s'il y en a un.</small></label></details>
   <p class="meta">Installe aussi ce qui manque parmi git, Node, gh et uv. <span id="testhelp"></span></p>
   <button class="go" ${s.running?'disabled':''}>Installer et tester</button></form>
   <div id="result" aria-live="polite" style="margin-top:16px"></div><pre id="setuplog" tabindex="0" style="border-radius:8px" ${s.log?'':'hidden'}></pre>`;
@@ -162,8 +165,8 @@ function install(target){
   $('#login').onclick=e=>act(e.target,()=>api(`engines/${f.engine.value}/login`,{}));
   $('#forget').onclick=e=>act(e.target,async()=>{await api(`engines/${f.engine.value}/forget-key`,{});await load();install()});
   $('#setup').onsubmit=ev=>{ev.preventDefault();act($('#setup .go'),async()=>{
-    const t=f.target.value;
-    await api('setup',{engine:f.engine.value||null,key:f.key.value||null,demo:t==='demo',repo:t==='repo'||t==='new'?f.repo.value:null,new:t==='new',gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
+    const t=f.target.value,proxy=f.proxy.value.trim(),noProxy=f.noProxy.value.trim(),changed=proxy!==state.proxy||proxy&&noProxy!==state.noProxy;
+    await api('setup',{proxy:changed?proxy:null,noProxy,engine:f.engine.value||null,key:f.key.value||null,demo:t==='demo',repo:t==='repo'||t==='new'?f.repo.value:null,new:t==='new',gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
     await load();install()})};
   $('#setuplog').innerHTML=s.log.split('\n').map(l=>line(l,'log')).join('\n')+'\n';$('#setuplog').scrollTop=1e9;
   $('#result').innerHTML=s.running?'<div class="box ask"><p><b>Installation en cours.</b> Quelques minutes la première fois. Windows peut demander une autorisation.</p></div>'

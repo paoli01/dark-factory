@@ -10,6 +10,7 @@
   .\setup.ps1 -Demo -Engine ide               # Copilot dans VS Code ou Visual Studio, sans aucun CLI
   .\setup.ps1 -RepoPath C:\src\Neuf -New      # crée un projet .NET vide, prêt pour l'usine
   .\setup.ps1 -Demo -InstallMissing           # installe aussi git, Node, .NET... via winget
+  .\setup.ps1 -Demo -Proxy http://proxy:8080 -NoProxy .interne.exemple.com   # derrière un proxy, -Proxy none pour le retirer
 #>
 [CmdletBinding()]
 param(
@@ -21,6 +22,10 @@ param(
     [switch]$CheckOnly,
     [switch]$InstallMissing,
     [switch]$SkipBmad,
+    # http://hote:port, posé dans les variables d'environnement de l'utilisateur. 'none' les retire.
+    [string]$Proxy,
+    # Adresses à joindre sans proxy, séparées par des virgules : registre npm interne, GitHub Enterprise...
+    [string]$NoProxy,
     [Alias('SkipCopilotTest')][switch]$SkipAgentTest
 )
 $ErrorActionPreference = 'Stop'
@@ -85,6 +90,25 @@ if ($Engine -eq 'auto') {
 $Ide = $Engine -eq 'ide'
 $E = if ($Ide) { @{ Label = 'Copilot dans l''IDE' } } else { $Engines[$Engine] }
 Write-Host "Moteur : $($E.Label)   (pour en changer : -Engine copilot|claude|codex|gemini|ide)"
+
+# ---------------------------------------------------------------- proxy
+if ($Proxy) {
+    $vars = [ordered]@{ HTTP_PROXY = $null; HTTPS_PROXY = $null; NO_PROXY = $null }
+    if ($Proxy -ne 'none') {
+        if ($Proxy -notmatch '://') { $Proxy = "http://$Proxy" }
+        $uri = $null
+        if (-not [Uri]::TryCreate($Proxy, 'Absolute', [ref]$uri) -or $uri.Scheme -notin 'http', 'https' -or -not $uri.Host) { throw 'Proxy illisible. Forme attendue : http://hote:port' }
+        $vars.HTTP_PROXY = $vars.HTTPS_PROXY = $Proxy
+        # L'interface tourne en local : elle ne doit jamais passer par le proxy.
+        $vars.NO_PROXY = (@('localhost', '127.0.0.1') + @("$NoProxy" -split '[,;\s]+' | Where-Object { $_ }) | Select-Object -Unique) -join ','
+    }
+    foreach ($v in $vars.Keys) {
+        [Environment]::SetEnvironmentVariable($v, $vars[$v], 'Process')
+        if (-not $CheckOnly) { [Environment]::SetEnvironmentVariable($v, $vars[$v], 'User') }
+    }
+    # Sans l'éventuel mot de passe : le journal s'affiche et se partage.
+    if ($Proxy -eq 'none') { Ok 'proxy retiré' } else { Ok "proxy $($uri.Host):$($uri.Port), sauf pour $($vars.NO_PROXY)" }
+}
 
 # ---------------------------------------------------------------- 1. prérequis
 Step '1. Prérequis'

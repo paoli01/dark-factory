@@ -44,6 +44,8 @@ Si PowerShell refuse les scripts : `powershell -ExecutionPolicy Bypass -File .\s
 
 Le ticket à saisir est dans `demo\TICKET.md`. Pour un repo existant : `.\setup.ps1 -RepoPath C:\src\MonApp`, relire `factory.json`, commiter, puis lancer.
 
+Derrière un proxy : renseigne « Proxy d'entreprise » sur la page Installation, ou `-Proxy http://hote:port -NoProxy .interne.exemple.com`. L'adresse va dans tes variables d'environnement `HTTP_PROXY`, `HTTPS_PROXY` et `NO_PROXY`, que lisent git, npm, NuGet et les agents. winget les ignore et garde le proxy de Windows. `-Proxy none` les retire.
+
 Prérequis : git, Node 22+, SDK .NET 10. `gh` sert à ouvrir la PR, `uv` à exécuter les skills BMAD. `-InstallMissing` les installe par winget.
 
 ## Choisir l'agent

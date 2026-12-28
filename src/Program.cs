@@ -55,6 +55,8 @@ app.MapGet("/api/state", async () => Results.Json(new
     openspec = Shell.OpenSpec() is not null,
     gitIdentity = (await Shell.Git(store.Home, "config", "user.email")).Ok,
     setup = setup.State,
+    proxy = Environment.GetEnvironmentVariable("HTTPS_PROXY") ?? Environment.GetEnvironmentVariable("HTTP_PROXY") ?? "",
+    noProxy = Environment.GetEnvironmentVariable("NO_PROXY") ?? "",
 }, Json.Options));
 app.MapPost("/api/setup", (SetupRequest r) => { setup.Start(r); return Results.NoContent(); });
 app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Select(e => new { e.Id, e.Label, e.Note }), Json.Options));
