@@ -40,8 +40,8 @@ public static class Project
             }),
             tests = tests.Select(t => new { t.Name, t.Outcome, t.Seconds, t.Message, business = business.Contains(t.Name) }),
             security,
-            zones = cfg?.Zones ?? [], defaultZone = cfg?.DefaultZone, golden = cfg?.Holdout is not null,
-            tickets = history.Select(e => new { e.Ticket, e.Title, e.At, e.SignedBy, scenarios = e.Items.Count, tests = e.Items.SelectMany(i => i.Tests).Distinct().Count() }),
+            zones = cfg?.Zones ?? [], defaultZone = cfg?.DefaultZone, golden = (await TestCases.Load(repo, cfg))?.Cases.Count ?? 0,
+            tickets = history.Select(e => new { e.Ticket, e.Title, e.At, e.SignedBy, conditions = e.Conditions ?? [], scenarios = e.Items.Count, tests = e.Items.SelectMany(i => i.Tests).Distinct().Count() }),
             open = open.Run is null ? null : new { open.Run.Id, open.Run.Title, open.Run.Status, chat = open.Run.Engine == Engines.Ide, impact = await Impact.Of(open.Store, new Pipeline(open.Store, null!, null!), open.Run), deltas = Impact.Deltas(new Pipeline(open.Store, null!, null!).SpecFolder(open.Run)) },
         };
     }

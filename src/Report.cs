@@ -51,7 +51,7 @@ public static class Report
         var file = Path.Combine(repo, ".factory", "trace.json");
         var (trace, problem) = await DarkFactory.Trace.Load(file);
         if (trace is not null) File.Copy(file, TraceOf(store, run), true); else File.Delete(TraceOf(store, run));
-        return DarkFactory.Trace.Verify(DarkFactory.Trace.Scenarios(pipeline.SpecFolder(run)), trace, problem, await Tests(store, run), repo);
+        return DarkFactory.Trace.Verify([.. DarkFactory.Trace.Scenarios(pipeline.SpecFolder(run)).Where(s => run.WaiverOf(s.Name) is null)], trace, problem, await Tests(store, run), repo);
     }
 
     /// <summary>The commands to try the software, as the agent gives them.</summary>
@@ -80,7 +80,7 @@ public static class Report
     static string Badge(string outcome) => outcome switch
     {
         "passed" => "<span class='b ok'>✔ green</span>", "failed" => "<span class='b ko'>✘ red</span>", "skipped" => "<span class='b na'>skipped</span>",
-        "unverified" => "<span class='b na'>not verified</span>", _ => "<span class='b na'>not run</span>",
+        "unverified" => "<span class='b na'>not verified</span>", "condition" => "<span class='b co'>accepted with a condition</span>", _ => "<span class='b na'>not run</span>",
     };
 
     public static async Task Write(Store store, Pipeline pipeline, FactoryRun run, string? copyTo = null)
@@ -100,6 +100,7 @@ public static class Report
             var runs = cited.SelectMany(c => c.Runs).ToList();
             var status = runs.Any(t => t.Outcome == "failed") ? "failed" : cited.Count == 0 ? "missing"
                 : tests.Count == 0 ? (testsRan ? "unverified" : "missing") : cited.Any(c => c.Runs.Count == 0) ? "missing" : runs.Any(t => t.Outcome == "skipped") ? "skipped" : "passed";
+            if (status != "passed" && run.WaiverOf(s.Name) is not null) status = "condition";
             return (Id: $"R{r + 1}.{n + 1}", Spec: s, Item: item, Cited: cited, Status: status);
         })).ToList();
 
@@ -117,7 +118,8 @@ public static class Report
         var technical = tests.Except(business).ToList();
         var proved = rows.Count(r => r.Status == "passed");
         var done = run.Signature is not null;
-        var allGood = proved == rows.Count && rows.Count > 0 && last?.Green == true;
+        var allGood = rows.All(r => r.Status is "passed" or "condition") && rows.Count > 0 && last?.Green == true;
+        var conditions = run.Conditions;
         var approval = run.SpecCommit == "" ? "" : (await Shell.Git(repo, "log", "-1", "--format=%an, on %ad", "--date=format:%Y-%m-%d %H:%M", run.SpecCommit)).Output.Trim();
 
         // Said at the top: a green report must not hide that a security check did not run.
@@ -127,8 +129,8 @@ public static class Report
         var h = new StringBuilder();
         h.Append($"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Test report: {E(run.Title)}</title><style>{Css}</style></head><body>");
         h.Append($"<h1>Test report</h1><p class=sub>{E(run.Title)}</p>");
-        h.Append($"<div class='verdict {(allGood ? "ok" : "ko")}'><b>{(allGood ? "All requirements are proven" : rows.Count > 0 && rows.All(r => r.Status is "passed" or "unverified") && last?.Green == true ? "Checks are green, but the links to the tests are not verified" : "Some requirements are not proven or some checks are red")}</b>"
-            + $"<span>{proved} scenario{(proved > 1 ? "s" : "")} proven out of {rows.Count}{(done ? "" : run.Stage == Stage.Sign ? ". Evidence to sign" : ". Provisional report: the ticket is not finished")}</span>{blind}</div>");
+        h.Append($"<div class='verdict {(allGood ? conditions.Count > 0 ? "co" : "ok" : "ko")}'><b>{(allGood ? conditions.Count > 0 ? $"Accepted with {conditions.Count} condition{(conditions.Count > 1 ? "s" : "")}" : "All requirements are proven" : rows.Count > 0 && rows.All(r => r.Status is "passed" or "unverified") && last?.Green == true ? "Checks are green, but the links to the tests are not verified" : "Some requirements are not proven or some checks are red")}</b>"
+            + $"<span>{proved} scenario{(proved > 1 ? "s" : "")} proven out of {rows.Count}{(done ? "" : run.Stage == Stage.Sign ? ". Evidence to sign" : ". Provisional report: the ticket is not finished")}</span>{(conditions.Count == 0 ? "" : "<ul>" + string.Concat(conditions.Select(c => $"<li>{E(c)}</li>")) + "</ul>")}{blind}</div>");
         h.Append("<table class=facts>");
         void Fact(string k, string v) { if (v != "") h.Append($"<tr><th>{k}</th><td>{v}</td></tr>"); }
         Fact("Ticket", E(run.Id));
@@ -236,8 +238,9 @@ public static class Report
 
         h.Append("<h2>11. Evidence signature</h2>");
         if (run.Returns.Count > 0) h.Append("<p>Sent back before signing:</p><ul>" + string.Concat(run.Returns.Select(x => $"<li>{When(x.At)} : {E(x.Reason)}</li>")) + "</ul>");
+        if (run.Waivers.Count > 0) h.Append("<h3>Conditional acceptance</h3><table class=grid><thead><tr><th>Acceptance test</th><th>Condition or reason</th><th>By</th></tr></thead><tbody>" + string.Concat(run.Waivers.Select(w => $"<tr><td>{E(w.Label)}</td><td>{E(w.Reason)}</td><td>{E(w.By)}, {When(w.At)}</td></tr>")) + "</tbody></table>");
         h.Append(run.Signature is { } sig
-            ? $"<div class='verdict ok'><b>Evidence accepted by {E(sig.Name)}</b><span>On {When(sig.At)}, from {E(sig.Via)}. Spec <code>{E(run.SpecCommit[..10])}</code>, code <code>{E(run.GreenTree?[..10])}</code>.</span></div>"
+            ? $"<div class='verdict ok'><b>Evidence accepted by {E(sig.Name)}</b><span>On {When(sig.At)}, from {E(sig.Via)}. Spec <code>{E(run.SpecCommit[..10])}</code>, code <code>{E(run.GreenTree?[..10])}</code>.</span>{(sig.Condition is { Length: > 0 } co ? $"<div><strong>Condition:</strong> {E(co)}</div>" : "")}</div>"
             : "<p>Not signed yet.</p>");
         h.Append("<h2>What this report proves</h2><ul><li>The test results are collected by the factory from the output of the test tool, not copied by the agent.</li>"
             + "<li>The link between a scenario and its tests is declared by the agent. The factory checks that each cited test exists and passes. Whether it really proves the scenario is for the review, then for you, to judge.</li>"
@@ -255,7 +258,7 @@ public static class Report
             await File.WriteAllTextAsync(Path.Combine(copyTo, FileName), html);
             foreach (var name in new[] { Provenance.FileName, TestPlan.FileName })
                 if (pipeline.SpecFolder(run) is { } from && File.Exists(Path.Combine(from, name))) File.Copy(Path.Combine(from, name), Path.Combine(copyTo, name), true);
-            var evidence = new Evidence(run.Id, run.Title, DateTimeOffset.Now, run.Signature?.Name, [.. rows.Select(r => new EvidenceItem(r.Spec.Requirement, r.Spec.Name, [.. r.Cited.SelectMany(c => c.Runs.Count > 0 ? c.Runs.Select(t => t.Name) : [c.Name]).Distinct()], Provenance.Of(origins, r.Spec)?.Source, Provenance.Of(origins, r.Spec)?.Quote))]);
+            var evidence = new Evidence(run.Id, run.Title, DateTimeOffset.Now, run.Signature?.Name, [.. rows.Select(r => new EvidenceItem(r.Spec.Requirement, r.Spec.Name, [.. r.Cited.SelectMany(c => c.Runs.Count > 0 ? c.Runs.Select(t => t.Name) : [c.Name]).Distinct()], Provenance.Of(origins, r.Spec)?.Source, Provenance.Of(origins, r.Spec)?.Quote))], conditions);
             await File.WriteAllTextAsync(Path.Combine(copyTo, Impact.EvidenceFile), JsonSerializer.Serialize(evidence, Json.Options));
         }
 
@@ -272,7 +275,7 @@ public static class Report
     const string Css = """
         *{box-sizing:border-box}body{font:14.5px/1.5 "Segoe UI",system-ui,sans-serif;color:#1d1f21;background:#fff;max-width:1180px;margin:0 auto;padding:28px 24px 60px}
         h1{font-size:26px;margin:0}h2{font-size:19px;margin:36px 0 10px}h3{font-size:15.5px;margin:0 0 6px}.sub{font-size:17px;color:#555;margin:2px 0 18px}
-        .verdict{border-left:5px solid;padding:12px 16px;margin-bottom:18px}.verdict b{display:block;font-size:17px}.verdict.ok{border-color:#1f7a3d;background:#eaf5ed}.verdict.ko{border-color:#b3261e;background:#fbecea}
+        .verdict{border-left:5px solid;padding:12px 16px;margin-bottom:18px}.verdict b{display:block;font-size:17px}.verdict.ok{border-color:#1f7a3d;background:#eaf5ed}.verdict.co{border-color:#b26a00;background:#fff6e5}.b.co{color:#8a5200}.verdict.ko{border-color:#b3261e;background:#fbecea}
         table{border-collapse:collapse;width:100%}.facts{width:auto}.facts th{text-align:left;font-weight:600;padding:3px 22px 3px 0;vertical-align:top;white-space:nowrap}.facts td{padding:3px 0}
         .grid th,.grid td{border:1px solid #cfd3d6;padding:7px 9px;text-align:left;vertical-align:top}.grid th{background:#f1f3f4;font-weight:600}.scroll{overflow-x:auto}
         code,pre{font-family:"Cascadia Code",Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere}pre{background:#f5f6f7;padding:9px 11px;white-space:pre-wrap;margin:6px 0}

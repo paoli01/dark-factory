@@ -99,7 +99,7 @@ sequenceDiagram
     H->>F: approve
     loop until green
         C->>F: check
-        F-->>C: build, tests, locks, holdout
+        F-->>C: build, tests, locks, hidden tests
     end
     C->>C: review by a sub-agent
     C->>F: finish
@@ -123,7 +123,7 @@ What you lose compared to a CLI: no cost cap, a single context from spec to code
 | BMAD | The framing of new software, in `brief.md`: need, scope, principles, risks. The analyst skill is used only when the ticket is too vague. Its other skills remain available in the chat. |
 | BMAD Test Architect | The risk-based test plan, written with the spec, then the test quality criteria, checked by the factory and by the reviewer. |
 | EGM | The review of the spec by an agent without context, before your approval. A single round trip, to limit the cost. |
-| This app | The orchestrator: sensors, locks, holdout, budget, PR. |
+| This app | The orchestrator: sensors, locks, hidden tests, budget, PR. |
 
 BMAD and OpenSpec can both write specs. BMAD therefore stops at the framing, and OpenSpec carries the contract. BMAD also adds its skills to the context of every session: use `-SkipBmad` if you do not need it.
 
@@ -160,9 +160,28 @@ They run in order on every check. A red sends the agent back to the code.
 | Test quality | A new or cited test that cannot fail, is disabled or checks nothing. |
 | Security | A secret, a security rule or a dependency with a severe flaw, in a file the ticket touches. |
 | Traceability | A scenario without code or without a passing test. |
-| Golden Master | A hidden case whose output changes. Inactive without `holdout`. |
+| Hidden acceptance tests | A real case of the customer, unknown to the agent, whose result is not the expected one (Golden Master). Inactive when none is given. |
 
 **Security.** For .NET: the Roslyn security rules, Sonar's if the project references `SonarAnalyzer.CSharp`, and `dotnet list package --vulnerable`. For npm: `npm audit`. For other languages: Semgrep, if it is installed and the repo has a `.semgrep.yml`. Secrets are searched everywhere. What could not be verified is written "not verified" in the report: this is the case of a corporate package source that does not publish known vulnerabilities. Debt older than the ticket is shown without blocking. This does not replace the SonarQube Quality Gate in CI/CD.
+
+## Customer acceptance tests
+
+You or your business analyst already prepared test cases? The "Customer acceptance tests" section of a new ticket takes them, in two families:
+
+| | Who sees them | What the factory does |
+|---|---|---|
+| **To cover** | The agent | Each one must become a scenario of the spec, with the same name, then a passing test. A forgotten one blocks the spec. |
+| **Hidden** (Golden Master) | You only | Replayed after every green check. The agent only learns how many fail: it cannot code just for them. The page shows you the detail. |
+
+- **Typed**: the tests to cover in Gherkin (BDD), in English or French; the hidden ones one per line, `arguments => expected output (exit 1)`.
+- **Attached files**, for whole messages, such as a new version of a message type. For each one: shown to the agent or hidden, and what is expected: accepted, rejected, an exact answer, or the same answer as today.
+- **A folder** of test preparation, outside the software: every `.feature` file, a scenario tagged `@golden` staying hidden (its `Examples` table needs the columns `arguments` or `input`, and `expected`); pairs `payment1.in.xml` and `payment1.out.xml`; messages in `accepted/` and `rejected/`.
+
+On existing software, leave out the result of a hidden test: the factory records what the software answers today, then checks that nothing moved. Hidden tests need a command that runs the software: `{args}` is replaced by the arguments, `{file}` by the input file, otherwise the input goes to standard input. "Accepted" means exit code 0. The command is run once per test, so prefer the built program to `dotnet run` when there are hundreds. The output is compared exactly: a date or a generated identifier in it makes the test fail.
+
+They are stored in `~/.dark-factory/holdouts`, outside the repo: hidden, not encrypted. Use anonymized data. More can be added on the page until the spec is approved.
+
+**Conditional acceptance.** A test that is not met does not always have to block: a requirement to correct, a known limit. On the page, "Accept a test with a condition" lets it pass, with a mandatory reason. At the end, "Sign with this condition" accepts the evidence with something left to do. Neither blocks the pull request. Both are written at the top of the test report, which then says "Accepted with N conditions" instead of "All requirements are proven", and in the list of tickets of the project. The agent has no command for it.
 
 ## The project view
 
@@ -177,7 +196,7 @@ On every check, the factory writes an HTML report, printable in A4 landscape:
 - **Traceability matrix**: requirement, scenario, origin, risk, design, code, tests, status.
 - **Test plan**: risk, priority and level of each scenario, with what the tests must cover.
 - **Evidence**: the business tests of each requirement, then the technical tests, with the cause of each failure.
-- **How it was done**: each step, by whom, with which method. A step that was not used, such as the Golden Master without `holdout`, is shown as such.
+- **How it was done**: each step, by whom, with which method. A step that was not used, such as the hidden acceptance tests when none is given, is shown as such.
 - **Test by hand**: the commands and each case to replay, with the expected result.
 
 The results are collected by the factory: TRX for .NET, JUnit for pytest, Maven and Gradle, text output for Go, Rust, Node and unittest. The link between a scenario and its tests is written by the agent in `.factory/trace.json`. The check is red if a scenario has no test, or if a cited test does not exist or does not pass.
@@ -200,7 +219,7 @@ To try the image in front of someone: `docker build -t myapp .` then `docker run
 
 - `sensors`: commands run in order, stopping at the first red. They must already be green, except for software that does not exist yet. The files they leave behind are ignored locally.
   `"requires": "docker"` skips the sensor, and says so, when Docker is not running.
-- `holdout`: input/output cases stored **outside the repo**. `{args}` is substituted, `stdin` is supported. The agent only learns the number of failures; the detail is in `~/.dark-factory/runs/<ticket>/holdout.log`.
+- `holdout`: `{ "command", "cases" }`, to version the command and share one file of hidden acceptance tests, stored **outside the repo**. It replaces those given on the page.
 - `zones`: `[{ "path": "src/Payment/**", "color": "red" }, { "path": "src/Rules/**", "color": "yellow", "golden": "tests/golden/rules" }]`. The first matching rule wins. `defaultZone` is `red`: as soon as you write one zone, everything else is off limits to the agent.
 - `securityAccepted`: exceptions accepted by a human, as `"rule:file"`.
 - `testQualityAccepted`: test quality criteria waived by a human, as `"criterion:file"`.

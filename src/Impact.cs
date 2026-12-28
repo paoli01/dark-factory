@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace DarkFactory;
 
 /// <summary>What a finished ticket proved. Committed in .dark-factory/history, next to its report, so that later tickets know what they touch.</summary>
-public record Evidence(string Ticket, string Title, DateTimeOffset At, string? SignedBy, List<EvidenceItem> Items);
+public record Evidence(string Ticket, string Title, DateTimeOffset At, string? SignedBy, List<EvidenceItem> Items, List<string>? Conditions = null);
 public record EvidenceItem(string Requirement, string Scenario, List<string> Tests, string? Source = null, string? Quote = null);
 public record Delta(string Kind, string Requirement);
 public record Touched(string Kind, string Requirement, string? Ticket, List<EvidenceItem> Items);

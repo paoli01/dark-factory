@@ -106,7 +106,14 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         var repo = t.Intent switch { "new" => NewRepo(t), "change" or "safety" => Existing(t.Repo), _ => throw new FactoryException("Choose what you want to do.") };
 
         if (Directory.Exists(repo)) await Pipeline.LeaveSetupBranch(repo);
-        if (await Prepared(repo))
+        var prepared = await Prepared(repo);
+        if (t.Cases is not null && !(prepared && t.Intent == "new"))
+        {
+            // A result is recorded from the software as it is today, not from the work of an open ticket.
+            if (prepared && engines.IdeMode && TestCases.Read(t.Cases).Hidden.Count > 0) await Ide.Free(repo, t.SetAside);
+            await TestCases.Save(repo, t.Cases, t.Intent == "new");
+        }
+        if (prepared)
         {
             if (t.Intent == "new") throw new FactoryException($"{repo} already exists. Change the name, or choose 'Existing software'.");
             var (exe, docker, ci) = await Outputs(repo);
@@ -124,12 +131,14 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         var kind = t.Intent switch { "new" => TicketKind.NewSoftware, "safety" => TicketKind.SafetyNet, _ => TicketKind.Feature };
         if (t.Exe) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a self-contained executable, produced in dist/, that runs without installing anything alongside." };
         if (t.Docker) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a Dockerfile. Placed at the root, it builds and starts the software, with its dependencies and without any secret. A web application listens on port 8080." };
+        t = t with { Description = TestCases.Describe(t.Description!, t.Cases) };
         var done = t.Merge ? await Finished(repo) : null;
         if (engines.IdeMode)
         {
             // WriteTicket puts the repo back on its starting branch: the merge comes after.
             var prompt = await Ide.WriteTicket(new(repo, t.Title!, t.Description!, kind, t.AllowTestChanges, t.SetAside));
             if (done is not null) await Pipeline.Merge(done, repo);
+            TestCases.Attach(repo, repo, t.Description!);
             return new(repo, t.Title!, prompt, null);
         }
         if (done is not null) await Pipeline.Merge(done, repo);

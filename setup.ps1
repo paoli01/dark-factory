@@ -500,7 +500,7 @@ try {
   "sensors": [
 $lines
   ],
-  // Golden master outside the repo. Uncomment once you have captured input/output cases:
+  // Hidden acceptance tests (Golden Master) are given on the page. Or share a file of them, outside the repo:
   // "holdout": { "command": "software-command {args}", "cases": "~/.dark-factory/holdouts/myapp.json" },
   // What the agent may change. From the first zone on, any file not mentioned is off limits:
   // "zones": [{ "path": "src/Payment/**", "color": "red" }, { "path": "**", "color": "green" }],

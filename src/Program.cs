@@ -93,6 +93,14 @@ app.MapPost("/api/runs/{id}/stop", (string id) => With(id, r => { pipeline.Stop(
 app.MapPost("/api/runs/{id}/publish", async (string id) =>
     store.Get(id) is { } run ? Results.Json(await pipeline.Publish(run), Json.Options) : Results.NotFound());
 app.MapGet("/api/runs/{id}/spec", async (string id) => store.Get(id) is { } r ? Results.Text(await pipeline.SpecText(r)) : Results.NotFound());
+static async Task<object> Cases(Store s, FactoryRun run)
+{
+    var scenarios = Trace.Scenarios(new Pipeline(s, null!, null!).SpecFolder(run)).Select(x => x.Name).Where(n => run.WaiverOf(n) is null).ToList();
+    HiddenCases? hidden = null; string? problem = null; FactoryConfig? cfg = null;
+    try { cfg = FactoryConfig.Load(run.Repo); hidden = await TestCases.Load(run.Repo, cfg); } catch (FactoryException ex) { problem = ex.Message; }
+    return new { exists = run.Kind != TicketKind.NewSoftware, covered = TestCases.Covered(run), problem, command = hidden?.Command ?? TestCases.Suggest(null, null, run.Repo), locked = cfg?.Holdout is not null,
+        hidden = hidden?.Cases.Select(c => new { c.Name, c.Expected, c.Exit, c.Rule }) ?? [], failed = (await TestCases.Results(s, run)).Where(r => !r.Ok && run.WaiverOf(r.Name) is null), scenarios, waivers = run.Waivers };
+}
 // The spec to review, for a ticket from the interface or from the chat. Chat tickets are written by another process: the disk is read again.
 (Store Store, FactoryRun Run)? Find(string id) =>
     store.Get(id) is { } r ? (store, r) : new Store("ide") is var chat && chat.Get(id) is { } c ? (chat, c) : null;
@@ -121,7 +129,7 @@ app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ti
 });
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket not found." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, tests = await Cases(f.Store, f.Run), f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket not found." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {
@@ -139,7 +147,7 @@ app.MapGet("/api/report/{id}", async (HttpContext ctx, string id) =>
 app.MapPost("/api/review/{id}/approve", async (string id, Approval a) => { await Ide.ApproveFromPage(id, a.Accepted); return Results.NoContent(); });
 app.MapPost("/api/review/{id}/sign", async (string id, SignRequest s) =>
 {
-    if (store.Get(id) is { } run) await pipeline.Sign(run, s.Name); else await Ide.SignFromPage(id, s.Name);
+    if (store.Get(id) is { } run) await pipeline.Sign(run, s.Name, s.Condition); else await Ide.SignFromPage(id, s.Name, s.Condition);
     return Results.NoContent();
 });
 app.MapPost("/api/review/{id}/return", async (string id, Feedback c) =>
@@ -147,6 +155,26 @@ app.MapPost("/api/review/{id}/return", async (string id, Feedback c) =>
     if (store.Get(id) is { } run) pipeline.Return(run, c.Comment); else await Ide.ReturnFromPage(id, c.Comment);
     return Results.NoContent();
 });
+// The customer acceptance tests: what the user typed is read back to them before anything starts.
+app.MapPost("/api/cases/check", (CasesRequest r) =>
+{
+    var set = TestCases.Read(r);
+    return Results.Json(new { cover = set.Cover.Select(c => c.Name), hidden = set.Hidden.Select(c => new { c.Name, c.Expected, c.Exit, c.Rule }), set.Problems, set.Ignored }, Json.Options);
+});
+app.MapGet("/api/cases", async (string? template, string? name, string? repo) =>
+{
+    var there = Path.IsPathFullyQualified(repo ?? "") && Directory.Exists(repo) ? await TestCases.Load(repo!, null) : null;
+    return Results.Json(new { command = there?.Command ?? TestCases.Suggest(template, name, string.IsNullOrWhiteSpace(repo) ? null : repo), count = there?.Cases.Count ?? 0 }, Json.Options);
+});
+app.MapPost("/api/review/{id}/cases", async (string id, CasesRequest r) =>
+{
+    if (Find(id) is not { } f || f.Run.Status != RunStatus.AwaitingSpec) throw new FactoryException("The hidden tests are given before the approval of the spec.");
+    // Software that does not exist yet has no result to record.
+    if (f.Run.Kind == TicketKind.NewSoftware && TestCases.Read(r with { Repo = f.Run.Repo }).Hidden.Any(c => c.Expected is null)) throw new FactoryException("The software does not exist yet: give the expected result of every hidden test.");
+    await TestCases.Save(f.Run.Repo, r, false);
+    return Results.NoContent();
+});
+app.MapPost("/api/review/{id}/waive", async (string id, WaiverRequest w) => { await Ide.WaiveFromPage(id, w); return Results.NoContent(); });
 app.MapPost("/api/review/{id}/resume", async (string id, Feedback c) => { await Ide.ResumeFromPage(id, c.Comment ?? ""); return Results.NoContent(); });
 app.MapPost("/api/review/{id}/comment", async (string id, Feedback c) => { await Ide.CommentFromPage(id, c.Comment); return Results.NoContent(); });
 app.MapGet("/api/runs/{id}/diff", async (string id) => store.Get(id) is { } r ? Results.Text(await pipeline.Diff(r)) : Results.NotFound());

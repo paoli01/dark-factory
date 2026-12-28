@@ -15,7 +15,8 @@ public enum TicketKind { Feature, SafetyNet, NewSoftware }
 /// <summary>Requires "docker": the sensor is skipped, and says so, when Docker is not running on this machine.</summary>
 public record Sensor(string Name, string Command, string? Requires = null);
 public record HoldoutConfig(string Command, string Cases);
-public record HoldoutCase(string Name, string Args, string? Stdin, string Expected);
+/// <summary>Rule: "accepted" (exit code 0) or "rejected" (any other), whatever the output. Without it, the output is compared, and the exit code when there is one.</summary>
+public record HoldoutCase(string Name, string Args, string? Stdin, string Expected, int? Exit = null, string? Rule = null);
 public record ModelConfig(string? Spec, string? Code, string? Review);
 
 /// <summary>factory.json, at the root of the target repo. Read outside the worktree: the agent cannot change it.</summary>
@@ -112,6 +113,11 @@ public class FactoryRun
     public List<Iteration> Iterations { get; set; } = [];
     /// <summary>Who signed the evidence, when, and from where: the page, or the command authorized in the chat.</summary>
     public Signature? Signature { get; set; }
+    /// <summary>Conditional acceptance: written by the user on the page only, never by the agent.</summary>
+    public List<Waiver> Waivers { get; set; } = [];
+    public Waiver? WaiverOf(string test) => Waivers.FirstOrDefault(w => w.Test == test);
+    /// <summary>Everything accepted with a condition, for the report and the history.</summary>
+    public List<string> Conditions => [.. Waivers.Select(w => $"{w.Label}: {w.Reason}"), .. Signature?.Condition is { Length: > 0 } c ? new[] { c } : []];
     /// <summary>Comments written on the page: they count like the ticket for the origin of a scenario.</summary>
     public string UserRemarks { get; set; } = "";
     /// <summary>Scenarios the user rewrote themselves.</summary>
@@ -131,12 +137,15 @@ public record NewTicket(string Repo, string Title, string Description, TicketKin
 /// <summary>Ticket written in the interface for the IDE chat. SetAside: set aside the ticket open in this repo.</summary>
 public record IdeTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges, bool SetAside);
 /// <summary>What the user asks for. Intent: "new" (Name, Parent, Template), "change" or "safety" (Repo).</summary>
-public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false, string? Framework = null, bool Exe = false, bool Docker = false, bool Ci = false);
+public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false, string? Framework = null, bool Exe = false, bool Docker = false, bool Ci = false, CasesRequest? Cases = null);
 /// <summary>The ticket is in place. Prompt: to paste in the IDE chat. RunId: ticket started from the interface.</summary>
 public record TicketReady(string Repo, string Title, string? Prompt, string? RunId);
-public record Signature(string Name, DateTimeOffset At, string Via);
+public record Signature(string Name, DateTimeOffset At, string Via, string? Condition = null);
+/// <summary>An acceptance test the user accepts although it is not met, and why. Label: what the report says, without revealing a hidden test.</summary>
+public record Waiver(string Test, string Label, string Reason, string By, DateTimeOffset At);
+public record WaiverRequest(string Test, string Reason);
 public record Return(string Reason, DateTimeOffset At);
-public record SignRequest(string Name);
+public record SignRequest(string Name, string? Condition = null);
 public record RepoPath(string Repo);
 public record Feedback(string Comment);
 public record Approval(List<string>? Accepted);

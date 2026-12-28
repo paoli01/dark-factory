@@ -100,12 +100,23 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         ide.store.Save(run);
     }
 
-    public static async Task SignFromPage(string id, string name)
+    /// <summary>Conditional acceptance of a test that is not met. On the page only: no command does it, so the agent cannot.</summary>
+    public static async Task WaiveFromPage(string id, WaiverRequest w)
+    {
+        var run = new Store("ide").Get(id) ?? throw new FactoryException("Ticket not found.");
+        var ide = await At(run.Repo);
+        if ((await ide.Current()) is not { } open || open.Id != id || open.SpecCommit == "" || !(InProgress(open) || open.Status is RunStatus.Failed or RunStatus.Stopped)) throw new FactoryException("A test is accepted with a condition after the approval of the spec, and before the signature.");
+        await TestCases.Waive(ide.store, open, ide.Names(open), w, (await Shell.Git(ide.Repo, "config", "user.name")).Output.Trim());
+    }
+
+    List<string> Names(FactoryRun run) => [.. Trace.Scenarios(pipeline.SpecFolder(run)).Select(s => s.Name)];
+
+    public static async Task SignFromPage(string id, string name, string? condition = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Write your name to sign.");
         var (ide, run) = await Reviewed(id, RunStatus.AwaitingProof);
         if (run.GreenTree != await ide.Tree()) throw new FactoryException("The code changed after this evidence was produced, so it cannot be signed. Send it back to the agent so that it runs the checks again.");
-        await ide.Sign(name.Trim(), "the Dark Factory page");
+        await ide.Sign(name.Trim(), "the Dark Factory page", condition);
     }
 
     public static async Task ReturnFromPage(string id, string reason)
@@ -166,10 +177,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<string> SpecTurn(FactoryRun run)
     {
         var page = await Pages.Ticket(run.Id);
+        var hidden = (await TestCases.Load(repo, await Config(run)))?.Cases.Count ?? 0;
         if (page is not null) { Pages.Show(run, "spec", page); store.Save(run); }
         return YourTurn("step 4 of 9, approve the spec",
             ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, double-click `Dark Factory.cmd`" : $"[read the spec as a page]({page}), and correct it there if you like"),
             ("If it is right", page is null ? "reply \"I approve\"" : "click \"Approve\" on the page, or reply \"I approve\" here"),
+            ("Customer acceptance tests", $"{TestCases.Covered(run)} in the spec, {hidden} hidden, replayed at the end" + (hidden == 0 ? ". You can add hidden ones on the page, before approving" : "")),
             ("If not", "say here what to change"),
             ("Then", "the factory codes and tests on its own until the review"));
     }
@@ -262,6 +275,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             await Invalid(run),
             run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(change, "brief.md")) ? "brief.md is missing. " + Prompts.Framing(run.Id) : null,
             Provenance.Problem(run, change),
+            TestCases.Problem(run, change),
             TestPlan.Problem(run.Id, change)];
         if (problems.Any(p => p is not null)) throw new FactoryException(string.Join("\n\n", problems.Where(p => p is not null)) + "\n\nFix all of it in one go, then run `factory spec` again.");
         // The agent has just revised the spec: the comments from the page are handled.
@@ -353,7 +367,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         else
         {
             it.Checks.AddRange(await pipeline.Gates(run, cfg, default));
-            if (cfg.Holdout is not null && it.Checks.All(c => c.Ok)) it.Checks.Add(await pipeline.RunHoldout(run, cfg.Holdout, default));
+            if (it.Checks.All(c => c.Ok) && await TestCases.Load(repo, cfg) is { } hidden) it.Checks.Add(await TestCases.Replay(store, run, hidden, default));
         }
         var summary = string.Join('\n', it.Checks.Select(c => $"{(c.Ok ? "PASS" : "FAIL")} {c.Name}"));
         it.Green = it.Checks.All(c => c.Ok);
@@ -405,6 +419,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             ("Read", page is null ? $"the test report, `{Report.PathOf(store, run)}`: every requirement with its code, its tests and their result" : $"[the test report](http://127.0.0.1:{Pages.Port}/api/report/{run.Id}): every requirement with its code, its tests and their result"),
             ("Try it by hand", (tryIt.Count == 0 ? "" : string.Join(" then ", tryIt.Select(c => $"`{c}`")) + ". ") + "Section 10 of the report lists every case to replay, with the expected result"),
             ("If the evidence holds", page is null ? "reply \"I sign\"" : $"[sign on the page]({page}), or reply \"I sign\" here"),
+            ("Acceptable for now", "on the page, write your condition and click \"Sign with this condition\": it does not block the pull request and stays in the report"),
             ("If not", "say what is wrong: the agent goes back to the code and brings new evidence"));
     }
 
@@ -426,7 +441,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         return $"{Prompts.Returned}{reason.Trim()}\nNext: fix it, then run `factory check`.";
     }
 
-    async Task<string> Sign(string name, string via)
+    async Task<string> Sign(string name, string via, string? condition = null)
     {
         var run = await Need(Stage.Sign);
         if (run.GreenTree != await Tree())
@@ -436,7 +451,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             store.Save(run);
             throw new FactoryException("The code changed after the evidence was produced, so it cannot be signed. Run `factory check` again.");
         }
-        run.Signature = new(name.Length > 0 ? name : "Unknown name", DateTimeOffset.Now, via);
+        run.Signature = new(name.Length > 0 ? name : "Unknown name", DateTimeOffset.Now, via, condition?.Trim());
         // The signed report goes into the same commit as the code: the evidence follows it.
         await Report.Write(store, pipeline, run, Path.Combine(Impact.HistoryOf(repo), run.Id));
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], repo, l => store.Log(run, "  " + l), default);
@@ -475,8 +490,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     }
 
     /// <summary>What still fails, word for word: a new chat has not seen it, and running the check only to see it would cost a round.</summary>
-    static string? LastRed(FactoryRun run) => run.Iterations.LastOrDefault() is { Green: false } last && Pipeline.Red(last) is { } red
-        ? $"the last check is red. Fix ALL of this in one go, then run `factory check`.\n\n{red}\n\n" + (run.Returns.LastOrDefault() is { } r ? $"The user had refused the evidence, their remark still holds: {r.Reason}\n\n" : "") + (run.Resumes.LastOrDefault() is { Reason: not "" } x ? $"The user's hint: {x.Reason}\n\n" : "") + "If you do not have the context of this ticket, " + CodeStep(run)
+    string? LastRed(FactoryRun run) => run.Iterations.LastOrDefault() is { Green: false } last && Pipeline.Red(last) is { } red
+        ? $"the last check is red. Fix ALL of this in one go, then run `factory check`.\n\n{red}\n\n" + TestCases.Waived(run, Names(run)) + (run.Returns.LastOrDefault() is { } r ? $"The user had refused the evidence, their remark still holds: {r.Reason}\n\n" : "") + (run.Resumes.LastOrDefault() is { Reason: not "" } x ? $"The user's hint: {x.Reason}\n\n" : "") + "If you do not have the context of this ticket, " + CodeStep(run)
         : null;
 
     async Task<string> Stop()
@@ -538,6 +553,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         }
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("command", out var c) || c.ValueKind != JsonValueKind.String) return "{}";
         var command = c.GetString()!;
+        if (OnFactoryBranch() && Regex.IsMatch(command, @"holdouts|hidden-results|/api/(review|cases)"))
+            return Decide("deny", "Dark Factory: the hidden acceptance tests of the user stay hidden.");
         if (Regex.IsMatch(command, @"factory\.(cmd|sh)\S*\s+(approve|resume|sign)\b"))
             return Decide("ask", "Dark Factory: this command is yours. Accept only if you have read the spec or the evidence, or if you want to restart a stopped ticket.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())

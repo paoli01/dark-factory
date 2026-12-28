@@ -22,6 +22,7 @@ public static class Prompts
         - {TestPlan.Format(r.Id).Replace("\n", "\n  ")}
         {(r.Kind == TicketKind.SafetyNet ? SafetyNet : r.Kind == TicketKind.NewSoftware ? "- " + NewSoftware + Framing(r.Id) : "")}
         {Ticket(r)}
+        {TestCases.Guide(r)}
         {(comment is null ? "" : $"\nThe change already exists. The human reviewer asks for this correction:\n<correction>\n{comment}\n</correction>\n")}
         {(problem is null ? "" : $"\nThe change exists but a check fails. Fix it:\n<output>\n{problem}\n</output>\n")}
         """;
@@ -41,6 +42,7 @@ public static class Prompts
 
         {Ticket(r)}
 
+        {TestCases.Guide(r)}
         ## Files
         {(r.Kind == TicketKind.NewSoftware ? """
 

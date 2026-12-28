@@ -44,11 +44,11 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     }
 
     /// <summary>The human accepts the evidence: the signed report goes with the spec into the final commit.</summary>
-    public async Task Sign(FactoryRun run, string name)
+    public async Task Sign(FactoryRun run, string name, string? condition = null)
     {
         Require(run, RunStatus.AwaitingProof);
         if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Write your name to sign.");
-        run.Signature = new(name.Trim(), DateTimeOffset.Now, "the Dark Factory page");
+        run.Signature = new(name.Trim(), DateTimeOffset.Now, "the Dark Factory page", condition?.Trim());
         await Finish(run, store.Worktree(run), default);
         store.Save(run);
     }
@@ -153,6 +153,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         var wt = store.Worktree(run);
         Directory.CreateDirectory(Path.GetDirectoryName(wt)!);
         await Shell.GitOk(run.Repo, "worktree", "add", "-b", run.Branch, wt, run.BaseCommit);
+        TestCases.Attach(run.Repo, wt, run.Description);
         await ExcludeFactoryDir(wt);
 
         // A red baseline would make the agent repair failures unrelated to the ticket.
@@ -236,6 +237,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             if (v.Ok && run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(wt, "openspec", "changes", run.Id, "brief.md")))
                 v = new(1, Prompts.Framing(run.Id));
             if (v.Ok && Provenance.Problem(run, Path.Combine(wt, "openspec", "changes", run.Id)) is { } origin) v = new(1, origin);
+            if (v.Ok && TestCases.Problem(run, Path.Combine(wt, "openspec", "changes", run.Id)) is { } forgotten) v = new(1, forgotten);
             if (v.Ok && TestPlan.Problem(run.Id, Path.Combine(wt, "openspec", "changes", run.Id)) is { } plan) v = new(1, plan);
             if (v.Ok)
             {
@@ -275,10 +277,10 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             store.Save(run);
             if (Red(it) is { } red) { feedback = red; continue; }
 
-            if (cfg.Holdout is not null)
+            if (await TestCases.Load(run.Repo, cfg) is { } hidden)
             {
                 Enter(run, Stage.Holdout);
-                var h = await RunHoldout(run, cfg.Holdout, ct);
+                var h = await TestCases.Replay(store, run, hidden, ct);
                 it.Checks.Add(h);
                 store.Save(run);
                 if (!h.Ok) { feedback = h.Detail; continue; }
@@ -383,34 +385,6 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await Report.SaveTests(store, run, TestResults.Read(results, store.Worktree(run), since, output), baseline ? "tests-before.json" : "tests.json");
         return checks;
     }
-
-    /// <summary>The agent only learns the number of failures. The detail goes to holdout.log, reserved for the human.</summary>
-    public async Task<Check> RunHoldout(FactoryRun run, HoldoutConfig h, CancellationToken ct)
-    {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var file = Path.GetFullPath(h.Cases.StartsWith("~/") ? Path.Combine(home, h.Cases[2..]) : h.Cases, run.Repo);
-        if (file.StartsWith(run.Repo + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new FactoryException("The holdout must be stored outside the repo, otherwise the agent can read it.");
-        if (!File.Exists(file)) throw new FactoryException($"Holdout not found: {file}");
-        var cases = JsonSerializer.Deserialize<List<HoldoutCase>>(await File.ReadAllTextAsync(file, ct), Json.Options)!;
-        if (cases.Count == 0) throw new FactoryException("The holdout contains no case.");
-        var sw = Stopwatch.StartNew();
-        var failed = 0;
-        List<string> report = [$"--- iteration {run.Iterations.Count}"];
-        foreach (var c in cases)
-        {
-            var r = await Shell.Command(h.Command.Replace("{args}", c.Args), store.Worktree(run), null, ct, c.Stdin);
-            var ok = Normalize(r.Output) == Normalize(c.Expected);
-            if (!ok) failed++;
-            report.Add($"{(ok ? "OK " : "KO ")} {c.Name} | expected: {Normalize(c.Expected)} | actual: {Normalize(r.Output)}");
-        }
-        await File.AppendAllLinesAsync(Path.Combine(store.Dir(run), "holdout.log"), report, ct);
-        store.Log(run, $"{(failed == 0 ? "✔" : "✘")} holdout: {cases.Count - failed}/{cases.Count}");
-        var detail = failed == 0 ? "" : $"{failed} of {cases.Count} hidden acceptance scenarios fail. They are hidden on purpose: re-read the spec and look for boundaries, rounding and invalid input you missed.";
-        return new($"holdout {cases.Count - failed}/{cases.Count}", failed == 0, sw.Elapsed.TotalSeconds, detail);
-    }
-
-    static string Normalize(string s) => s.Replace("\r\n", "\n").Trim();
 
     /// <summary>What is wrong, without the instructions to the agent that follow.</summary>
     public static string Cause(Check c) => c.Detail.Split("\n\n")[0].Trim();
