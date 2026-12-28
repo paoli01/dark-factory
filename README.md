@@ -138,4 +138,4 @@ Prompts à régler : `src/Prompts.cs`, et `ide/.github/agents` pour le mode IDE.
 
 ## Licence
 
-[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD, qui sont installés séparément sous leurs propres licences.
+[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD. OpenSpec est installé séparément. `bmad/` contient une copie des skills de [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) 7.3.0 (commit 2047f07), sous sa [licence MIT](bmad/LICENSE) : l'installation n'a pas besoin de cloner GitHub.

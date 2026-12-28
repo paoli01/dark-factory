@@ -25,12 +25,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $env:OPENSPEC_TELEMETRY = '0'
+$env:NO_COLOR = '1'
 # Lancé par l'interface, qui lit de l'UTF-8.
 if ([Console]::IsOutputRedirected) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { } }
 
 # Versions avec lesquelles l'ensemble a été testé. À monter ici, en un seul endroit.
 $OpenSpecVersion = '2.4.2'
-$BmadVersion     = '7.3.0'
 # Needs : option dont l'usine a besoin, absente des vieilles versions.
 $Engines = [ordered]@{
     copilot = @{ Label = 'Copilot CLI'; Package = '@github/copilot'; Version = '1.0.129'; Winget = 'GitHub.Copilot'; Key = $null
@@ -263,8 +263,11 @@ try {
     if ($SkipBmad) { Warn 'BMAD sauté' }
     elseif (Test-Path '.agents/skills/bmad') { Ok 'BMAD déjà installé' }
     else {
-        npx -y "bmad-method@$BmadVersion" install --directory . --modules method --tools github-copilot --yes --copy --no-telemetry | Out-Null
-        if ($LASTEXITCODE -eq 0) { Ok 'BMAD installé' } else { Warn 'BMAD n''a pas pu s''installer. L''usine fonctionne sans.' }
+        # Copie embarquée dans bmad/ : l'installeur officiel clone github.com, ce que beaucoup de réseaux d'entreprise bloquent.
+        New-Item -ItemType Directory -Force '.agents/skills' | Out-Null
+        Copy-Item (Join-Path $PSScriptRoot 'bmad/skills/*') '.agents/skills' -Recurse -Force
+        if (-not (Test-Path 'skills-lock.json')) { Copy-Item (Join-Path $PSScriptRoot 'bmad/skills-lock.json') . }
+        Ok 'BMAD installé'
     }
 
     if (Test-Path 'factory.json') { Ok 'factory.json présent' }
@@ -294,7 +297,7 @@ try {
     }
 
     if ($Demo -or $New) {
-        Native 'git add' { git add -A }
+        Native 'git add' { git -c core.safecrlf=false add -A }
         Native 'git commit' { git commit -q -m 'chore: mise en place de Dark Factory' }
         Ok 'repo commité'
     }
