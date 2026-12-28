@@ -17,7 +17,9 @@ flowchart LR
     O -->|rouge| C
     O --> R[Revue par une<br/>session séparée]
     R -->|FAIL| C
-    R -->|PASS| H2{Ta PR}
+    R -->|PASS| P{Tu signes<br/>les preuves}
+    P -->|copie renvoyée| C
+    P -->|signées| H2{Ta PR}
 ```
 
 ## Démarrer sans terminal
@@ -115,6 +117,19 @@ Ce que tu perds par rapport à un CLI : pas de plafond de coût, un seul context
 BMAD et OpenSpec savent tous les deux écrire des specs. Les empiler dans la boucle paierait deux fois le même travail. BMAD ajoute aussi ses skills au contexte de chaque session : `-SkipBmad` si tu ne t'en sers pas.
 
 EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) ne charge ses skills que si tu les appelles. Google ne le prend pas officiellement en charge dans VS Code avec Copilot, et sa version 0.2.0 ne connaît pas OpenSpec 2 : réponds « classic » quand il demande le format, il écrit alors dans `docs/designs/`. `-SkipEgm` pour t'en passer.
+
+## Le rapport de test
+
+À chaque contrôle, l'usine écrit un rapport HTML, imprimable en A4 paysage :
+
+- **Matrice de traçabilité** : exigence, scénario, design, code, tests, statut.
+- **Preuves** : les tests métier de chaque exigence, puis les tests techniques, avec la cause de chaque échec.
+- **Comment ça a été fait** : chaque étape, par qui, avec quelle méthode. Une étape non utilisée, comme le Golden Master sans `holdout`, est affichée comme telle.
+- **Tester à la main** : les commandes et chaque cas à rejouer, avec le résultat attendu.
+
+Les résultats sont relevés par l'usine : TRX pour .NET, JUnit pour pytest, Maven et Gradle, sortie texte pour Go, Rust, Node et unittest. Le lien entre un scénario et ses tests est écrit par l'agent dans `.factory/trace.json`. Le contrôle est rouge si un scénario n'a pas de test, ou si un test cité n'existe pas ou ne passe pas.
+
+Quand tout est vert, tu signes les preuves ou tu renvoies la copie avec une remarque, et l'agent repart du code. Le rapport signé est commité avec la spec, dans `openspec/changes/archive/…/test-report.html`. C'est une déclaration tracée, pas une signature électronique certifiée.
 
 ## Ce qui sort de l'usine
 

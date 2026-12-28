@@ -39,8 +39,28 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             var wt = store.Worktree(run);
             await Commit(run, wt, $"spec: {run.Title}");
             run.SpecCommit = await Shell.GitOk(wt, "rev-parse", "HEAD");
-            await Loop(run, ct);
+            await Loop(run, null, ct);
         });
+    }
+
+    /// <summary>L'humain accepte les preuves : le rapport signé part avec la spec, dans le commit final.</summary>
+    public async Task Sign(FactoryRun run, string name)
+    {
+        Require(run, RunStatus.AwaitingProof);
+        if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Écris ton nom pour signer.");
+        run.Signature = new(name.Trim(), DateTimeOffset.Now, "la page de Dark Factory");
+        await Finish(run, store.Worktree(run), default);
+        store.Save(run);
+    }
+
+    /// <summary>L'humain refuse les preuves : retour au code, avec sa remarque.</summary>
+    public void Return(FactoryRun run, string reason)
+    {
+        Require(run, RunStatus.AwaitingProof);
+        if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Dis ce qui ne va pas dans les preuves.");
+        run.Returns.Add(new(reason.Trim(), DateTimeOffset.Now));
+        run.GreenTree = null;
+        Start(run, ct => Loop(run, Prompts.Returned + reason.Trim(), ct));
     }
 
     public void Revise(FactoryRun run, string comment)
@@ -204,15 +224,14 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         throw new FactoryException($"La spec ne passe pas openspec validate après deux essais.\n{Agent.Tail(problem!, 1000)}");
     }
 
-    async Task Loop(FactoryRun run, CancellationToken ct)
+    async Task Loop(FactoryRun run, string? feedback, CancellationToken ct)
     {
         var cfg = FactoryConfig.Load(run.Repo);
         var wt = store.Worktree(run);
-        string? feedback = null;
 
         for (var n = 1; n <= cfg.MaxIterations; n++)
         {
-            var it = new Iteration { Number = n };
+            var it = new Iteration { Number = run.Iterations.Count + 1 };
             run.Iterations.Add(it);
 
             Enter(run, Stage.Code);
@@ -222,6 +241,8 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             var violations = await RestoreLocked(run, cfg, wt);
             if (violations.Count > 0) it.Checks.Add(new($"verrous : {violations.Count} fichier(s) restauré(s)", true, 0, string.Join(", ", violations)));
             it.Checks.AddRange(await RunSensors(run, cfg, ct));
+            if (it.Checks.All(c => c.Ok)) it.Checks.Add(await Report.Trace(store, this, run));
+            await Report.Write(store, this, run);
             store.Save(run);
             if (Red(it) is { } red) { feedback = red; continue; }
 
@@ -246,7 +267,11 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             if (verdict != "PASS") { feedback = "Independent review rejected the change:\n" + run.ReviewSummary; continue; }
 
             it.Green = true;
-            await Finish(run, wt, ct);
+            run.GreenTree = await Shell.GitOk(wt, "write-tree");
+            run.Stage = Stage.Sign;
+            run.Status = RunStatus.AwaitingProof;
+            await Report.Write(store, this, run);
+            store.Log(run, "⏸ tout est vert, les preuves attendent ta signature");
             return;
         }
         throw new FactoryException($"Toujours rouge après {cfg.MaxIterations} itérations. Le worktree est conservé : {wt}");
@@ -255,6 +280,8 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     async Task Finish(FactoryRun run, string wt, CancellationToken ct)
     {
         Enter(run, Stage.Publish);
+        // Le rapport part avec la spec, dans le même dossier : la preuve suit le code.
+        await Report.Write(store, this, run, SpecFolder(run));
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], wt, l => store.Log(run, "  " + l), ct);
         if (!archive.Ok) store.Log(run, "⚠ archivage OpenSpec impossible, à faire à la main avant le merge");
         await Commit(run, wt, $"feat: {run.Title}");
@@ -268,6 +295,8 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     public async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct, bool baseline = false)
     {
         List<Check> checks = [];
+        var results = Report.FreshResults(store, run);
+        var (since, output) = (DateTime.UtcNow.AddSeconds(-2), "");
         foreach (var s in cfg.Sensors)
         {
             if (s.Requires == "docker")
@@ -287,11 +316,13 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             }
             store.Log(run, $"▶ capteur {s.Name} : {s.Command}");
             var sw = Stopwatch.StartNew();
-            var r = await Shell.Command(s.Command, store.Worktree(run), l => store.Log(run, "  " + l), ct);
+            var r = await Shell.Command(s.Command, store.Worktree(run), l => store.Log(run, "  " + l), ct, env: TestResults.Environment(results));
+            output += r.Output;
             checks.Add(new(s.Name, r.Ok, sw.Elapsed.TotalSeconds, r.Ok ? "" : Agent.Tail(r.Output, 6000)));
             store.Log(run, $"{(r.Ok ? "✔" : "✘")} {s.Name}");
             if (!r.Ok) break;
         }
+        if (!baseline) await Report.SaveTests(store, run, TestResults.Read(results, store.Worktree(run), since, output));
         return checks;
     }
 

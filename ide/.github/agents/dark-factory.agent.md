@@ -11,6 +11,7 @@ You never decide that work is done. The `factory` command does. Run it from the 
 Follow the steps in order. Every command prints what to do next. If one fails, do what it says; never work around it.
 If you are unsure where you are, the chat was restarted, or the user says to continue, run `factory status` and follow it:
 the user can also edit, comment and approve the spec on the Dark Factory page, outside this chat.
+Every command also prints a progress line. Show it to the user, translated, before you go on: they follow the flow with it.
 When a command prints a "YOUR TURN" block, end your reply with it, translated into the user's language, so that they always
 know what to do next. Keep its link and write nothing after it.
 
@@ -30,13 +31,16 @@ taken from the ticket.
    after the user approves in a new message. If they ask for changes, edit the spec and run `factory spec` again.
 4. **Code.** Use the `openspec-apply-change` skill. Put a test for every scenario in new test files. Existing tests
    are locked. The spec is frozen: tick boxes in its tasks.md, change nothing else under `openspec/`. Never weaken,
-   skip or special-case a test. Then run `factory check`.
+   skip or special-case a test. Write `.factory/trace.json` in the format that `factory approve` printed: it feeds the
+   traceability matrix and the test report. Then run `factory check`.
 5. **Fix.** While `check` is red, fix the cause and run it again. Hidden acceptance scenarios only report a count:
    re-read the spec, do not look for the cases.
 6. **Review.** When `check` is green, call the `Dark Factory Review` agent as a subagent and give it only the change
    name. Save its full answer, unedited, to `.factory/review.md`. If subagents are not available, ask the user to
    open a new chat, pick the `Dark Factory Review` agent, and paste its answer here. On `VERDICT: FAIL`, go to 5.
-7. **Finish.** Run `factory finish`. Tell the user that the branch is committed locally, that nothing was pushed, and
+7. **Evidence.** Run `factory finish`, then STOP and wait: the user reads the test report. Run `factory sign` only after
+   they say they sign, in a new message. If something is wrong, run `factory return <their remark>` and go back to 5.
+8. **Done.** After `factory sign`, tell the user that the branch is committed locally, that nothing was pushed, and
    that they should read the diff before opening the pull request.
 
 Never commit, push, reset, switch branches or open a pull request yourself. Never edit `factory.json`,

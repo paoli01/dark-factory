@@ -5,8 +5,8 @@ public static class Pages
 {
     public static string Port => Environment.GetEnvironmentVariable("DARK_FACTORY_PORT") ?? "5199";
 
-    /// <summary>L'adresse de la spec, null si l'interface n'est pas ouverte : un lien mort serait pire que pas de lien.</summary>
-    public static async Task<string?> Spec(string id)
+    /// <summary>L'adresse du ticket, null si l'interface n'est pas ouverte : un lien mort serait pire que pas de lien.</summary>
+    public static async Task<string?> Ticket(string id)
     {
         // Sans proxy : celui de l'entreprise n'a rien à faire d'une adresse locale.
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };

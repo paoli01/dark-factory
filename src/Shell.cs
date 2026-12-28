@@ -26,9 +26,11 @@ public static class Shell
     }
 
     /// <summary>Commande écrite par l'utilisateur dans factory.json : passe par le shell du système.</summary>
-    public static Task<ExecResult> Command(string command, string cwd, Action<string>? log, CancellationToken ct, string? stdin = null)
+    public static Task<ExecResult> Command(string command, string cwd, Action<string>? log, CancellationToken ct, string? stdin = null,
+        IReadOnlyDictionary<string, string>? env = null)
     {
         var psi = new ProcessStartInfo { WorkingDirectory = cwd };
+        foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
         if (Win) { psi.FileName = "cmd.exe"; psi.Arguments = $"/d /s /c \"{command}\""; }
         else { psi.FileName = "/bin/sh"; psi.ArgumentList.Add("-c"); psi.ArgumentList.Add(command); }
         return Run(psi, log, ct, stdin);

@@ -54,6 +54,7 @@ app.MapGet("/api/state", async () => Results.Json(new
     engines = Engines.All.Select(e => new { e.Id, e.Label, installed = e.Find() is not null, takesKey = e.KeyVariable is not null, hasKey = settings.HasKey(e), e.KeyPrefixes }),
     openspec = Shell.OpenSpec() is not null,
     gitIdentity = (await Shell.Git(store.Home, "config", "user.email")).Ok,
+    me = (await Shell.Git(store.Home, "config", "user.name")).Output.Trim(),
     setup = setup.State, workspace = setup.Workspace,
     proxy = Environment.GetEnvironmentVariable("HTTPS_PROXY") ?? Environment.GetEnvironmentVariable("HTTP_PROXY") ?? "",
     noProxy = Environment.GetEnvironmentVariable("NO_PROXY") ?? "",
@@ -86,9 +87,10 @@ app.MapGet("/api/runs/{id}/spec", async (string id) => store.Get(id) is { } r ? 
 // La spec à relire, ticket de l'interface ou du chat. Ceux du chat sont écrits par un autre processus : on relit le disque.
 (Store Store, FactoryRun Run)? Find(string id) =>
     store.Get(id) is { } r ? (store, r) : new Store("ide") is var chat && chat.Get(id) is { } c ? (chat, c) : null;
-app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => r.Status == RunStatus.AwaitingSpec && Directory.Exists(r.Repo)).Select(r => new { r.Id, r.Title, r.Repo }), Json.Options));
+app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => Directory.Exists(r.Repo)).Take(8).Select(r => new { r.Id, r.Title, r.Repo, r.Status }), Json.Options));
+app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, chat = f.Store != store, files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {
@@ -96,7 +98,24 @@ app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
     await SpecReview.Save(f.Store, f.Run, e);
     return Results.NoContent();
 });
+app.MapGet("/api/report/{id}", async (HttpContext ctx, string id) =>
+{
+    if (Find(id) is not { } f || !File.Exists(Report.PathOf(f.Store, f.Run))) return Results.NotFound(new { error = "Pas encore de rapport." });
+    // Du texte écrit par l'agent s'y affiche : aucune page de cette origine, qui sait lancer des commandes, ne doit l'exécuter.
+    ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+    return Results.Text(await File.ReadAllTextAsync(Report.PathOf(f.Store, f.Run)), "text/html; charset=utf-8");
+});
 app.MapPost("/api/review/{id}/approve", async (string id) => { await Ide.ApproveFromPage(id); return Results.NoContent(); });
+app.MapPost("/api/review/{id}/sign", async (string id, SignRequest s) =>
+{
+    if (store.Get(id) is { } run) await pipeline.Sign(run, s.Name); else await Ide.SignFromPage(id, s.Name);
+    return Results.NoContent();
+});
+app.MapPost("/api/review/{id}/return", async (string id, Feedback c) =>
+{
+    if (store.Get(id) is { } run) pipeline.Return(run, c.Comment); else await Ide.ReturnFromPage(id, c.Comment);
+    return Results.NoContent();
+});
 app.MapPost("/api/review/{id}/comment", async (string id, Feedback c) => { await Ide.CommentFromPage(id, c.Comment); return Results.NoContent(); });
 app.MapGet("/api/runs/{id}/diff", async (string id) => store.Get(id) is { } r ? Results.Text(await pipeline.Diff(r)) : Results.NotFound());
 app.MapGet("/api/runs/{id}/log", (string id) =>

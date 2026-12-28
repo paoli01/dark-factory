@@ -10,10 +10,11 @@ namespace DarkFactory;
 /// </summary>
 public class Ide(Store store, Pipeline pipeline, string repo)
 {
+    string Repo => repo;
     const int MaxStopBlocks = 3;
 
     public static bool Handles(string[] args) =>
-        args is ["start" or "spec" or "approve" or "check" or "finish" or "resume" or "stop" or "status" or "hook-stop" or "hook-tool", ..];
+        args is ["start" or "spec" or "approve" or "check" or "finish" or "sign" or "return" or "resume" or "stop" or "status" or "hook-stop" or "hook-tool", ..];
 
     public static async Task<int> Run(string[] args)
     {
@@ -26,18 +27,21 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             if (!top.Ok) throw new FactoryException("Run this from inside the repository.");
             var store = new Store("ide");
             var ide = new Ide(store, new Pipeline(store, null!, null!), Path.GetFullPath(top.Output.Trim()));
-            Console.WriteLine(args[0] switch
+            var said = args[0] switch
             {
                 "start" => await ide.Start(args.Contains("--safety-net") ? TicketKind.SafetyNet : args.Contains("--new") ? TicketKind.NewSoftware : TicketKind.Feature, args.Contains("--allow-test-changes")),
                 "spec" => await ide.Spec(),
                 "approve" => await ide.Approve(),
                 "check" => await ide.Check(),
                 "finish" => await ide.Finish(),
+                "sign" => await ide.Sign((await Shell.Git(ide.Repo, "config", "user.name")).Output.Trim(), "le chat, commande autorisée par l'utilisateur"),
+                "return" => await ide.Return(string.Join(' ', args.Skip(1))),
                 "resume" => await ide.Resume(),
                 "stop" => await ide.Stop(),
                 "hook-stop" => await ide.HookStop(),
                 _ => await ide.Status(),
-            });
+            };
+            Console.WriteLine(hook ? said : (await ide.Current() is { } at ? Flow(at) + "\n\n" : "") + said);
             return 0;
         }
         // Un hook ne doit jamais bloquer Copilot parce que l'usine a un problème.
@@ -84,16 +88,49 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await File.AppendAllTextAsync(ide.Comments, comment.Trim() + "\n");
     }
 
-    static async Task<(Ide, FactoryRun)> Reviewed(string id)
+    public static async Task SignFromPage(string id, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Écris ton nom pour signer.");
+        var (ide, run) = await Reviewed(id, RunStatus.AwaitingProof);
+        if (run.GreenTree != await ide.Tree()) throw new FactoryException("Le code a changé depuis que ces preuves ont été produites : elles ne peuvent pas être signées. Renvoie la copie à l'agent pour qu'il refasse les contrôles.");
+        await ide.Sign(name.Trim(), "la page de Dark Factory");
+    }
+
+    public static async Task ReturnFromPage(string id, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Dis ce qui ne va pas dans les preuves.");
+        await (await Reviewed(id, RunStatus.AwaitingProof)).Item1.Return(reason);
+    }
+
+    static async Task<(Ide, FactoryRun)> Reviewed(string id, RunStatus waiting = RunStatus.AwaitingSpec)
     {
         var run = new Store("ide").Get(id) ?? throw new FactoryException("Ticket introuvable.");
         var ide = await At(run.Repo);
-        if (await ide.Current() is not { Status: RunStatus.AwaitingSpec } open || open.Id != id)
-            throw new FactoryException("Cette spec n'attend plus ta validation. Regarde où en est le chat.");
+        if (await ide.Current() is not { } open || open.Id != id || open.Status != waiting)
+            throw new FactoryException("Ce ticket n'attend plus ta décision ici. Regarde où en est le chat.");
         return (ide, open);
     }
 
     string Comments => Path.Combine(repo, ".factory", "spec-comments.md");
+
+    /// <summary>Où en est le ticket, en une ligne que tout chat sait afficher. Un diagramme Mermaid ne s'affiche pas partout.</summary>
+    static string Flow(FactoryRun run)
+    {
+        var at = (run.Status, run.Stage) switch { (RunStatus.Ready, _) => 7, (_, Stage.Sign) => 6, (_, Stage.Spec) => 1, (_, Stage.Approve) => 2, (_, Stage.Sensors) => 4, (_, Stage.Review) => 5, _ => 3 };
+        var reds = run.RedsSinceReturn;
+        var steps = new[] { "Ticket", "Spec", "Your approval", "Code", "Checks", "Review", "Your signature", "Your pull request" }.Select((s, i) =>
+            i < at ? $"✅ {s}" : i > at ? $"⬜ {s}" : $"{(run.Status is RunStatus.Failed or RunStatus.Stopped ? "⛔" : i is 2 or 6 or 7 ? "👉" : "🔵")} **{s}**{(i == 3 && reds > 0 ? $" (red {reds} time{(reds > 1 ? "s" : "")})" : "")}");
+        return "Progress, to show to the user, translated:\n" + string.Join(" → ", steps) + "\nNow: " + at switch
+        {
+            1 => "the agent writes the spec with OpenSpec.",
+            2 => "the user reads the spec and freezes it.",
+            3 => "the agent codes with the OpenSpec apply skill, at least one test per scenario.",
+            4 => "the factory runs the build, the tests, the traceability check and the Golden Master if there is one.",
+            5 => "a second agent, with its own context, reviews the diff.",
+            6 => "the user reads the evidence, then signs it or sends it back.",
+            _ => "the user reads the diff and opens the pull request.",
+        };
+    }
 
     /// <summary>L'encadré qui dit à l'utilisateur ce qu'on attend de lui. L'usine l'écrit, l'agent le recopie.</summary>
     static string YourTurn(string step, params (string Label, string Text)[] lines) =>
@@ -102,8 +139,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
 
     async Task<string> SpecTurn(FactoryRun run)
     {
-        var page = await Pages.Spec(run.Id);
-        return YourTurn("step 3 of 7, approve the spec",
+        var page = await Pages.Ticket(run.Id);
+        return YourTurn("step 3 of 8, approve the spec",
             ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, start Dark Factory" : $"[read the spec as a page]({page}), and correct it there if you like"),
             ("If it is right", page is null ? "reply \"I approve\"" : "click \"Approve\" on the page, or reply \"I approve\" here"),
             ("If not", "say here what to change"),
@@ -206,15 +243,18 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Code;
         run.Status = RunStatus.Running;
         store.Save(run);
-        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`.";
+        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`.\n\n" + Trace.Format;
     }
 
     async Task<string> Check()
     {
-        var run = await Need(Stage.Code, Stage.Review);
+        var run = await Need(Stage.Code, Stage.Sensors, Stage.Review);
         var cfg = await Config(run);
         run.StopBlocks = 0;
         run.GreenTree = null;
+        // Enregistré tout de suite : la page montre le contrôle en cours.
+        run.Stage = Stage.Sensors;
+        store.Save(run);
         run.Stage = Stage.Code;
         var it = new Iteration { Number = run.Iterations.Count + 1 };
         run.Iterations.Add(it);
@@ -229,22 +269,24 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         else
         {
             it.Checks.AddRange(await pipeline.RunSensors(run, cfg, default));
+            if (it.Checks.All(c => c.Ok)) it.Checks.Add(await Report.Trace(store, pipeline, run));
             if (cfg.Holdout is not null && it.Checks.All(c => c.Ok)) it.Checks.Add(await pipeline.RunHoldout(run, cfg.Holdout, default));
         }
         var summary = string.Join('\n', it.Checks.Select(c => $"{(c.Ok ? "PASS" : "FAIL")} {c.Name}"));
+        it.Green = it.Checks.All(c => c.Ok);
+        if (it.Green) run.GreenTree = tree;
+        await Report.Write(store, pipeline, run);
         if (Pipeline.Red(it) is { } red)
         {
-            if (run.Iterations.Count(i => !i.Green) >= cfg.MaxIterations)
+            if (run.RedsSinceReturn >= cfg.MaxIterations)
             {
                 Close(run, RunStatus.Failed);
                 return $"{summary}\n\n{red}\n\nRED {cfg.MaxIterations} times. Stop now. Explain to the user what still fails and what you tried. Only they can decide to run `factory resume`."
                     + YourTurn("the factory is stuck", ("To do", "read what still fails above"), ("To try again", "reply with a hint, or \"resume\""), ("To give up", "reply \"stop\". The code stays on its branch"));
             }
             store.Save(run);
-            return $"{summary}\n\n{red}\n\nRED ({run.Iterations.Count(i => !i.Green)} of {cfg.MaxIterations}).\nNext: fix the cause, then run `factory check` again.";
+            return $"{summary}\n\n{red}\n\nRED ({run.RedsSinceReturn} of {cfg.MaxIterations}).\nNext: fix the cause, then run `factory check` again.";
         }
-        it.Green = true;
-        run.GreenTree = tree;
         run.Stage = Stage.Review;
         var dir = Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName;
         await File.WriteAllTextAsync(Path.Combine(dir, "diff.patch"), await Shell.GitOk(repo, "diff", run.SpecCommit, tree));
@@ -263,12 +305,64 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var review = File.Exists(file) ? await File.ReadAllTextAsync(file) : throw new FactoryException("No review yet. Call the `Dark Factory Review` agent and save its answer to .factory/review.md.");
         if (Pipeline.Verdict(review) != "PASS") throw new FactoryException("The review did not end with VERDICT: PASS. Fix the findings, run `factory check`, then ask for a new review.");
         run.ReviewSummary = Agent.Tail(review, 4000);
+        run.Stage = Stage.Sign;
+        run.Status = RunStatus.AwaitingProof;
+        File.Delete(Refusal);
+        await Report.Write(store, pipeline, run);
+        store.Save(run);
+        return "Everything is green and reviewed. The user must now read the evidence and sign it. Stop and wait. Run `factory sign` only after they say they sign, in a new message. If they refuse, run `factory return <their remark>`." + await ProofTurn(run);
+    }
+
+    async Task<string> ProofTurn(FactoryRun run)
+    {
+        var page = await Pages.Ticket(run.Id);
+        var tryIt = await Report.TryIt(store, run);
+        return YourTurn("step 7 of 8, sign the evidence",
+            ("Read", page is null ? $"the test report, `{Report.PathOf(store, run)}`: every requirement with its code, its tests and their result" : $"[the test report](http://127.0.0.1:{Pages.Port}/api/report/{run.Id}): every requirement with its code, its tests and their result"),
+            ("Try it by hand", (tryIt.Count == 0 ? "" : string.Join(" then ", tryIt.Select(c => $"`{c}`")) + ". ") + "Section 6 of the report lists every case to replay, with the expected result"),
+            ("If the evidence holds", page is null ? "reply \"I sign\"" : $"[sign on the page]({page}), or reply \"I sign\" here"),
+            ("If not", "say what is wrong: the agent goes back to the code and brings new evidence"));
+    }
+
+    string Refusal => Path.Combine(repo, ".factory", "proof-comments.md");
+
+    /// <summary>L'humain refuse les preuves : retour au code, avec sa remarque.</summary>
+    async Task<string> Return(string reason)
+    {
+        var run = await Need(Stage.Sign);
+        if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Give the user's remark: `factory return <what is wrong>`.");
+        run.Returns.Add(new(reason.Trim(), DateTimeOffset.Now));
+        run.Stage = Stage.Code;
+        run.Status = RunStatus.Running;
+        run.GreenTree = null;
+        run.ReviewSummary = null;
+        Directory.CreateDirectory(Path.GetDirectoryName(Refusal)!);
+        await File.WriteAllTextAsync(Refusal, reason.Trim() + "\n");
+        store.Save(run);
+        return $"{Prompts.Returned}{reason.Trim()}\nNext: fix it, then run `factory check`.";
+    }
+
+    async Task<string> Sign(string name, string via)
+    {
+        var run = await Need(Stage.Sign);
+        if (run.GreenTree != await Tree())
+        {
+            run.Stage = Stage.Code;
+            run.Status = RunStatus.Running;
+            store.Save(run);
+            throw new FactoryException("The code changed after the evidence was produced, so it cannot be signed. Run `factory check` again.");
+        }
+        run.Signature = new(name.Length > 0 ? name : "Nom inconnu", DateTimeOffset.Now, via);
+        // Le rapport part avec la spec, dans le même dossier : la preuve suit le code.
+        await Report.Write(store, pipeline, run, pipeline.SpecFolder(run));
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], repo, l => store.Log(run, "  " + l), default);
         await Shell.GitOk(repo, "add", "-A");
         await Pipeline.CommitIndex(run, repo, $"feat: {run.Title}");
         Close(run, RunStatus.Ready);
+        var report = Path.GetRelativePath(repo, Path.Combine(pipeline.SpecFolder(run)!, Report.FileName)).Replace('\\', '/');
         return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.BaseBranch} and open the pull request themselves."
-            + YourTurn("step 7 of 7, read the result", ("To do", $"read the diff of `{run.Branch}` against `{run.BaseBranch}`"), ("If it is right", "push the branch and open the pull request"), ("If not", "open a new ticket with what to change"), ("Note", "nothing was pushed"));
+            + YourTurn("step 8 of 8, open the pull request", ("Read the code", $"the diff of `{run.Branch}` against `{run.BaseBranch}`"), ("If it is right", "push the branch and open the pull request. Nothing was pushed yet"),
+                ("Evidence", $"the signed report is in the branch: `{report}`"), ("If not", "open a new ticket with what to change"));
     }
 
     /// <summary>De quoi essayer le logiciel tout de suite, devant celui qui l'a demandé.</summary>
@@ -312,6 +406,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
             (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
             (_, Stage.Review) => "call the `Dark Factory Review` agent, save its answer to .factory/review.md, then run `factory finish`.",
+            (_, Stage.Sign) => "wait for the user: `factory sign` if they sign the evidence, `factory return <their remark>` if they refuse it." + await ProofTurn(run),
+            _ when File.Exists(Refusal) => $"{Prompts.Returned}{(await File.ReadAllTextAsync(Refusal)).Trim()}\nThen run `factory check`.",
             _ => "the spec is approved and frozen. Read it, implement it, then run `factory check`.",
         };
         return $"Ticket {run.Id}: {run.Title}\nStatus: {run.Status}, step: {run.Stage}, checks run: {run.Iterations.Count}\nNext: {next}";
@@ -347,8 +443,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         }
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("command", out var c) || c.ValueKind != JsonValueKind.String) return "{}";
         var command = c.GetString()!;
-        if (Regex.IsMatch(command, @"factory\.(cmd|sh)\S*\s+(approve|resume)\b"))
-            return Decide("ask", "Dark Factory : cette commande t'appartient. Accepte seulement si tu as relu la spec, ou si tu veux relancer un ticket arrêté.");
+        if (Regex.IsMatch(command, @"factory\.(cmd|sh)\S*\s+(approve|resume|sign)\b"))
+            return Decide("ask", "Dark Factory : cette commande t'appartient. Accepte seulement si tu as relu la spec ou les preuves, ou si tu veux relancer un ticket arrêté.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())
             return Decide("deny", "Dark Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
         return "{}";
@@ -375,7 +471,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<FactoryRun> Need(params Stage[] stages)
     {
         var run = await Current() ?? throw new FactoryException("No ticket on this branch. Run `factory start`.");
-        if (run.Status is not (RunStatus.Running or RunStatus.AwaitingSpec) || !stages.Contains(run.Stage))
+        if (run.Status is not (RunStatus.Running or RunStatus.AwaitingSpec or RunStatus.AwaitingProof) || !stages.Contains(run.Stage))
             throw new FactoryException("This is not the current step.\n" + await Status());
         return run;
     }

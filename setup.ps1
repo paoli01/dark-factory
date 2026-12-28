@@ -400,7 +400,7 @@ try {
             $config = 'pyproject.toml', 'setup.cfg', 'tox.ini', 'pytest.ini', 'requirements.txt', 'requirements-dev.txt' | Where-Object { Test-Path $_ }
             $pytest = (Test-Path 'pytest.ini') -or (First '(^|/)conftest\.py$') -or ($config -and (Select-String -Path $config -Pattern 'pytest' -Quiet))
             if ($pytest) { $sensors += , @('tests', 'python -m pytest -q') }
-            elseif (First '(^|/)test[^/]*\.py$') { $sensors += , @('tests', 'python -m unittest') }
+            elseif (First '(^|/)test[^/]*\.py$') { $sensors += , @('tests', 'python -m unittest -v') }
         }
         if (-not $sensors) { throw 'Je n''ai pas reconnu comment compiler et tester ce logiciel. Donne ses commandes de build et de tests.' }
     }

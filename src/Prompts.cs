@@ -28,6 +28,9 @@ public static class Prompts
         The software does not exist yet, only an empty project does. Specify the smallest version a user can try end to end. List what you leave out in proposal.md under "Later tickets".
         """;
 
+    /// <summary>L'humain a refusé les preuves.</summary>
+    public const string Returned = "The human read the test report and refused the evidence. Fix the code or the tests so that the evidence holds, and update .factory/trace.json. The spec stays frozen. Their remark:\n";
+
     const string SafetyNet = """
         - This ticket adds characterization tests only. Describe what the code does TODAY, bugs included.
           Production code will not change. List suspicious behaviour in proposal.md instead of fixing it.
@@ -42,6 +45,7 @@ public static class Prompts
         - Never weaken, skip or special-case a test to make it pass.
         - Do not commit or push. Do not archive the change.
         - Run the build and the tests before you finish.
+        - {Trace.Format.Replace("\n", "\n  ")}
         {(r.Kind == TicketKind.SafetyNet ? "- Only ADD test files. Any edit to an existing file is reverted. Tests must pass against the current code." : "")}
         {(feedback is null ? "" : $"\nThis is a retry. Your previous work is already in the working tree. The last checks failed:\n<failures>\n{feedback}\n</failures>\nFix the cause, not the symptom.\n")}
         """;
@@ -49,10 +53,11 @@ public static class Prompts
     public static string Review(FactoryRun r) => $"""
         You are an independent reviewer. You did not write this code. You cannot modify files.
         Read the diff in `.factory/diff.patch` and the spec in `openspec/changes/{r.Id}/`.
+        `.factory/trace.json` says which tests prove each scenario: open those tests.
 
         Reject only for one of these reasons:
         1. a spec scenario is not implemented, or is implemented differently;
-        2. a test is weakened, tautological, or special-cased;
+        2. a test is weakened, tautological, special-cased, or does not prove the scenario that trace.json links it to;
         3. a bug you can demonstrate with a concrete input;
         4. a change unrelated to the spec.
         Style preferences are not a reason to reject.

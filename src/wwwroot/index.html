@@ -19,6 +19,7 @@ button{background:var(--raise);border:1px solid var(--line);border-radius:6px;pa
 button:hover{border-color:var(--dim)}
 button.go{background:var(--lamp);border-color:var(--lamp);color:#1b1503;font-weight:600}
 button.go:hover{background:#ffc758}
+a.btn{display:inline-block;color:var(--text);text-decoration:none;background:var(--raise);border:1px solid var(--lamp);border-radius:6px;padding:7px 14px}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--lamp);outline-offset:2px}
 nav{border-right:1px solid var(--line);padding:12px;overflow:auto}
@@ -34,7 +35,7 @@ h2{font-size:16px;font-weight:600;margin:28px 0 8px}
 .meta{color:var(--dim);font-size:13.5px;overflow-wrap:anywhere}
 .head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
 /* la ligne de production */
-.track{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));margin:26px 0;padding:0;list-style:none}
+.track{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));margin:26px 0;padding:0;list-style:none}
 .track li{position:relative;text-align:center;font-size:13px;color:var(--dim)}
 .track li::before{content:"";position:absolute;top:10px;left:-50%;width:100%;height:2px;background:var(--line)}
 .track li:first-child::before{display:none}
@@ -43,6 +44,7 @@ h2{font-size:16px;font-weight:600;margin:28px 0 8px}
 .track .done::before,.track .now::before{background:var(--ok)}
 .track .done i{background:var(--ok);border-color:var(--ok)}
 .track .done,.track .now{color:var(--text)}
+.track .off i{background:var(--bg);border-color:var(--line)}.track .off{color:var(--dim)}
 .track .now i{background:var(--lamp);border-color:var(--lamp);box-shadow:0 0 0 5px #f2b13426,0 0 26px 6px #f2b13440}
 .track .now.live i{animation:pulse 1.8s ease-in-out infinite}
 .track .bad i{background:var(--bad);border-color:var(--bad);box-shadow:none}
@@ -95,6 +97,7 @@ dialog button[data-close]{background:none;text-align:center}
 .card dt{color:var(--lamp)}.card dd{margin:0;overflow-wrap:anywhere}
 .card form{max-width:none}.card textarea{min-height:0}.card .row button{padding:5px 12px}
 .tag{font-size:12.5px;font-weight:400;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:1px 7px;margin-left:6px}
+td:first-child:is(.how td){width:auto;color:var(--text)}.how th{text-align:left;font-weight:600;padding:0 10px 6px 0}.how td{overflow-wrap:break-word}.how tr.now td:first-child{color:var(--lamp);font-weight:600}.how tr:is(.todo,.off) td{color:var(--dim)}.how .chip{margin:0;white-space:nowrap}.wide{overflow-x:auto;margin-top:10px}
 summary{cursor:pointer;font-weight:600}.md{overflow-wrap:anywhere}.md ul{padding-left:20px;margin:0 0 12px}
 code{font-family:var(--mono);font-size:.92em}pre.code{height:auto;min-height:0;border-radius:6px;margin-bottom:12px}#spec{margin-top:16px}
 [hidden]{display:none!important}
@@ -111,8 +114,8 @@ code{font-family:var(--mono);font-size:.92em}pre.code{height:auto;min-height:0;b
 <script>
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const STAGES=[['Prepare','Base verte'],['Spec','Spec'],['Approve','Ta validation'],['Code','Code'],['Sensors','Capteurs'],['Holdout','Holdout'],['Review','Revue'],['Publish','Ta PR']];
-const STATUS={Queued:['En file','run'],Running:['En cours','run'],AwaitingSpec:['Spec à valider','wait'],Ready:['Prêt à publier','ok'],Published:['PR ouverte','ok'],Failed:['Échec',"bad"],Stopped:['Arrêté','bad']};
+const STAGES=[['Prepare','Base verte'],['Spec','Spec'],['Approve','Ta validation'],['Code','Code'],['Sensors','Capteurs'],['Holdout','Holdout'],['Review','Revue'],['Sign','Preuves signées'],['Publish','Ta PR']];
+const STATUS={Queued:['En file','run'],Running:['En cours','run'],AwaitingSpec:['Spec à valider','wait'],AwaitingProof:['Preuves à signer','wait'],Ready:['Prêt à publier','ok'],Published:['PR ouverte','ok'],Failed:['Échec',"bad"],Stopped:['Arrêté','bad']};
 let state={runs:[],repos:[],engines:[],setup:{}},current=null,tab='log',tabReq=0;
 
 async function api(path,body){
@@ -125,7 +128,7 @@ function toast(m){$('#toast').textContent=m;$('#toast').hidden=false;clearTimeou
 async function act(btn,fn){btn.disabled=true;try{await fn()}catch(e){toast(e.message)}finally{btn.disabled=false}}
 
 function nav(){
-  $('#runs').innerHTML=(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot wait"></span>Spec à valider</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length?'':'<p class="meta">Aucun ticket.</p>'));
+  $('#runs').innerHTML=(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot ${STATUS[c.status][1]}"></span>${STATUS[c.status][0]}</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length?'':'<p class="meta">Aucun ticket.</p>'));
 }
 $('#runs').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.chat?review(b.dataset.chat).catch(x=>toast(x.message)):open(b.dataset.id)};
 $('#new').onclick=()=>{current=reviewing=null;nav();state.setup.running?(state.setup.asked?waiting():install()):form()};
@@ -324,19 +327,29 @@ const turn=(step,html)=>`<div class="box ask turn"><p class="turn-t">À toi de j
 const APPROVE=turn('Valider la spec',`<ol><li>Relis chaque carte ci-dessous : ce qui n’y est pas ne sera pas vérifié.</li><li>Un détail à changer : « Modifier » sur la carte. Un changement plus large : écris-le ici, l’agent s’en charge.</li><li>Valide. La spec est alors gelée, l’usine code et teste seule jusqu’à la revue.</li></ol>
   <label><span>Remarques pour l’agent</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Valider la spec</button><button id="revise">Envoyer mes remarques</button></div>`);
 
+const PROOF=id=>turn('Signer les preuves',`<ol><li>Lis le rapport de test : chaque exigence, son code, ses tests et leur résultat.</li><li>Essaie le logiciel avec sa section « Tester à la main ».</li><li>Tout est bon : signe. Sinon, dis ce qui ne va pas : l’agent retourne au code et revient avec de nouvelles preuves.</li></ol>
+  <p>${reportLink(id)}</p><label><span>Ton nom</span><input type="text" id="signer" autocomplete="name" value="${esc(state.me||'')}"></label>
+  <label><span>Ce qui ne va pas, pour renvoyer la copie</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="sign">Signer les preuves</button><button id="return">Renvoyer à l’agent</button></div>`);
+const proof=(id,signed,returned)=>{if(!$('#sign'))return;
+  $('#sign').onclick=e=>act(e.target,async()=>{if($('#fix').value.trim())throw new Error('Tu as écrit une remarque : renvoie la copie, ou efface-la avant de signer.');await api(`review/${id}/sign`,{name:$('#signer').value});await signed()});
+  $('#return').onclick=e=>act(e.target,async()=>{await api(`review/${id}/return`,{comment:$('#fix').value});await returned()})};
+
 /* la spec d'un ticket mené dans le chat de l'IDE */
 let reviewing=null;
+const stamp=rv=>rv.files.map(f=>f.hash).join()+rv.status+rv.stage+rv.iterations.length;
 async function review(id){
   current=null;reviewing=id;const rv=await api('review/'+id);nav();
   if(reviewing!==id)return;
-  const head=`<h1>${esc(rv.title)}</h1><p class="meta">${esc(rv.repo)}</p>`;
+  const bad=['Failed','Stopped'].includes(rv.status),ready=rv.status==='Ready',its=itsOf(rv);
+  const head=`<h1>${esc(rv.title)}</h1><p class="meta">${esc(rv.repo)}</p>`+`<ol class="track">${trackOf(ready?{...rv,stage:'Publish'}:rv,bad,rv.status==='Running')}</ol>`;
   const next=(step,text,prompt)=>{reviewing=null;$('#main').innerHTML=head+turn(step,`<p>${text}</p><p><code id="prompt">${esc(prompt)}</code></p><div class="row"><button type="button" class="go" data-open="${esc(rv.repo)}">Continuer dans mon IDE</button></div><p id="sent" class="meta" aria-live="polite"></p>`);window.scrollTo(0,0);chats()};
   const wait=rv.status==='AwaitingSpec',draft=$('#fix')?.value||'';
-  $('#main').innerHTML=head+(wait?APPROVE:'<div class="box"><p><b>Rien à faire ici.</b> Cette spec n’attend pas de validation. La suite se passe dans le chat.</p></div>')+'<div id="spec"></div>';
+  $('#main').innerHTML=head+(wait?APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Ouvrir la PR',`<ol><li>Les preuves sont signées, le rapport est dans la branche.</li><li>Relis le diff de <code>${esc(rv.branch)}</code>, puis pousse la branche et ouvre la PR. Rien n’a été poussé.</li></ol>`):`<div class="box ${bad?'err':''}"><p>${bad?'L’usine s’est arrêtée. La cause est dans le rapport et dans le chat.':'<b>Rien à faire ici.</b> L’agent travaille dans le chat.'}</p></div>`)+(its?`<h2>Contrôles</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+'<div id="how"></div><div id="spec"></div>';method(id,$('#how'));
   specCards($('#spec'),rv,async()=>{const y=scrollY;await review(id);window.scrollTo(0,y)});
-  $('#main').dataset.hash=rv.files.map(f=>f.hash).join()+rv.status;
+  $('#main').dataset.hash=stamp(rv);
+  if($('#fix'))$('#fix').value=draft;
+  proof(id,()=>review(id),()=>next('Relancer l’agent','<b>La copie est renvoyée.</b> Envoie ce message à l’agent : il corrige, refait les contrôles et revient avec de nouvelles preuves.','J’ai refusé les preuves. Lance la commande factory status, puis corrige.'));
   if(!wait)return;
-  $('#fix').value=draft;
   $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('Tu as écrit des remarques : envoie-les, ou efface-les avant de valider.');
     await api(`review/${id}/approve`,{});next('Relancer l’agent','<b>La spec est validée et gelée.</b> L’agent attend dans le chat : envoie-lui ce message, ou écris-lui simplement « continue ».','La spec est validée. Lance la commande factory status, puis continue.')});
   $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:$('#fix').value});
@@ -347,7 +360,7 @@ async function chats(){
   const list=await api('chat').catch(()=>null);if(!list)return;
   if(JSON.stringify(list)!==JSON.stringify(state.chat)){state.chat=list;nav()}
   if(reviewing&&!editing()){const id=reviewing,rv=await api('review/'+id).catch(()=>null);
-    if(rv&&reviewing===id&&!editing()&&rv.files.map(f=>f.hash).join()+rv.status!==$('#main').dataset.hash)await review(id)}
+    if(rv&&reviewing===id&&!editing()&&stamp(rv)!==$('#main').dataset.hash)await review(id)}
 }
 setInterval(chats,4000);
 /* fin d'une installation (outils seuls) ou d'une préparation de projet (avec un ticket) */
@@ -371,21 +384,29 @@ function open(id){
 }
 const get=()=>state.runs.find(r=>r.id===current);
 
+const trackOf=(r,bad,live)=>{const at=STAGES.findIndex(s=>s[0]===r.stage);return STAGES.map(([k,l],i)=>{const done=i<at||r.status==='Published';const now=i===at&&!done,off=k==='Holdout'&&done&&!r.iterations.some(x=>x.checks.some(c=>c.name.startsWith('holdout')));
+    return `<li class="${off?'off':''} ${['Approve','Sign','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}${off?'<br>non utilisé':''}</li>`}).join('')};
+const itsOf=r=>r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">L’agent travaille</span>'}</td></tr>`).join('');
+const HOW={done:['✔ fait','ok'],now:['en cours',''],red:['✘ rouge','bad'],off:['non utilisé',''],todo:['à faire','']};
+async function method(id,el){const list=await api('method/'+id).catch(()=>null);if(!list||!el.isConnected)return;const was=el.querySelector('details');
+  el.innerHTML=`<details class="box" ${!was||was.open?'open':''}><summary>Ce qui a été fait, et comment</summary><div class="wide"><table class="how"><thead><tr><th>Étape</th><th>Par qui</th><th>Méthode</th><th>Preuve</th><th>État</th></tr></thead><tbody>${list.map(s=>`<tr class="${s.state}"><td>${esc(s.name)}</td><td>${esc(s.who)}</td><td>${esc(s.how)}</td><td>${esc(s.proof)}</td><td><span class="chip ${HOW[s.state][1]}">${HOW[s.state][0]}</span></td></tr>`).join('')}</tbody></table></div></details>`}
+const reportLink=id=>`<a class="btn" href="/api/report/${esc(id)}" target="_blank" rel="noopener">Rapport de test</a>`;
 function detail(){
   const r=get();if(!r)return;
-  const at=STAGES.findIndex(s=>s[0]===r.stage),bad=['Failed','Stopped'].includes(r.status),live=['Running','Queued'].includes(r.status);
+  const bad=['Failed','Stopped'].includes(r.status),live=['Running','Queued'].includes(r.status);
   const draft=$('#fix')?.value,focused=document.activeElement?.id==='fix';
-  const track=STAGES.map(([k,l],i)=>{const done=i<at||r.status==='Published';const now=i===at&&!done;
-    return `<li class="${['Approve','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}</li>`}).join('');
+  const track=trackOf(r,bad,live);
   let ask='';
   if(r.status==='AwaitingSpec')ask=APPROVE;
-  if(r.status==='Ready')ask=turn('Ouvrir la PR',`<p><b>Tout est vert.</b> Relis le diff ci-dessous. La branche <code>${esc(r.branch)}</code> est commitée en local, rien n'a été poussé.</p><button class="go" id="publish">Pousser et ouvrir la PR</button>`);
+  if(r.status==='AwaitingProof')ask=PROOF(r.id);
+  if(r.status==='Ready')ask=turn('Ouvrir la PR',`<p><b>Tout est vert.</b> Les preuves sont signées. Relis le diff ci-dessous. La branche <code>${esc(r.branch)}</code> est commitée en local, rien n'a été poussé.</p><button class="go" id="publish">Pousser et ouvrir la PR</button>`);
   if(r.status==='Published')ask=`<div class="box"><p>PR ouverte : ${/^https:/.test(r.prUrl||'')?`<a style="color:var(--lamp)" href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'voir GitHub'}. Le merge te revient.</p></div>`;
   if(r.error)ask+=`<div class="box err"><p>${esc(r.error)}</p></div>`;
-  const its=r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">L’agent travaille</span>'}</td></tr>`).join('');
+  const its=itsOf(r);
   const cost=r.agentCalls+' session'+(r.agentCalls>1?'s':'')+(r.credits?`, ${r.credits.toLocaleString('fr-FR',{maximumFractionDigits:1})} crédits IA`:'')+(r.premiumRequests?`, ${r.premiumRequests} requêtes premium`:'')+(r.usd?`, ${r.usd.toLocaleString('fr-FR',{maximumFractionDigits:2})} $ estimés`:'')+(r.tokens?`, ${r.tokens.toLocaleString('fr-FR')} tokens`:'');
   $('#top').innerHTML=`<div class="head"><div><h1>${esc(r.title)}</h1><div class="meta">${esc(r.repo)}${r.baseBranch?', depuis '+esc(r.baseBranch):''}. ${esc(engine(r.engine||'copilot')?.label||r.engine)+', '+cost}</div></div>${live?'<button id="stop">Arrêter</button>':''}</div>
-    <ol class="track">${track}</ol>${ask}${its?`<h2>Itérations</h2><table>${its}</table>`:''}`;
+    <ol class="track">${track}</ol>${ask}<div id="how"></div>${its?`<h2>Itérations</h2><table>${its}</table><p>${reportLink(r.id)}</p>`:''}`;
+  method(r.id,$('#how'));proof(r.id,()=>{},()=>{});
   if($('#fix')&&draft){$('#fix').value=draft;if(focused)$('#fix').focus()}
   const on=(id,fn)=>{const b=$('#'+id);if(b)b.onclick=()=>act(b,fn)};
   on('approve',async()=>{guard();if($('#fix').value.trim())throw new Error('Tu as écrit des remarques : envoie-les, ou efface-les avant de valider.');await api(`runs/${r.id}/approve`,{})});

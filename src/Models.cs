@@ -4,10 +4,10 @@ using System.Text.Json.Serialization;
 namespace DarkFactory;
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunStatus>))]
-public enum RunStatus { Queued, Running, AwaitingSpec, Ready, Published, Failed, Stopped }
+public enum RunStatus { Queued, Running, AwaitingSpec, AwaitingProof, Ready, Published, Failed, Stopped }
 
 [JsonConverter(typeof(JsonStringEnumConverter<Stage>))]
-public enum Stage { Prepare, Spec, Approve, Code, Sensors, Holdout, Review, Publish }
+public enum Stage { Prepare, Spec, Approve, Code, Sensors, Holdout, Review, Sign, Publish }
 
 [JsonConverter(typeof(JsonStringEnumConverter<TicketKind>))]
 public enum TicketKind { Feature, SafetyNet, NewSoftware }
@@ -94,6 +94,12 @@ public class FactoryRun
     public string? GreenTree { get; set; }
     public int StopBlocks { get; set; }
     public List<Iteration> Iterations { get; set; } = [];
+    /// <summary>Qui a signé les preuves, quand, et par où : la page, ou la commande autorisée dans le chat.</summary>
+    public Signature? Signature { get; set; }
+    /// <summary>Les fois où l'humain a refusé les preuves et renvoyé la copie.</summary>
+    public List<Return> Returns { get; set; } = [];
+    /// <summary>Un renvoi redonne à l'agent toutes ses itérations.</summary>
+    public int RedsSinceReturn => Iterations.Count(i => !i.Green && i.StartedAt > (Returns.LastOrDefault()?.At ?? DateTimeOffset.MinValue));
     public string Branch => $"factory/{Id}";
 }
 
@@ -104,6 +110,9 @@ public record IdeTicket(string Repo, string Title, string Description, TicketKin
 public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false, string? Framework = null, bool Exe = false, bool Docker = false, bool Ci = false);
 /// <summary>Le ticket est posé. Prompt : à coller dans le chat de l'IDE. RunId : ticket lancé par l'interface.</summary>
 public record TicketReady(string Repo, string Title, string? Prompt, string? RunId);
+public record Signature(string Name, DateTimeOffset At, string Via);
+public record Return(string Reason, DateTimeOffset At);
+public record SignRequest(string Name);
 public record RepoPath(string Repo);
 public record Feedback(string Comment);
 
