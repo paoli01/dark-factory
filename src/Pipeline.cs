@@ -382,16 +382,26 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     // ---------- lecture pour l'interface ----------
 
-    public async Task<string> SpecText(FactoryRun run)
+    /// <summary>Le dossier de la spec, y compris une fois archivé. Null si elle n'est pas écrite.</summary>
+    public string? SpecFolder(FactoryRun run)
     {
         var changes = Path.Combine(store.Worktree(run), "openspec", "changes");
-        if (!Directory.Exists(changes)) return "";
         var dir = Path.Combine(changes, run.Id);
-        if (!Directory.Exists(dir) && Directory.Exists(Path.Combine(changes, "archive")))
-            dir = Directory.EnumerateDirectories(Path.Combine(changes, "archive"), "*" + run.Id).FirstOrDefault() ?? dir;
-        if (!Directory.Exists(dir)) return "";
-        int Rank(string f) => Path.GetFileName(f) switch { "proposal.md" => 0, "spec.md" => 1, "design.md" => 2, _ => 3 };
-        var parts = await Task.WhenAll(Directory.EnumerateFiles(dir, "*.md", SearchOption.AllDirectories).OrderBy(Rank).ThenBy(f => f)
+        if (Directory.Exists(dir)) return dir;
+        var archive = Path.Combine(changes, "archive");
+        return Directory.Exists(archive) ? Directory.EnumerateDirectories(archive, "*" + run.Id).FirstOrDefault() : null;
+    }
+
+    public static IEnumerable<string> SpecFiles(string dir)
+    {
+        static int Rank(string f) => Path.GetFileName(f) switch { "proposal.md" => 0, "spec.md" => 1, "design.md" => 2, _ => 3 };
+        return Directory.EnumerateFiles(dir, "*.md", SearchOption.AllDirectories).OrderBy(Rank).ThenBy(f => f);
+    }
+
+    public async Task<string> SpecText(FactoryRun run)
+    {
+        if (SpecFolder(run) is not { } dir) return "";
+        var parts = await Task.WhenAll(SpecFiles(dir)
             .Select(async f => $"───── {Path.GetRelativePath(dir, f).Replace('\\', '/')} ─────\n\n{await File.ReadAllTextAsync(f)}"));
         return string.Join("\n\n", parts);
     }

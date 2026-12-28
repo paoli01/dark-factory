@@ -86,6 +86,17 @@ dialog button{display:block;width:100%;text-align:left;margin-top:10px;padding:1
 dialog button small{display:block;color:var(--dim)}
 dialog button[data-close]{background:none;text-align:center}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--bad);color:#210905;padding:10px 16px;border-radius:6px;max-width:min(700px,90vw);white-space:pre-wrap}
+.turn{border:2px solid var(--lamp);background:#f2b13412}
+.turn-t{font-size:18px;font-weight:600;color:var(--lamp)}.turn-t span{color:var(--text)}.turn-t span::before{content:"· ";color:var(--dim)}
+.turn ol{margin:0 0 14px;padding-left:22px;max-width:75ch}.turn li{margin-bottom:4px}
+.card h2{margin:0 0 8px}.card h3,.md h3{font-size:14.5px;font-weight:600;margin:0 0 6px}.md h3{margin-top:16px}
+.card section{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.card dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0}
+.card dt{color:var(--lamp)}.card dd{margin:0;overflow-wrap:anywhere}
+.card form{max-width:none}.card textarea{min-height:0}.card .row button{padding:5px 12px}
+.tag{font-size:12.5px;font-weight:400;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:1px 7px;margin-left:6px}
+summary{cursor:pointer;font-weight:600}.md{overflow-wrap:anywhere}.md ul{padding-left:20px;margin:0 0 12px}
+code{font-family:var(--mono);font-size:.92em}pre.code{height:auto;min-height:0;border-radius:6px;margin-bottom:12px}#spec{margin-top:16px}
 [hidden]{display:none!important}
 @media (max-width:800px){body{grid-template:auto auto 1fr/1fr}nav{border-right:0;border-bottom:1px solid var(--line);max-height:180px}main{padding:18px 16px}
 .track{grid-template-columns:1fr;gap:10px}.track li{display:flex;gap:12px;text-align:left}.track li::before{display:none}.track i{margin:0}.head{flex-direction:column}}
@@ -114,11 +125,11 @@ function toast(m){$('#toast').textContent=m;$('#toast').hidden=false;clearTimeou
 async function act(btn,fn){btn.disabled=true;try{await fn()}catch(e){toast(e.message)}finally{btn.disabled=false}}
 
 function nav(){
-  $('#runs').innerHTML=state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||'<p class="meta">Aucun ticket.</p>';
+  $('#runs').innerHTML=(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot wait"></span>Spec à valider</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length?'':'<p class="meta">Aucun ticket.</p>'));
 }
-$('#runs').onclick=e=>{const b=e.target.closest('button');if(b)open(b.dataset.id)};
-$('#new').onclick=()=>{current=null;nav();state.setup.running?(state.setup.asked?waiting():install()):form()};
-$('#engine').onclick=()=>{current=null;nav();install()};
+$('#runs').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.chat?review(b.dataset.chat).catch(x=>toast(x.message)):open(b.dataset.id)};
+$('#new').onclick=()=>{current=reviewing=null;nav();state.setup.running?(state.setup.asked?waiting():install()):form()};
+$('#engine').onclick=()=>{current=reviewing=null;nav();install()};
 const IDE={id:'ide',label:'Copilot dans l’IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
 const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
 
@@ -239,6 +250,106 @@ const fillLog=()=>{$('#setuplog').innerHTML=state.setup.log.split('\n').map(l=>l
 function waiting(){
   $('#main').innerHTML=`<h1>Préparation du projet</h1><p class="meta">Une minute environ. Ton ticket est gardé, il part dès que le projet est prêt.</p><pre id="setuplog" tabindex="0" style="border-radius:8px;margin-top:16px"></pre>`;fillLog();
 }
+/* ---------- la spec en cartes : le Markdown reste la source, chaque champ connaît les lignes qu'il occupe ---------- */
+const WORDS={GIVEN:'Étant donné',WHEN:'Quand',THEN:'Alors',AND:'Et',BUT:'Mais'};
+const DELTAS={ADDED:'Ajouté',MODIFIED:'Modifié',REMOVED:'Supprimé',RENAMED:'Renommé'};
+const FILES={'proposal.md':'Pourquoi, et hypothèses','design.md':'Choix techniques','tasks.md':'Tâches de l’agent'};
+const inline=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+function parseSpec(text){
+  const lines=text.split(/\r?\n/),reqs=[],intro=[];let req=null,sc=null,delta='',part=null,fence=false;
+  const start=(o,i,pre,t)=>part=Object.assign(o,{from:i,to:i,pre,text:t});
+  lines.forEach((l,i)=>{let m;
+    if(/^\s*```/.test(l))fence=!fence;
+    if(!fence&&(m=l.match(/^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\b/i))){delta=DELTAS[m[1].toUpperCase()];req=sc=part=null}
+    else if(!fence&&(m=l.match(/^(###\s+Requirement:\s*)(.*)$/i))){req={delta,name:start({},i,m[1],m[2]),body:[],scenarios:[]};reqs.push(req);sc=part=null}
+    else if(!fence&&req&&(m=l.match(/^(####\s+Scenario:\s*)(.*)$/i))){sc={name:start({},i,m[1],m[2]),steps:[]};req.scenarios.push(sc);part=null}
+    else if(!fence&&/^#{1,3}\s/.test(l)){req=sc=part=null}
+    else if(!l.trim())part=null;
+    else if(sc&&(m=l.match(/^(\s*[-*]\s+(?:\*\*)?(GIVEN|WHEN|THEN|AND|BUT)(?:\*\*)?:?\s*)(.*)$/i))){sc.steps.push(start({word:WORDS[m[2].toUpperCase()]},i,m[1],m[3]))}
+    else if(part){part.text+='\n'+l;part.to=i}
+    else if(sc)sc.steps.push(start({word:''},i,'',l));
+    else if(req)req.body.push(start({},i,'',l));
+    else intro.push(l)});
+  return {lines,reqs,eol:text.includes('\r\n')?'\r\n':'\n'};
+}
+/* une correction ne peut pas créer de titre ni de ligne vide : la structure qu'OpenSpec valide reste intacte */
+const clean=(p,v)=>p.pre?v.replace(/\s*\n\s*/g,' ').trim():v.split('\n').map(l=>l.replace(/^\s*#+\s*/,'').trimEnd()).filter(l=>l.trim()).join('\n');
+function patch(doc,edits){
+  const out=[...doc.lines];
+  for(const [p,v] of [...edits].sort((a,b)=>b[0].from-a[0].from))out.splice(p.from,p.to-p.from+1,...(p.pre+v).split('\n'));
+  return out.join(doc.eol);
+}
+function markdown(t){
+  let html='',list=false,fence=false;const end=()=>{if(list){html+='</ul>';list=false}};
+  for(const l of t.split(/\r?\n/)){let m;
+    if(/^\s*```/.test(l)){end();html+=fence?'</pre>':'<pre class="code">';fence=!fence}
+    else if(fence)html+=esc(l)+'\n';
+    else if(m=l.match(/^#+\s+(.*)/)){end();html+=`<h3>${inline(m[1])}</h3>`}
+    else if(m=l.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/)){if(!list){html+='<ul>';list=true}html+=`<li>${inline(m[1].replace(/^\[x\]\s*/i,'✔ ').replace(/^\[ \]\s*/,'☐ '))}</li>`}
+    else if(!l.trim())end();
+    else{end();html+=`<p>${inline(l)}</p>`}}
+  end();return html+(fence?'</pre>':'');
+}
+function specCards(el,rv,saved){
+  const wait=rv.status==='AwaitingSpec',cards=[];
+  const other=rv.files.filter(f=>!f.path.startsWith('specs/'));
+  const extra=f=>`<details class="box" ${f.path==='proposal.md'?'open':''}><summary>${FILES[f.path]||esc(f.path)}</summary><div class="md">${markdown(f.text)}</div></details>`;
+  el.innerHTML=rv.files.length?other.filter(f=>f.path==='proposal.md').map(extra).join('')+rv.files.filter(f=>f.path.startsWith('specs/')).map(f=>{
+    const doc=parseSpec(f.text);
+    if(!doc.reqs.length)return `<div class="box md">${markdown(f.text)}</div>`;
+    return doc.reqs.map(q=>{const n=cards.push({f,doc,q})-1;return `<article class="box card" data-card="${n}"></article>`}).join('')}).join('')
+    +other.filter(f=>f.path!=='proposal.md').map(extra).join(''):'<p class="meta">Pas encore de spec.</p>';
+  const show=(a,{f,q})=>a.innerHTML=`<div class="head"><h2>${inline(q.name.text)}${q.delta?` <span class="tag">${q.delta}</span>`:''}</h2>${wait&&f.editable?'<div class="row"><button data-edit>Modifier</button><button data-note>Commenter</button></div>':''}</div>
+    ${q.body.map(p=>`<p>${inline(p.text).replace(/\n/g,'<br>')}</p>`).join('')}
+    ${q.scenarios.map(s=>`<section><h3>${inline(s.name.text)}</h3><dl>${s.steps.map(t=>`<dt>${t.word}</dt><dd>${inline(t.text).replace(/\n/g,'<br>')}</dd>`).join('')}</dl></section>`).join('')}`;
+  const edit=(a,{q})=>{const parts=[];const field=(p,l)=>`<label><span>${l}</span><textarea data-part="${parts.push(p)-1}" rows="${Math.max(1,Math.ceil(p.text.length/80),p.text.split('\n').length)}">${esc(p.text)}</textarea></label>`;
+    a.innerHTML=`<form>${field(q.name,'Exigence')}${q.body.map(p=>field(p,'Règle')).join('')}${q.scenarios.map(s=>`<section>${field(s.name,'Exemple')}${s.steps.map(t=>field(t,t.word||'Détail')).join('')}</section>`).join('')}
+      <p class="meta">Pour ajouter ou retirer un exemple, utilise plutôt « Commenter ».</p><div class="row"><button class="go">Enregistrer</button><button type="button" data-cancel>Annuler</button></div></form>`;
+    a.parts=parts;a.querySelector('textarea').focus()};
+  el.querySelectorAll('.card').forEach(a=>show(a,cards[a.dataset.card]));
+  el.onclick=e=>{const b=e.target.closest('button'),a=b?.closest('.card');if(!a)return;const c=cards[a.dataset.card];
+    if('edit' in b.dataset){if(el.querySelector('.card form'))return toast('Enregistre ou annule d’abord la carte ouverte.');edit(a,c)}
+    if('cancel' in b.dataset)show(a,c);
+    if('note' in b.dataset){const t=$('#fix');if(t){t.value+=(t.value.trim()?'\n':'')+`« ${c.q.name.text} » : `;t.focus();t.scrollIntoView({block:'center'})}}};
+  el.onsubmit=e=>{e.preventDefault();const a=e.target.closest('.card'),c=cards[a.dataset.card];act(a.querySelector('.go'),async()=>{
+    const edits=[...a.querySelectorAll('textarea')].map(t=>[a.parts[t.dataset.part],clean(a.parts[t.dataset.part],t.value)]);
+    if(edits.some(([,v])=>!v))throw new Error('Un champ est vide. Pour retirer quelque chose, passe par « Commenter ».');
+    const changed=edits.filter(([p,v])=>v!==p.text);
+    if(!changed.length)return show(a,c);
+    await api('review/'+rv.id,{path:c.f.path,text:patch(c.doc,changed),hash:c.f.hash});await saved()})};
+}
+const editing=()=>!!$('.card form');
+const guard=()=>{if(editing())throw new Error('Une carte est encore ouverte : enregistre-la ou annule d’abord.')};
+const turn=(step,html)=>`<div class="box ask turn"><p class="turn-t">À toi de jouer <span>${step}</span></p>${html}</div>`;
+const APPROVE=turn('Valider la spec',`<ol><li>Relis chaque carte ci-dessous : ce qui n’y est pas ne sera pas vérifié.</li><li>Un détail à changer : « Modifier » sur la carte. Un changement plus large : écris-le ici, l’agent s’en charge.</li><li>Valide. La spec est alors gelée, l’usine code et teste seule jusqu’à la revue.</li></ol>
+  <label><span>Remarques pour l’agent</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Valider la spec</button><button id="revise">Envoyer mes remarques</button></div>`);
+
+/* la spec d'un ticket mené dans le chat de l'IDE */
+let reviewing=null;
+async function review(id){
+  current=null;reviewing=id;const rv=await api('review/'+id);nav();
+  if(reviewing!==id)return;
+  const head=`<h1>${esc(rv.title)}</h1><p class="meta">${esc(rv.repo)}</p>`;
+  const next=(step,text,prompt)=>{reviewing=null;$('#main').innerHTML=head+turn(step,`<p>${text}</p><p><code id="prompt">${esc(prompt)}</code></p><div class="row"><button type="button" class="go" data-open="${esc(rv.repo)}">Continuer dans mon IDE</button></div><p id="sent" class="meta" aria-live="polite"></p>`);window.scrollTo(0,0);chats()};
+  const wait=rv.status==='AwaitingSpec',draft=$('#fix')?.value||'';
+  $('#main').innerHTML=head+(wait?APPROVE:'<div class="box"><p><b>Rien à faire ici.</b> Cette spec n’attend pas de validation. La suite se passe dans le chat.</p></div>')+'<div id="spec"></div>';
+  specCards($('#spec'),rv,async()=>{const y=scrollY;await review(id);window.scrollTo(0,y)});
+  $('#main').dataset.hash=rv.files.map(f=>f.hash).join()+rv.status;
+  if(!wait)return;
+  $('#fix').value=draft;
+  $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('Tu as écrit des remarques : envoie-les, ou efface-les avant de valider.');
+    await api(`review/${id}/approve`,{});next('Relancer l’agent','<b>La spec est validée et gelée.</b> L’agent attend dans le chat : envoie-lui ce message, ou écris-lui simplement « continue ».','La spec est validée. Lance la commande factory status, puis continue.')});
+  $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:$('#fix').value});
+    next('Prévenir l’agent','<b>Tes remarques sont enregistrées.</b> Envoie ce message à l’agent : il corrige la spec, puis te la représente.','J’ai laissé des remarques sur la spec. Lance la commande factory status, puis applique-les.')});
+}
+/* le chat écrit de son côté : la page suit, sauf pendant une correction */
+async function chats(){
+  const list=await api('chat').catch(()=>null);if(!list)return;
+  if(JSON.stringify(list)!==JSON.stringify(state.chat)){state.chat=list;nav()}
+  if(reviewing&&!editing()){const id=reviewing,rv=await api('review/'+id).catch(()=>null);
+    if(rv&&reviewing===id&&!editing()&&rv.files.map(f=>f.hash).join()+rv.status!==$('#main').dataset.hash)await review(id)}
+}
+setInterval(chats,4000);
 /* fin d'une installation (outils seuls) ou d'une préparation de projet (avec un ticket) */
 function after(){const s=state.setup;s.asked?s.ok&&s.ready?done(s.ready):form():s.ok?form():install()}
 function done(t){
@@ -246,15 +357,15 @@ function done(t){
   $('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p><div class="box ask"><p><b>Tout est prêt. La suite se passe dans ton IDE.</b></p>
     <p>Avec VS Code, le projet s'ouvre et ce message part tout seul dans le chat, à l'agent « Dark Factory ». Dans un autre IDE, colle-le toi-même.</p>
     <p><code id="prompt">${esc(t.prompt)}</code></p>
-    <p>L'agent te dit ce qu'il va ajouter, puis rédige la spec. Relis-la avant d'accepter <code>factory approve</code> : c'est ta validation.</p>
+    <p>L'agent te dit ce qu'il va ajouter, puis rédige la spec. Elle apparaîtra ici, à gauche, sous « Spec à valider » : tu pourras la relire, la corriger et la valider.</p>
     <div class="row"><button type="button" class="go" data-open="${esc(t.repo)}">Ouvrir dans un IDE</button><button type="button" id="copy">Copier le message</button></div><p id="sent" class="meta" aria-live="polite" style="margin-top:12px"></p></div>`;
   $('#copy').onclick=async e=>{try{await navigator.clipboard.writeText(t.prompt);e.target.textContent='Copié'}catch{toast('Copie impossible, sélectionne le message.')}};
 }
 const put=r=>{const i=state.runs.findIndex(x=>x.id===r.id);if(i<0)state.runs.unshift(r);else state.runs[i]=r};
 
 function open(id){
-  current=id;tab=get()?.status==='AwaitingSpec'?'spec':'log';nav();
-  $('#main').innerHTML=`<div id="top"></div><div class="tabs" role="tablist">${[['log','Journal'],['spec','Spec'],['diff','Diff']].map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('')}</div><pre id="view" tabindex="0"></pre>`;
+  current=id;reviewing=null;tab=get()?.status==='AwaitingSpec'?'spec':'log';nav();
+  $('#main').innerHTML=`<div id="top"></div><div class="tabs" role="tablist">${[['log','Journal'],['spec','Spec'],['diff','Diff']].map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('')}</div><pre id="view" tabindex="0"></pre><div id="spec" hidden></div>`;
   $('.tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;view()}};
   detail();view();
 }
@@ -267,9 +378,8 @@ function detail(){
   const track=STAGES.map(([k,l],i)=>{const done=i<at||r.status==='Published';const now=i===at&&!done;
     return `<li class="${['Approve','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}</li>`}).join('');
   let ask='';
-  if(r.status==='AwaitingSpec')ask=`<div class="box ask"><p><b>La spec t'attend.</b> C'est le contrat de l'agent : ce qui n'y est pas ne sera pas vérifié. Elle est gelée dès que tu la valides.</p>
-    <label><span>Correction à demander</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Valider et lancer la boucle</button><button id="revise">Demander la correction</button></div></div>`;
-  if(r.status==='Ready')ask=`<div class="box ask"><p><b>Tout est vert.</b> Relis le diff. La branche <code>${esc(r.branch)}</code> est commitée en local, rien n'a été poussé.</p><button class="go" id="publish">Pousser et ouvrir la PR</button></div>`;
+  if(r.status==='AwaitingSpec')ask=APPROVE;
+  if(r.status==='Ready')ask=turn('Ouvrir la PR',`<p><b>Tout est vert.</b> Relis le diff ci-dessous. La branche <code>${esc(r.branch)}</code> est commitée en local, rien n'a été poussé.</p><button class="go" id="publish">Pousser et ouvrir la PR</button>`);
   if(r.status==='Published')ask=`<div class="box"><p>PR ouverte : ${/^https:/.test(r.prUrl||'')?`<a style="color:var(--lamp)" href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'voir GitHub'}. Le merge te revient.</p></div>`;
   if(r.error)ask+=`<div class="box err"><p>${esc(r.error)}</p></div>`;
   const its=r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">L’agent travaille</span>'}</td></tr>`).join('');
@@ -278,21 +388,23 @@ function detail(){
     <ol class="track">${track}</ol>${ask}${its?`<h2>Itérations</h2><table>${its}</table>`:''}`;
   if($('#fix')&&draft){$('#fix').value=draft;if(focused)$('#fix').focus()}
   const on=(id,fn)=>{const b=$('#'+id);if(b)b.onclick=()=>act(b,fn)};
-  on('approve',()=>api(`runs/${r.id}/approve`,{}));
-  on('revise',()=>api(`runs/${r.id}/revise`,{comment:$('#fix').value}));
+  on('approve',async()=>{guard();if($('#fix').value.trim())throw new Error('Tu as écrit des remarques : envoie-les, ou efface-les avant de valider.');await api(`runs/${r.id}/approve`,{})});
+  on('revise',async()=>{guard();await api(`runs/${r.id}/revise`,{comment:$('#fix').value})});
   on('stop',()=>api(`runs/${r.id}/stop`,{}));
   on('publish',()=>api(`runs/${r.id}/publish`,{}));
 }
 const line=(l,k)=>{const c=k==='diff'?(/^(\+\+\+|---|diff|@@)/.test(l)?'h':l[0]==='+'?'a':l[0]==='-'?'d':''):/^(✔|\+|  OK )/.test(l)?'a':/^(✘|⚠|  KO )/.test(l)?'d':/^(==|▶|⏸|■|─|🔒)/u.test(l)?'h':'';return c?`<span class="${c}">${esc(l)}</span>`:esc(l)};
 async function view(){
   const req=++tabReq,k=tab;document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===k));
+  const cards=k==='spec';$('#view').hidden=cards;$('#spec').hidden=!cards;
+  if(cards){try{const rv=await api('review/'+current);if(req===tabReq&&$('#spec'))specCards($('#spec'),rv,view)}catch(e){toast(e.message)}return}
   let t='';try{t=await api(`runs/${current}/${k}`)}catch(e){t=e.message}
   if(req!==tabReq||!$('#view'))return;
   $('#view').innerHTML=t?t.split('\n').map(l=>line(l,k)).join('\n'):'Rien pour le moment.';
   $('#view').scrollTop=k==='log'?1e9:0;
 }
 async function load(){
-  state=await api('state');
+  state={...await api('state'),chat:state.chat};
   $('#engine').textContent=engine(state.engine)?.installed?'Agent : '+engine(state.engine).label:'Installation';nav();
 }
 function listen(){
@@ -309,6 +421,8 @@ function listen(){
 }
 load().then(()=>{
   const ready=engine(state.engine)?.installed&&state.openspec,s=state.setup;
+  chats();const asked=new URLSearchParams(location.search).get('spec');
+  if(asked){review(asked).catch(e=>{toast(e.message);form()});listen();return}
   s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready?done(s.ready):state.runs.length?open(state.runs[0].id):form();listen()}).catch(e=>toast(e.message));
 </script>
 </body>

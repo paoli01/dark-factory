@@ -67,6 +67,49 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     /// <summary>Remet le repo sur sa branche de départ, prêt pour un autre ticket.</summary>
     public static async Task Free(string repo, bool setAside) => await (await At(repo)).Free(setAside);
 
+    /// <summary>« Valider la spec » dans l'interface : la même validation que `factory approve`.</summary>
+    public static async Task ApproveFromPage(string id)
+    {
+        var (ide, _) = await Reviewed(id);
+        if (File.Exists(ide.Comments)) throw new FactoryException("Tes remarques attendent encore l'agent. Dis-lui de continuer dans le chat : il corrige la spec, puis tu valides.");
+        await ide.Approve();
+    }
+
+    /// <summary>Laisse les remarques à l'agent, qui les lit quand l'utilisateur lui dit de continuer.</summary>
+    public static async Task CommentFromPage(string id, string comment)
+    {
+        if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Dis ce qu'il faut corriger dans la spec.");
+        var (ide, _) = await Reviewed(id);
+        Directory.CreateDirectory(Path.GetDirectoryName(ide.Comments)!);
+        await File.AppendAllTextAsync(ide.Comments, comment.Trim() + "\n");
+    }
+
+    static async Task<(Ide, FactoryRun)> Reviewed(string id)
+    {
+        var run = new Store("ide").Get(id) ?? throw new FactoryException("Ticket introuvable.");
+        var ide = await At(run.Repo);
+        if (await ide.Current() is not { Status: RunStatus.AwaitingSpec } open || open.Id != id)
+            throw new FactoryException("Cette spec n'attend plus ta validation. Regarde où en est le chat.");
+        return (ide, open);
+    }
+
+    string Comments => Path.Combine(repo, ".factory", "spec-comments.md");
+
+    /// <summary>L'encadré qui dit à l'utilisateur ce qu'on attend de lui. L'usine l'écrit, l'agent le recopie.</summary>
+    static string YourTurn(string step, params (string Label, string Text)[] lines) =>
+        "\n\nEnd your reply with this block, translated into the user's language, links unchanged, and write nothing after it:\n\n"
+        + $"---\n### 👉 YOUR TURN: {step}\n" + string.Join('\n', lines.Select(l => $"- **{l.Label}:** {l.Text}"));
+
+    async Task<string> SpecTurn(FactoryRun run)
+    {
+        var page = await Pages.Spec(run.Id);
+        return YourTurn("step 3 of 7, approve the spec",
+            ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, start Dark Factory" : $"[read the spec as a page]({page}), and correct it there if you like"),
+            ("If it is right", page is null ? "reply \"I approve\"" : "click \"Approve\" on the page, or reply \"I approve\" here"),
+            ("If not", "say here what to change"),
+            ("Then", "the factory codes and tests on its own until the review"));
+    }
+
     async Task Free(bool setAside)
     {
         await Pipeline.ExcludeFactoryDir(repo);
@@ -147,12 +190,15 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Approve;
         run.Status = RunStatus.AwaitingSpec;
         store.Save(run);
-        return "The spec is valid.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve.";
+        // La spec vient d'être revue par l'agent : les remarques de la page sont traitées.
+        File.Delete(Comments);
+        return "The spec is valid.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + await SpecTurn(run);
     }
 
     async Task<string> Approve()
     {
         var run = await Need(Stage.Approve);
+        if (File.Exists(Comments)) throw new FactoryException("The user left comments in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.");
         await Validate(run);
         await Shell.GitOk(repo, "add", "--", $"openspec/changes/{run.Id}");
         await Pipeline.CommitIndex(run, repo, $"spec: {run.Title}");
@@ -160,7 +206,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Code;
         run.Status = RunStatus.Running;
         store.Save(run);
-        return "The spec is frozen and committed.\nNext: implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`.";
+        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`.";
     }
 
     async Task<string> Check()
@@ -191,7 +237,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             if (run.Iterations.Count(i => !i.Green) >= cfg.MaxIterations)
             {
                 Close(run, RunStatus.Failed);
-                return $"{summary}\n\n{red}\n\nRED {cfg.MaxIterations} times. Stop now. Explain to the user what still fails and what you tried. Only they can decide to run `factory resume`.";
+                return $"{summary}\n\n{red}\n\nRED {cfg.MaxIterations} times. Stop now. Explain to the user what still fails and what you tried. Only they can decide to run `factory resume`."
+                    + YourTurn("the factory is stuck", ("To do", "read what still fails above"), ("To try again", "reply with a hint, or \"resume\""), ("To give up", "reply \"stop\". The code stays on its branch"));
             }
             store.Save(run);
             return $"{summary}\n\n{red}\n\nRED ({run.Iterations.Count(i => !i.Green)} of {cfg.MaxIterations}).\nNext: fix the cause, then run `factory check` again.";
@@ -220,7 +267,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Shell.GitOk(repo, "add", "-A");
         await Pipeline.CommitIndex(run, repo, $"feat: {run.Title}");
         Close(run, RunStatus.Ready);
-        return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.BaseBranch} and open the pull request themselves.";
+        return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.BaseBranch} and open the pull request themselves."
+            + YourTurn("step 7 of 7, read the result", ("To do", $"read the diff of `{run.Branch}` against `{run.BaseBranch}`"), ("If it is right", "push the branch and open the pull request"), ("If not", "open a new ticket with what to change"), ("Note", "nothing was pushed"));
     }
 
     /// <summary>De quoi essayer le logiciel tout de suite, devant celui qui l'a demandé.</summary>
@@ -261,9 +309,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             (RunStatus.Ready, _) => "nothing, the ticket is finished.",
             (RunStatus.Failed or RunStatus.Stopped, _) => "ask the user. They can run `factory resume`.",
             (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.",
-            (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`.",
+            (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
+            (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
             (_, Stage.Review) => "call the `Dark Factory Review` agent, save its answer to .factory/review.md, then run `factory finish`.",
-            _ => "implement the spec, then run `factory check`.",
+            _ => "the spec is approved and frozen. Read it, implement it, then run `factory check`.",
         };
         return $"Ticket {run.Id}: {run.Title}\nStatus: {run.Status}, step: {run.Stage}, checks run: {run.Iterations.Count}\nNext: {next}";
     }

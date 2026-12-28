@@ -6,7 +6,7 @@ if (Ide.Handles(args)) return await Ide.Run(args);
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
-var port = Environment.GetEnvironmentVariable("DARK_FACTORY_PORT") ?? "5199";
+var port = Pages.Port;
 builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
 builder.Services.AddSingleton(_ => new Store()).AddSingleton<Settings>().AddSingleton<Engines>().AddSingleton<Agent>().AddSingleton<Pipeline>().AddSingleton<Setup>();
 var secrets = Path.Combine(Store.DefaultHome, "keys", "protection");
@@ -83,6 +83,21 @@ app.MapPost("/api/runs/{id}/stop", (string id) => With(id, r => { pipeline.Stop(
 app.MapPost("/api/runs/{id}/publish", async (string id) =>
     store.Get(id) is { } run ? Results.Json(await pipeline.Publish(run), Json.Options) : Results.NotFound());
 app.MapGet("/api/runs/{id}/spec", async (string id) => store.Get(id) is { } r ? Results.Text(await pipeline.SpecText(r)) : Results.NotFound());
+// La spec à relire, ticket de l'interface ou du chat. Ceux du chat sont écrits par un autre processus : on relit le disque.
+(Store Store, FactoryRun Run)? Find(string id) =>
+    store.Get(id) is { } r ? (store, r) : new Store("ide") is var chat && chat.Get(id) is { } c ? (chat, c) : null;
+app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => r.Status == RunStatus.AwaitingSpec && Directory.Exists(r.Repo)).Select(r => new { r.Id, r.Title, r.Repo }), Json.Options));
+app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, chat = f.Store != store, files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    : Results.NotFound(new { error = "Ticket introuvable." }));
+app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
+{
+    if (Find(id) is not { } f) return Results.NotFound(new { error = "Ticket introuvable." });
+    await SpecReview.Save(f.Store, f.Run, e);
+    return Results.NoContent();
+});
+app.MapPost("/api/review/{id}/approve", async (string id) => { await Ide.ApproveFromPage(id); return Results.NoContent(); });
+app.MapPost("/api/review/{id}/comment", async (string id, Feedback c) => { await Ide.CommentFromPage(id, c.Comment); return Results.NoContent(); });
 app.MapGet("/api/runs/{id}/diff", async (string id) => store.Get(id) is { } r ? Results.Text(await pipeline.Diff(r)) : Results.NotFound());
 app.MapGet("/api/runs/{id}/log", (string id) =>
     store.Get(id) is { } r && File.Exists(store.LogFile(r)) ? Results.Text(File.ReadAllText(store.LogFile(r))) : Results.Text(""));

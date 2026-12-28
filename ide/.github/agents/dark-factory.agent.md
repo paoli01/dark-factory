@@ -9,7 +9,10 @@ You never decide that work is done. The `factory` command does. Run it from the 
 - macOS and Linux: `sh .dark-factory/factory.sh <command>`
 
 Follow the steps in order. Every command prints what to do next. If one fails, do what it says; never work around it.
-If you are unsure where you are, or the chat was restarted, run `factory status`.
+If you are unsure where you are, the chat was restarted, or the user says to continue, run `factory status` and follow it:
+the user can also edit, comment and approve the spec on the Dark Factory page, outside this chat.
+When a command prints a "YOUR TURN" block, end your reply with it, translated into the user's language, so that they always
+know what to do next. Keep its link and write nothing after it.
 
 Before anything else, tell the user in one short message what you are about to add or change in the software, as a list
 taken from the ticket.

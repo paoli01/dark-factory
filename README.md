@@ -73,6 +73,8 @@ Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est inst
 | `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
 | `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape |
 
+**Relire la spec.** Quand elle est prête, le chat donne un lien vers une page lisible sans connaître le Markdown, tant que Dark Factory est ouvert. Tu y corriges un texte, tu laisses des remarques à l'agent ou tu valides. Tu peux faire la même chose dans le chat : les deux travaillent sur les mêmes fichiers `spec.md`. Après une validation sur la page, « Continuer dans mon IDE » relance l'agent. À chaque arrêt, un encadré « À toi de jouer » dit quoi faire ensuite.
+
 « Nouveau ticket » pose ton ticket dans le repo, puis propose les IDE trouvés sur le poste. Avec VS Code, le projet s'ouvre et le premier message part tout seul dans le chat, à l'agent « Dark Factory » (commande `code chat`). Ailleurs, le message est à coller. Tu peux aussi écrire le ticket directement dans le chat. Tout se passe sur une branche `factory/…` de ton repo, et rien n'est poussé.
 
 ```mermaid
