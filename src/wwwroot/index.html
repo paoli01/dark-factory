@@ -139,6 +139,9 @@ $('#engine').onclick=()=>{current=reviewing=null;nav();install()};
 const IDE={id:'ide',label:'Copilot in the IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
 const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
 
+/* the IDE chosen last time: a decision on the page then goes to it without asking again */
+const myIde=id=>{try{if(id)localStorage.setItem('ide',id);return localStorage.getItem('ide')}catch{return null}};
+const said=t=>{if(relay)relay.state=t;if($('#sent'))$('#sent').textContent=t};
 async function chooseEditor(repo,prompt){
   const d=$('#editors');if(!repo||d.open)return;
   const list=await api('editors');
@@ -146,7 +149,7 @@ async function chooseEditor(repo,prompt){
   ${list.map(e=>`<button type="button" data-editor="${esc(e.id)}"><b>${esc(e.label)}</b>${prompt||e.note?`<small>${esc(prompt?(e.chat?'opens the project and sends the first message to the chat':'opens the project, you paste the message')+(e.note?'. '+e.note:''):e.note)}</small>`:''}</button>`).join('')||'<p>No IDE found on this machine. Open this folder in yours.</p>'}
   <button type="button" data-close>Open nothing</button>`;
   d.onclick=e=>{const b=e.target.closest('button');if(!b)return;if('close' in b.dataset)return d.close();
-    act(b,async()=>{const {sent}=await api('open',{editor:b.dataset.editor,repo,prompt});d.close();if($('#sent'))$('#sent').textContent=sent?'Sent. VS Code may ask whether you trust the folder: accept, the message goes out afterwards.':'Project open. Paste the message in the chat, with the “Dark Factory” agent.'})};
+    act(b,async()=>{const {sent}=await api('open',{editor:b.dataset.editor,repo,prompt});if(b.dataset.editor!=='folder')myIde(b.dataset.editor);d.close();said(sent?'Sent. VS Code may ask whether you trust the folder: accept, the message goes out afterwards.':'Project open. Paste the message in the chat, with the “Dark Factory” agent.')})};
   d.showModal();
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)chooseEditor(b.dataset.open,$('#prompt')?.textContent).catch(x=>toast(x.message))});
@@ -347,6 +350,19 @@ const proof=(id,signed,returned)=>{if(!$('#sign'))return;
   $('#sign').onclick=e=>act(e.target,async()=>{if($('#fix').value.trim())throw new Error('You wrote a comment: send it back, or clear it before signing.');await api(`review/${id}/sign`,{name:$('#signer').value});await signed()});
   $('#return').onclick=e=>act(e.target,async()=>{await api(`review/${id}/return`,{comment:$('#fix').value});await returned()})};
 
+/* a decision taken on the page restarts the agent by itself: the page moves to the next step, the message goes to the IDE */
+let relay=null;
+const RELAY=()=>`<div class="box"><p><b>${relay.text}</b></p><p id="sent" aria-live="polite">${esc(relay.state)}</p><details><summary>Nothing moves in the chat?</summary><p>Send this message again, or paste it in the chat with the “Dark Factory” agent.</p><p><code id="prompt">${esc(relay.prompt)}</code></p><div class="row"><button type="button" data-open="${esc(relay.repo)}">Send it again</button></div></details></div>`;
+async function resume(id,repo,text,prompt){
+  relay={id,repo,text,prompt,state:'Starting the agent in your IDE…'};await review(id);await chats();window.scrollTo(0,0);
+  try{const list=(await api('editors')).filter(e=>e.id!=='folder'),mine=list.find(e=>e.id===myIde())||(list.length===1?list[0]:null);
+    if(!mine){said('Choose your IDE. It is asked only once.');return await chooseEditor(repo,prompt)}
+    if(!mine.chat){said(`Paste the message below in the chat of ${mine.label}, with the “Dark Factory” agent.`);$('#sent')?.nextElementSibling?.setAttribute('open','');return}
+    const {sent}=await api('open',{editor:mine.id,repo,prompt});
+    said(sent?`Sent to ${mine.label}, in a new chat. Nothing to do here: this page follows the agent.`:'The project is open, but the message did not go out. Paste it in the chat.')
+  }catch(e){said('The message did not go out: '+e.message)}
+}
+
 /* the spec of a ticket run in the IDE chat */
 let reviewing=null;
 const stamp=rv=>rv.files.map(f=>f.hash).join()+JSON.stringify([rv.origins,rv.plans])+rv.status+rv.stage+rv.iterations.length;
@@ -355,18 +371,17 @@ async function review(id){
   if(reviewing!==id)return;
   const bad=['Failed','Stopped'].includes(rv.status),ready=rv.status==='Ready',its=itsOf(rv);
   const head=`<h1>${esc(rv.title)}</h1><p class="meta">${esc(rv.repo)}</p>`+`<ol class="track">${trackOf(ready?{...rv,stage:'Publish'}:rv,bad,rv.status==='Running')}</ol>`;
-  const next=(step,text,prompt)=>{reviewing=null;$('#main').innerHTML=head+turn(step,`<p>${text}</p><p><code id="prompt">${esc(prompt)}</code></p><div class="row"><button type="button" class="go" data-open="${esc(rv.repo)}">Continue in my IDE</button></div><p id="sent" class="meta" aria-live="polite"></p>`);window.scrollTo(0,0);chats()};
-  const wait=rv.status==='AwaitingSpec',draft=$('#fix')?.value||'';
-  $('#main').innerHTML=head+(wait?APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Open the PR',`<ol><li>The evidence is signed, the report is in the branch.</li><li>Read the diff of <code>${esc(rv.branch)}</code>, then push the branch and open the PR to <code>${esc(rv.target)}</code>, whenever you want: <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Nothing was pushed, and <code>${esc(rv.target)}</code> did not move.</li></ol>`):`<div class="box ${bad?'err':''}"><p>${bad?'The factory stopped. The cause is in the report and in the chat.':'<b>Nothing to do here.</b> The agent is working in the chat.'}</p></div>`)+(its?`<h2>Checks</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
+  const wait=rv.status==='AwaitingSpec',draft=$('#fix')?.value||'';if(rv.status!=='Running'&&relay?.id===id)relay=null;
+  $('#main').innerHTML=head+(wait?APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Open the PR',`<ol><li>The evidence is signed, the report is in the branch.</li><li>Read the diff of <code>${esc(rv.branch)}</code>, then push the branch and open the PR to <code>${esc(rv.target)}</code>, whenever you want: <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Nothing was pushed, and <code>${esc(rv.target)}</code> did not move.</li></ol>`):relay?.id===id?RELAY():`<div class="box ${bad?'err':''}"><p>${bad?'The factory stopped. The cause is in the report and in the chat.':'<b>Nothing to do here.</b> The agent is working in the chat.'}</p></div>`)+(its?`<h2>Checks</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
   specCards($('#spec'),rv,async()=>{const y=scrollY;await review(id);window.scrollTo(0,y)});
   $('#main').dataset.hash=stamp(rv);
   if($('#fix'))$('#fix').value=draft;
-  proof(id,()=>review(id),()=>next('Restart the agent','<b>Sent back.</b> Send this message to the agent: it corrects, runs the checks again and returns with new evidence.','I refused the evidence. Run the factory status command, then fix it.'));
+  proof(id,()=>review(id),()=>resume(id,rv.repo,'Sent back, with your remark. The agent corrects, runs the checks again and returns with new evidence.','I refused the evidence. Run the factory status command, then fix it.'));
   if(!wait)return;
   $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');
-    await api(`review/${id}/approve`,{accepted:accepted()});next('Restart the agent','<b>The spec is approved and frozen.</b> The agent is waiting in the chat: send it this message, or simply write “continue”.','The spec is approved. Run the factory status command, then continue.')});
+    await api(`review/${id}/approve`,{accepted:accepted()});await resume(id,rv.repo,'The spec is approved and frozen. The agent codes and tests on its own until the review.','The spec is approved. Run the factory status command, then continue.')});
   $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:$('#fix').value});
-    next('Notify the agent','<b>Your comments are saved.</b> Send this message to the agent: it corrects the spec, then shows it to you again.','I left comments on the spec. Run the factory status command, then apply them.')});
+    $('#fix').value='';await resume(id,rv.repo,'Your comments are saved. The agent corrects the spec, then this page shows it to you again.','I left comments on the spec. Run the factory status command, then apply them.')});
 }
 /* at approval time: what the spec changes in the existing software, before anything else */
 async function impactBox(repo){const p=await api('project?repo='+encodeURIComponent(repo)).catch(()=>null),l=p?.open?.impact.requirements||[],el=$('#impact');if(!el||!l.length)return;

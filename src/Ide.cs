@@ -94,6 +94,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         ide.store.Save(run);
         Directory.CreateDirectory(Path.GetDirectoryName(ide.Comments)!);
         await File.AppendAllTextAsync(ide.Comments, comment.Trim() + "\n");
+        // Back to the agent: the page shows it, and waits for the corrected spec.
+        run.Stage = Stage.Spec;
+        run.Status = RunStatus.Running;
+        ide.store.Save(run);
     }
 
     public static async Task SignFromPage(string id, string name)
@@ -308,8 +312,14 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Code;
         run.Status = RunStatus.Running;
         store.Save(run);
-        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: read the spec, test-plan.json and tasks.md of the change once. Implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
+        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: " + CodeStep(run);
     }
+
+    /// <summary>Everything the code step needs. A chat restarted from the page has no memory: without this it reads the whole repository again, and never sees the rules below.</summary>
+    static string CodeStep(FactoryRun run) =>
+        $"read these files of `openspec/changes/{run.Id}/` once: `specs/*/spec.md`, `test-plan.json`, `tasks.md`. They replace the ticket, the spec guide, the brief, the proposal, the history and the chat before the approval: do not read those again. "
+        + (run.Kind == TicketKind.NewSoftware && run.Iterations.Count == 0 ? "The software is new: there is no code of its own to analyse, only the starting skeleton. " : "In the code, read only what the spec touches. ")
+        + "Then implement it with one test per scenario in new test files, tick tasks.md, and run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
 
     async Task<string> Check()
     {
@@ -467,14 +477,16 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         {
             (RunStatus.Ready, _) => "nothing, the ticket is finished.",
             (RunStatus.Failed or RunStatus.Stopped, _) => "ask the user. They can run `factory resume`.",
+            (_, Stage.Spec) when File.Exists(Comments) => $"the user left comments on the spec in .factory/spec-comments.md. Read them and the files of `openspec/changes/{run.Id}/`, nothing else. Apply them, then run `factory spec`.",
             (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}` with .factory/spec-guide.md, then run `factory spec`.",
             (_, Stage.SpecReview) => $"call the custom agent named exactly `Dark Factory Goldfish` as a sub-agent, not `Dark Factory`, with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
             (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
             (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
             (_, Stage.Review) => "call the custom agent named exactly `Dark Factory Review` as a sub-agent, not `Dark Factory`, save its answer to .factory/review.md, then run `factory finish`.",
             (_, Stage.Sign) => "wait for the user: `factory sign` if they sign the evidence, `factory return <their remark>` if they refuse it." + await ProofTurn(run),
-            _ when File.Exists(Refusal) => $"{Prompts.Returned}{(await File.ReadAllTextAsync(Refusal)).Trim()}\nThen run `factory check`.",
-            _ => "the spec is approved and frozen. Read it, implement it, then run `factory check`.",
+            _ when File.Exists(Refusal) => $"{Prompts.Returned}{(await File.ReadAllTextAsync(Refusal)).Trim()}\n\nIf you do not have the context of this ticket, {CodeStep(run)}",
+            _ when run.Iterations.LastOrDefault() is { Green: false } => "the last check is red. Run `factory check` to see why, fix the cause and run it again. If you do not have the context of this ticket, " + CodeStep(run),
+            _ => "the spec is approved and frozen. If you have just started, " + CodeStep(run),
         };
         return $"Ticket {run.Id}: {run.Title}\nStatus: {run.Status}, step: {run.Stage}, checks run: {run.Iterations.Count}\nNext: {next}";
     }
