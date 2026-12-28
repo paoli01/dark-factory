@@ -5,6 +5,17 @@ public static class Pages
 {
     public static string Port => Environment.GetEnvironmentVariable("DARK_FACTORY_PORT") ?? "5199";
 
+    /// <summary>
+    /// Opens the ticket in the browser when it is the user's turn, once per decision: a chat model may forget to give the link.
+    /// </summary>
+    public static void Show(FactoryRun run, string decision, string page)
+    {
+        if (run.Shown.Contains(decision) || Environment.GetEnvironmentVariable("DARK_FACTORY_NO_BROWSER") is not null) return;
+        run.Shown.Add(decision);
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { }
+    }
+
     /// <summary>The address of the ticket, null if the interface is not open: a dead link would be worse than no link.</summary>
     public static async Task<string?> Ticket(string id)
     {

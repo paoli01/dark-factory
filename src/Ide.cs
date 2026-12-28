@@ -44,7 +44,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
                 "hook-stop" => await ide.HookStop(),
                 _ => await ide.Status(),
             };
-            Console.WriteLine(hook ? said : (await ide.Current() is { } at ? Flow(at) + "\n\n" : "") + said);
+            Console.WriteLine(hook ? said : (await ide.Current() is { } at ? Flow(at) + await Follow(at) + "\n\n" : "") + said);
             return 0;
         }
         // A hook must never block Copilot because the factory has a problem.
@@ -139,6 +139,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         };
     }
 
+    static async Task<string> Follow(FactoryRun run) => await Pages.Ticket(run.Id) is { } page
+        ? $"\nFollow it live, give this link too: {page}"
+        : "\nThe Dark Factory page is closed. Tell the user: double-click `Dark Factory.cmd`, and the ticket shows up in the browser.";
+
     /// <summary>The box that tells the user what is expected of them. The factory writes it, the agent copies it.</summary>
     static string YourTurn(string step, params (string Label, string Text)[] lines) =>
         "\n\nEnd your reply with this block, translated into the user's language, links unchanged, and write nothing after it:\n\n"
@@ -147,8 +151,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<string> SpecTurn(FactoryRun run)
     {
         var page = await Pages.Ticket(run.Id);
+        if (page is not null) { Pages.Show(run, "spec", page); store.Save(run); }
         return YourTurn("step 4 of 9, approve the spec",
-            ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, start Dark Factory" : $"[read the spec as a page]({page}), and correct it there if you like"),
+            ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, double-click `Dark Factory.cmd`" : $"[read the spec as a page]({page}), and correct it there if you like"),
             ("If it is right", page is null ? "reply \"I approve\"" : "click \"Approve\" on the page, or reply \"I approve\" here"),
             ("If not", "say here what to change"),
             ("Then", "the factory codes and tests on its own until the review"));
@@ -364,6 +369,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<string> ProofTurn(FactoryRun run)
     {
         var page = await Pages.Ticket(run.Id);
+        if (page is not null) { Pages.Show(run, "proof", page); store.Save(run); }
         var tryIt = await Report.TryIt(store, run);
         return YourTurn("step 8 of 9, sign the evidence",
             ("Read", page is null ? $"the test report, `{Report.PathOf(store, run)}`: every requirement with its code, its tests and their result" : $"[the test report](http://127.0.0.1:{Pages.Port}/api/report/{run.Id}): every requirement with its code, its tests and their result"),

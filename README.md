@@ -32,7 +32,7 @@ flowchart LR
 3. The Installation page opens in your browser. Choose your agent or paste an API key, then "Install and test".
 4. Write your ticket: **new software** (the factory creates the project) or **existing software** (it adds itself on a separate branch, `dark-factory/setup`). New software is born with its Git repo. Existing software keeps its own; if it has none, the factory creates it and first commits the existing code as it is on `main`. After that, the main branch no longer moves: each ticket has its branch, and you are the one who pushes and opens the PR. Any language works, as long as a command can build or test the code. For new software, only the languages installed on the machine are offered.
 
-Keep the black window open: it is the application. If Windows shows a warning, it is because the file comes from the Internet and is not signed. The launcher then offers to remove that mark, in this folder only. If a GPO enforces signed scripts, you need to go through IT.
+Keep the black window open: it is the application. After downloading a new version, start it once before going back to the chat: this also updates the `factory` command that the chat calls. If Windows shows a warning, it is because the file comes from the Internet and is not signed. The launcher then offers to remove that mark, in this folder only. If a GPO enforces signed scripts, you need to go through IT.
 
 ## Getting started from the command line
 
@@ -79,7 +79,9 @@ Choose "Copilot in the IDE" during installation. No agent CLI is installed. The 
 | `.github/hooks/dark-factory.json` | Prevents the agent from finishing without a green check, from pushing and from committing |
 | `.dark-factory/` | The `factory` command the agent calls at each step, and the project history in `history/` |
 
-**Reviewing the spec.** When it is ready, the chat gives a link to a page anyone can read without knowing Markdown, as long as Dark Factory is open. There you correct a text, leave comments for the agent or approve. You can do the same in the chat: both work on the same `spec.md` files. After an approval on the page, "Continue in my IDE" restarts the agent. At every stop, a "Your turn" box says what to do next.
+**Reviewing the spec.** When it is ready, the chat gives a link to a page anyone can read without knowing Markdown, as long as Dark Factory is open. There you correct a text, leave comments for the agent or approve. You can do the same in the chat: both work on the same `spec.md` files. After an approval on the page, "Continue in my IDE" restarts the agent. At every stop, a "Your turn" box says what to do next, and the page opens by itself in your browser.
+
+**Where is the page?** At `http://127.0.0.1:5199`, as long as the black window is open. It follows the open ticket live. Closed it? Double-click `Dark Factory.cmd` again.
 
 "New ticket" writes your ticket in the repo, then offers the IDEs found on the machine. With VS Code, the project opens and the first message goes to the chat by itself, to the "Dark Factory" agent (`code chat` command). Elsewhere, you paste the message. You can also write the ticket directly in the chat. Everything happens on a `factory/…` branch of your repo, and nothing is pushed.
 

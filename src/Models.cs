@@ -107,6 +107,8 @@ public class FactoryRun
     /// <summary>IDE mode: git tree of the last green check, and refusals to hand back since that check.</summary>
     public string? GreenTree { get; set; }
     public int StopBlocks { get; set; }
+    /// <summary>IDE mode: the decisions for which the page was already opened in front of the user.</summary>
+    public List<string> Shown { get; set; } = [];
     public List<Iteration> Iterations { get; set; } = [];
     /// <summary>Who signed the evidence, when, and from where: the page, or the command authorized in the chat.</summary>
     public Signature? Signature { get; set; }

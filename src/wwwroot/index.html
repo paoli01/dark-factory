@@ -371,10 +371,15 @@ async function review(id){
 /* at approval time: what the spec changes in the existing software, before anything else */
 async function impactBox(repo){const p=await api('project?repo='+encodeURIComponent(repo)).catch(()=>null),l=p?.open?.impact.requirements||[],el=$('#impact');if(!el||!l.length)return;
   el.innerHTML=`<div class="box err hitbox"><h2>⚠ This spec changes existing behaviour</h2>${l.map(t=>`<section><b>${DELTAS[t.kind]}: ${inline(t.requirement)}</b><br>${t.items.length?'Business tests affected: '+[...new Set(t.items.flatMap(x=>x.tests))].map(n=>`<code>${esc(n)}</code>`).join(', '):'No evidence recorded.'}</section>`).join('')}<p class="meta">If this is not intended, write it in the comments.</p></div>`}
+const flat=p=>(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+const live=(list,repo)=>(list||[]).find(c=>!['Ready','Stopped','Failed'].includes(c.status)&&(!repo||flat(c.repo)===flat(repo)));
+let handed=null;
 /* the chat writes on its side: the page follows, except during a correction */
 async function chats(){
   const list=await api('chat').catch(()=>null);if(!list)return;
   if(JSON.stringify(list)!==JSON.stringify(state.chat)){state.chat=list;nav()}
+  /* the ticket handed to the IDE has just started there: this page follows it from now on */
+  const born=handed&&$('#copy')&&live(list,handed);if(born){handed=null;return review(born.id)}
   if(reviewing&&!editing()){const id=reviewing,rv=await api('review/'+id).catch(()=>null);
     if(rv&&reviewing===id&&!editing()&&stamp(rv)!==$('#main').dataset.hash)await review(id)}
 }
@@ -411,10 +416,10 @@ async function project(){
 function after(){const s=state.setup;s.asked?s.ok&&s.ready?done(s.ready):form():s.ok?form():install()}
 function done(t){
   if(t.runId)return load().then(()=>open(t.runId));
-  $('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p><div class="box ask"><p><b>Everything is ready. The rest happens in your IDE.</b></p>
+  handed=t.repo;$('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p><div class="box ask"><p><b>Everything is ready. The rest happens in your IDE.</b></p>
     <p>With VS Code, the project opens and this message goes to the chat by itself, to the “Dark Factory” agent. In another IDE, paste it yourself.</p>
     <p><code id="prompt">${esc(t.prompt)}</code></p>
-    <p>The agent tells you what it will add, then writes the spec. It will appear here, on the left, under “Spec to approve”: you can read it, correct it and approve it.</p>
+    <p><b>Keep this page open.</b> As soon as the agent starts, it follows the ticket by itself: where it stands, then the spec to read, correct and approve. It also comes back to the front when a decision is yours.</p>
     <div class="row"><button type="button" class="go" data-open="${esc(t.repo)}">Open in an IDE</button><button type="button" id="copy">Copy the message</button></div><p id="sent" class="meta" aria-live="polite" style="margin-top:12px"></p></div>`;
   $('#copy').onclick=async e=>{try{await navigator.clipboard.writeText(t.prompt);e.target.textContent='Copied'}catch{toast('Could not copy, select the message.')}};
 }
@@ -484,11 +489,11 @@ function listen(){
       if(v.textContent==='Nothing for now.')v.textContent='';
       v.insertAdjacentHTML('beforeend',line(e.data,'log')+'\n');if(end)v.scrollTop=1e9}};
 }
-load().then(()=>{
+load().then(async()=>{
   const ready=engine(state.engine)?.installed&&state.openspec,s=state.setup;
-  chats();const asked=new URLSearchParams(location.search).get('spec');
+  await chats();const asked=new URLSearchParams(location.search).get('spec');
   if(asked){review(asked).catch(e=>{toast(e.message);form()});listen();return}
-  s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready?done(s.ready):state.runs.length?open(state.runs[0].id):form();listen()}).catch(e=>toast(e.message));
+  s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready&&!live(state.chat,s.ready.repo)?done(s.ready):live(state.chat)?review(live(state.chat).id):state.runs.length?open(state.runs[0].id):form();listen()}).catch(e=>toast(e.message));
 </script>
 </body>
 </html>
