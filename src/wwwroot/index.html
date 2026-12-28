@@ -183,6 +183,7 @@ table.ov td button{padding:0;border:0;background:none;font-weight:600;text-align
 <button type="button" class="item" id="home"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" aria-hidden="true"><rect x="2" y="2" width="6" height="8" rx="1.500"/><rect x="10" y="2" width="6" height="4" rx="1.500"/><rect x="10" y="8" width="6" height="8" rx="1.500"/><rect x="2" y="12" width="6" height="4" rx="1.500"/></svg>Overview</button>
 <button type="button" class="item" id="project"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" aria-hidden="true"><path d="M2 5a1.500 1.500 0 011.500-1.500h3L8.300 5.500h6.200A1.500 1.500 0 0116 7v6.500a1.500 1.500 0 01-1.500 1.500h-11A1.500 1.500 0 012 13.500z"/></svg>Project</button>
 <button type="button" id="new">New ticket</button>
+<button type="button" class="item" id="newproject"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" aria-hidden="true"><path d="M9 4v10M4 9h10"/></svg>New project</button>
 <h2>Tickets</h2>
 <nav id="runs" aria-label="Tickets"></nav>
 <button type="button" id="engine"></button>
@@ -210,7 +211,8 @@ function nav(){
   $('#runs').innerHTML=(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot ${STATUS[c.status][1]}"></span>${STATUS[c.status][0]}</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length?'':'<p class="meta">No ticket.</p>'));
 }
 $('#runs').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.chat?review(b.dataset.chat).catch(x=>toast(x.message)):open(b.dataset.id)};
-$('#new').onclick=()=>{current=reviewing=null;nav();state.setup.running?(state.setup.asked?waiting():install()):form()};
+const ask=async fresh=>{current=reviewing=null;nav();if(!ov.projects){const d=await api('overview?days=7&repo='+encodeURIComponent(ov.repo)).catch(()=>null);ov.projects=d?.projects||[];ov.here=d?.repo}state.setup.running?(state.setup.asked?waiting():install()):form(fresh)};
+$('#new').onclick=()=>ask(false);$('#newproject').onclick=()=>ask(true);
 $('#project').onclick=()=>{current=reviewing=null;nav();project().catch(e=>toast(e.message))};
 $('#engine').onclick=()=>{current=reviewing=null;nav();install()};
 $('#home').onclick=()=>overview().catch(e=>toast(e.message));
@@ -302,18 +304,23 @@ const TESTS=(t,open,red)=>{if(!t)return'';const n=t.hidden.length;
   ${open&&!t.locked?`<label><span>Add hidden tests, one per line: arguments => expected output</span><textarea id="hidden" spellcheck="false" style="min-height:64px" placeholder="&quot;FR00 1234&quot; => INVALID (exit 1)"></textarea></label><div id="attached"></div><label><span>Or a folder that holds them</span><input type="text" id="casefolder" spellcheck="false"></label>
   <label><span>Command that runs the software</span><input type="text" id="casecmd" spellcheck="false" value="${esc(t.command)}"></label><div class="row"><button id="addcases">Save the hidden tests</button>${n?'<button id="clearcases">Remove them all</button>':''}</div><p class="meta">A test the agent must know goes in your comments above: it becomes a scenario of the spec.</p>`:''}</details>`};
 
-function form(){
+function form(fresh){
   const ide=state.engine==='ide',e=engine(state.engine),missing=!e?.installed||!state.openspec;
   if(missing)return install();
   const failed=state.setup.ok===false&&state.setup.asked,was=failed||{};
-  $('#main').innerHTML=`<h1>New ticket</h1><p class="meta">Say what you want. The factory prepares the project, writes the spec, waits for your approval, codes and checks.</p>
+  /* A ticket is a story of a project that exists. Starting a software, or bringing one in, is a new project. */
+  const known=ov.projects||[];fresh=fresh||!known.length||(failed&&(was.intent==='new'||!known.some(p=>p.repo===was.repo)));
+  const here=was.repo||ov.here||known[0]?.repo,kinds=fresh?[['new','New software','From scratch: the factory creates it'],['change','Existing software','A folder you already have, with its first ticket']]:[['change','Change or fix','New behaviour, or a correction'],['safety','Safety net','Tests on code that has none, without touching it']];
+  const kind=kinds.some(([k])=>k===was.intent)?was.intent:kinds[0][0];
+  $('#main').innerHTML=`<h1>${fresh?'New project':'New ticket'}</h1><p class="meta">${fresh?'A project is one software, in one repository. Its tickets are the stories delivered into it, and it gets its own overview.':'A story of the project. The factory writes the spec, waits for your approval, codes and checks.'}${fresh||!known.length?'':' <button type="button" class="link" id="fresh">Start another project</button>'}</p>
   ${failed?`<div class="box err"><p>${esc(cause()||'The preparation stopped. The cause is at the end of the log, below the form.')}</p></div>`:''}
-  <form><fieldset class="pick"><legend>What do you want to do?</legend>${INTENTS.map(([k,l,d],i)=>`<label><input type="radio" name="intent" value="${k}" ${k===(was.intent||'new')?'checked':''}><b>${l}</b><small>${d}</small></label>`).join('')}</fieldset>
+  <form><fieldset class="pick"><legend>${fresh?'Where does it start?':'Kind of ticket'}</legend>${kinds.map(([k,l,d],i)=>`<label><input type="radio" name="intent" value="${k}" ${k===kind?'checked':''}><b>${l}</b><small>${d}</small></label>`).join('')}</fieldset>
   <div data-for="new"><label><span>Software name</span><input type="text" name="name" spellcheck="false" placeholder="InvoiceTracker" value="${esc(was.name)}"></label>
   <label><span>Language and type</span><select name="template">${TEMPLATES.map(([g,o])=>`<optgroup label="${g}">${o.map(([k,l])=>`<option value="${k}" ${k===was.template?'selected':''}>${l}</option>`).join('')}</optgroup>`).join('')}</select></label>
   <small id="toolhelp" class="meta" style="display:block;margin:-8px 0 14px"></small><label id="fw" hidden><span>.NET version</span><select name="framework"></select></label>
   <label><span>Created in</span><input type="text" name="parent" spellcheck="false" value="${esc(was.parent||state.workspace)}"></label></div>
-  <div data-for="change safety"><label><span>Software folder</span><input type="text" name="repo" list="repos" spellcheck="false" placeholder="C:\\src\\MyApp" value="${esc(was.repo||state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist><small id="repohelp"></small></label></div>
+  ${fresh?'':`<div><label><span>Project</span><select name="repo">${known.map(p=>`<option value="${esc(p.repo)}" ${p.repo===here?'selected':''}>${esc(p.name)}</option>`).join('')}</select><small id="repohelp"></small></label></div>`}
+  <div data-for="change safety" ${fresh?'':'hidden data-off'}><label><span>Software folder</span><input type="text" ${fresh?'name="repo"':''} list="repos" spellcheck="false" placeholder="C:\\src\\MyApp" value="${esc(was.repo||state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist><small id="repohelp"></small></label></div>
   <div data-for="change safety"><label><span>Title</span><input type="text" name="title" maxlength="100" value="${esc(was.title)}"></label></div>
   <div data-for="new change"><label><span>Reference, if the request comes from a tracker</span><input type="text" name="reference" data-opt spellcheck="false" placeholder="PAY-142, AB#2381 or a link" value="${esc(was.reference)}"><small>A Jira key, an Azure DevOps work item or its link. It is shown in the overview and in the test report.</small></label></div>
   <div data-for="new change safety"><label><span id="desclabel"></span><textarea name="description">${esc(was.description)}</textarea><small id="deschelp"></small></label></div>
@@ -367,6 +374,7 @@ function form(){
     $('#desclabel').textContent=k==='new'?'What the software must do':k==='safety'?'Part of the code to cover':'Expected behaviour';
     $('#deschelp').textContent=k==='new'?'Who it is for, and what they must be able to do with it. The factory starts with the smallest usable version, the rest becomes later tickets.'
       :k==='safety'?'The tests freeze what the code does today, bugs included.':'Give the limits, the rounding and the error cases. What you do not say becomes an assumption in the spec.'};
+  $('[data-off]')?.remove();if($('#fresh'))$('#fresh').onclick=()=>form(true);
   document.querySelectorAll('[name=intent]').forEach(i=>i.onchange=()=>{sync();check()});f.template.onchange=()=>{tools();sync();outs()};f.repo.onchange=check;sync();check();
   /* the acceptance tests are read back before anything starts */
   const files=[...(was.cases?.files||[])];
@@ -543,6 +551,8 @@ async function chats(){
   if($('#ov')&&!ov.demo){const d=await api(`overview?days=${ov.days}&repo=${encodeURIComponent(ov.repo)}`).catch(()=>null);if(d&&$('#ov')&&JSON.stringify(d)!==ov.seen)await overview()}
 }
 setInterval(chats,4000);
+/* a link inside a sentence */
+const LINKCSS=document.head.appendChild(Object.assign(document.createElement('style'),{textContent:'button.link{background:none;border:0;padding:0;height:auto;color:var(--brand);font:inherit;text-decoration:underline;cursor:pointer}'}));
 /* where a ticket comes from: a Jira key, an Azure DevOps work item or a link, shown short. Only http(s) links are followed. */
 const ref=r=>{if(!r)return'';if(!/^https?:\/\//i.test(r))return esc(r);let label=r;try{const u=new URL(r);label=(u.pathname.match(/_workitems\/edit\/(\d+)/)||[])[1]?'AB#'+RegExp.$1:(u.pathname.match(/\/browse\/([A-Z][A-Z0-9]*-\d+)/)||[])[1]||u.hostname}catch{return esc(r)}
   return `<a href="${esc(r)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`};
@@ -588,7 +598,7 @@ function timeChart(list){
   return `<svg viewBox="0 0 600 206" role="img" aria-label="Time per signed ticket, split between the agent and waiting for a person">${s}</svg>`}
 async function overview(){
   current=reviewing=null;nav();
-  const d=ov.demo?DEMO(ov.days):await api(`overview?days=${ov.days}&repo=${encodeURIComponent(ov.repo)}`);ov.seen=JSON.stringify(d);
+  const d=ov.demo?DEMO(ov.days):await api(`overview?days=${ov.days}&repo=${encodeURIComponent(ov.repo)}`);ov.seen=JSON.stringify(d);if(!ov.demo){ov.projects=d.projects;ov.here=d.repo}
   const span=`previous ${d.days} days`,none='<span>No signed ticket in this period</span>',delta=(now,was,word,better)=>was==null||now==null?'':`<em class="${now===was?'flat':better?'':'warn'}">${word}</em> on the ${span}`;
   const lead=d.lead!=null&&d.leadBefore?Math.round(100*(d.lead-d.leadBefore)/d.leadBefore):null,pts=d.first!=null&&d.firstBefore!=null?Math.round(d.first-d.firstBefore):null,more=d.delivered-d.deliveredBefore;
   const kpis=[['Tickets delivered',d.delivered,`<span>${more?delta(d.delivered,d.deliveredBefore,(more>0?'+':'−')+Math.abs(more),more>0):`Same as the ${span}`}</span>`],
