@@ -34,6 +34,16 @@ public static class SpecReview
     }
 
     /// <summary>Écrit la correction, la fait juger par OpenSpec, et remet l'ancien texte si elle casse la spec.</summary>
+    /// <summary>Chaque ajout de l'agent doit avoir été accepté : valider en bloc ce que personne n'a demandé, c'est ce qu'on veut éviter.</summary>
+    public static void Accept(Store store, Pipeline pipeline, FactoryRun run, List<string>? accepted)
+    {
+        var added = Provenance.Added(pipeline.SpecFolder(run));
+        var left = added.Where(a => accepted?.Contains(Provenance.Key(a.Scenario)) != true).ToList();
+        if (left.Count > 0) throw new FactoryException($"Il reste {left.Count} ajout(s) de l'agent à accepter : {string.Join(", ", left.Select(a => $"« {a.Scenario.Name} »"))}. Coche-les, ou demande leur retrait dans les remarques.");
+        run.AcceptedAdditions = [.. added.Select(a => Provenance.Key(a.Scenario))];
+        store.Save(run);
+    }
+
     public static async Task Save(Store store, FactoryRun run, SpecEdit edit)
     {
         if (run.Status != RunStatus.AwaitingSpec) throw new FactoryException("Cette spec n'est plus modifiable : elle est validée, ou l'agent la réécrit.");
@@ -43,10 +53,16 @@ public static class SpecReview
         if (file is null || !Editable(run, edit.Path)) throw new FactoryException("Ce fichier ne se modifie pas ici.");
         var before = await File.ReadAllTextAsync(file);
         if (Hash(before) != edit.Hash) throw new FactoryException("La spec a changé entre-temps, sans doute depuis le chat. Recharge la page, puis refais ta correction.");
+        var scenarios = Trace.Scenarios(dir);
         await File.WriteAllTextAsync(file, edit.Text);
         var v = await Shell.Exec(Shell.OpenSpec() ?? throw new FactoryException("OpenSpec n'est pas installé."),
             ["validate", run.Id, "--type", "change", "--strict", "--no-interactive"], store.Worktree(run), null, default);
-        if (v.Ok) return;
+        if (v.Ok)
+        {
+            Provenance.MarkEdited(run, dir, scenarios);
+            store.Save(run);
+            return;
+        }
         await File.WriteAllTextAsync(file, before);
         throw new FactoryException($"OpenSpec refuse cette correction, l'ancien texte est remis.{(v.Output.Contains("SHALL or MUST") ? " La règle doit garder le mot SHALL ou MUST." : "")}\n{Agent.Tail(v.Output, 1200)}");
     }

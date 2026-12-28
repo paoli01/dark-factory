@@ -108,6 +108,12 @@ public class FactoryRun
     public List<Iteration> Iterations { get; set; } = [];
     /// <summary>Qui a signé les preuves, quand, et par où : la page, ou la commande autorisée dans le chat.</summary>
     public Signature? Signature { get; set; }
+    /// <summary>Remarques écrites sur la page : elles comptent comme le ticket pour l'origine d'un scénario.</summary>
+    public string UserRemarks { get; set; } = "";
+    /// <summary>Scénarios que l'utilisateur a réécrits lui-même.</summary>
+    public List<string> UserEdits { get; set; } = [];
+    /// <summary>Ajouts de l'agent acceptés un par un sur la page.</summary>
+    public List<string> AcceptedAdditions { get; set; } = [];
     /// <summary>Les fois où l'humain a refusé les preuves et renvoyé la copie.</summary>
     public List<Return> Returns { get; set; } = [];
     /// <summary>Un renvoi redonne à l'agent toutes ses itérations.</summary>
@@ -127,6 +133,7 @@ public record Return(string Reason, DateTimeOffset At);
 public record SignRequest(string Name);
 public record RepoPath(string Repo);
 public record Feedback(string Comment);
+public record Approval(List<string>? Accepted);
 
 public static class Json
 {

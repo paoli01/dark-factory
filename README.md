@@ -77,7 +77,7 @@ Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est inst
 | `.github/agents/dark-factory-review.agent.md` | Le relecteur, en lecture seule, avec son propre contexte |
 | `.github/prompts/dark-factory.prompt.md` | La commande `/dark-factory`, qui envoie le ticket au bon agent |
 | `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
-| `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape |
+| `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape, et l'historique du projet dans `history/` |
 
 **Relire la spec.** Quand elle est prête, le chat donne un lien vers une page lisible sans connaître le Markdown, tant que Dark Factory est ouvert. Tu y corriges un texte, tu laisses des remarques à l'agent ou tu valides. Tu peux faire la même chose dans le chat : les deux travaillent sur les mêmes fichiers `spec.md`. Après une validation sur la page, « Continuer dans mon IDE » relance l'agent. À chaque arrêt, un encadré « À toi de jouer » dit quoi faire ensuite.
 
@@ -122,6 +122,14 @@ BMAD et OpenSpec savent tous les deux écrire des specs. BMAD s'arrête donc au 
 
 EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) ne charge ses skills que si tu les appelles. Google ne le prend pas officiellement en charge dans VS Code avec Copilot, et sa version 0.2.0 ne connaît pas OpenSpec 2 : réponds « classic » quand il demande le format, il écrit alors dans `docs/designs/`. `-SkipEgm` pour t'en passer.
 
+## D'où vient chaque exemple
+
+L'agent note l'origine de chaque scénario dans `provenance.json`, à côté de la spec : une phrase du ticket, le chat, ou son propre ajout. L'usine refuse une phrase qui n'est pas dans le ticket. Un exemple que tu corriges sur la page devient le tien.
+
+Ce qui vient de toi prime. Les ajouts de l'agent sont relus plus durement par le relecteur EGM, surlignés sur la page et acceptés un par un avant de valider. L'origine figure dans la matrice du rapport. Ce que l'agent dit tenir du chat n'est pas vérifiable par l'usine, et c'est écrit.
+
+**L'historique suit le projet.** `.dark-factory/history/<ticket>/` garde le rapport signé, les preuves et l'origine de chaque scénario. L'agent peut lire ce dossier, pas le modifier. Les specs restent dans `openspec/`, où OpenSpec les attend. À l'ouverture d'un ticket, l'agent reçoit la liste des exigences en vigueur, avec le ticket d'où elles viennent, et sait où lire le détail.
+
 ## Les portes
 
 Elles tournent dans l'ordre à chaque contrôle. Un rouge renvoie l'agent au code.
@@ -138,7 +146,7 @@ Elles tournent dans l'ordre à chaque contrôle. Un rouge renvoie l'agent au cod
 
 ## La vue projet
 
-Le bouton « Projet » montre tout le projet en onglets : exigences et leurs preuves, impact du ticket ouvert, tests métier et techniques, sécurité et zones, tickets signés. Elle lit le repo : `openspec/specs`, et le `evidence.json` commité avec chaque rapport.
+Le bouton « Projet » montre tout le projet en onglets : exigences et leurs preuves, impact du ticket ouvert, tests métier et techniques, sécurité et zones, tickets signés. Elle lit le repo : `openspec/specs` et `.dark-factory/history`.
 
 Quand une spec modifie ou retire une exigence existante, la page de validation et le chat le disent en premier, avec les tests métier touchés.
 
@@ -153,7 +161,7 @@ Quand une spec modifie ou retire une exigence existante, la page de validation e
 
 Les résultats sont relevés par l'usine : TRX pour .NET, JUnit pour pytest, Maven et Gradle, sortie texte pour Go, Rust, Node et unittest. Le lien entre un scénario et ses tests est écrit par l'agent dans `.factory/trace.json`. Le contrôle est rouge si un scénario n'a pas de test, ou si un test cité n'existe pas ou ne passe pas.
 
-Quand tout est vert, tu signes les preuves ou tu renvoies la copie avec une remarque, et l'agent repart du code. Le rapport signé est commité avec la spec, dans `openspec/changes/archive/…/test-report.html`. C'est une déclaration tracée, pas une signature électronique certifiée.
+Quand tout est vert, tu signes les preuves ou tu renvoies la copie avec une remarque, et l'agent repart du code. Le rapport signé est commité avec le code, dans `.dark-factory/history/<ticket>/`. C'est une déclaration tracée, pas une signature électronique certifiée.
 
 ## Ce qui sort de l'usine
 

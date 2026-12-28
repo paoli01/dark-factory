@@ -79,7 +79,7 @@ app.MapPost("/api/repo", async (RepoPath r) =>
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/runs", (NewTicket t) => Results.Json(pipeline.Create(t), Json.Options));
-app.MapPost("/api/runs/{id}/approve", (string id) => With(id, r => { pipeline.Approve(r); return null; }));
+app.MapPost("/api/runs/{id}/approve", (string id, Approval a) => With(id, r => { if (r.Status == RunStatus.AwaitingSpec) SpecReview.Accept(store, pipeline, r, a.Accepted); pipeline.Approve(r); return null; }));
 app.MapPost("/api/runs/{id}/revise", (string id, Feedback f) => With(id, r => { pipeline.Revise(r, f.Comment); return null; }));
 app.MapPost("/api/runs/{id}/stop", (string id) => With(id, r => { pipeline.Stop(r); return null; }));
 app.MapPost("/api/runs/{id}/publish", async (string id) =>
@@ -88,6 +88,13 @@ app.MapGet("/api/runs/{id}/spec", async (string id) => store.Get(id) is { } r ? 
 // La spec à relire, ticket de l'interface ou du chat. Ceux du chat sont écrits par un autre processus : on relit le disque.
 (Store Store, FactoryRun Run)? Find(string id) =>
     store.Get(id) is { } r ? (store, r) : new Store("ide") is var chat && chat.Get(id) is { } c ? (chat, c) : null;
+IEnumerable<object> Origins(Store s, FactoryRun r)
+{
+    var folder = new Pipeline(s, null!, null!).SpecFolder(r);
+    var all = Provenance.Read(folder);
+    return Trace.Scenarios(folder).Select(x => (x, o: Provenance.Of(all, x))).Where(x => x.o is not null)
+        .Select(x => new { key = Provenance.Key(x.x), x.x.Requirement, scenario = x.x.Name, x.o!.Source, x.o.Quote, x.o.Why });
+}
 app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => Directory.Exists(r.Repo)).Take(8).Select(r => new { r.Id, r.Title, r.Repo, r.Status }), Json.Options));
 app.MapGet("/api/project", async (string repo) => { Known(repo); return Results.Json(await Project.Read(repo, store, new Store("ide")), Json.Options); });
 app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ticket) =>
@@ -99,7 +106,7 @@ app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ti
 });
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {
@@ -114,7 +121,7 @@ app.MapGet("/api/report/{id}", async (HttpContext ctx, string id) =>
     ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
     return Results.Text(await File.ReadAllTextAsync(Report.PathOf(f.Store, f.Run)), "text/html; charset=utf-8");
 });
-app.MapPost("/api/review/{id}/approve", async (string id) => { await Ide.ApproveFromPage(id); return Results.NoContent(); });
+app.MapPost("/api/review/{id}/approve", async (string id, Approval a) => { await Ide.ApproveFromPage(id, a.Accepted); return Results.NoContent(); });
 app.MapPost("/api/review/{id}/sign", async (string id, SignRequest s) =>
 {
     if (store.Get(id) is { } run) await pipeline.Sign(run, s.Name); else await Ide.SignFromPage(id, s.Name);

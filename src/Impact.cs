@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 
 namespace DarkFactory;
 
-/// <summary>Ce qu'un ticket fini a prouvé. Commité à côté de son rapport, pour que les tickets suivants sachent ce qu'ils touchent.</summary>
+/// <summary>Ce qu'un ticket fini a prouvé. Commité dans .dark-factory/history, à côté de son rapport, pour que les tickets suivants sachent ce qu'ils touchent.</summary>
 public record Evidence(string Ticket, string Title, DateTimeOffset At, string? SignedBy, List<EvidenceItem> Items);
-public record EvidenceItem(string Requirement, string Scenario, List<string> Tests);
+public record EvidenceItem(string Requirement, string Scenario, List<string> Tests, string? Source = null, string? Quote = null);
 public record Delta(string Kind, string Requirement);
 public record Touched(string Kind, string Requirement, string? Ticket, List<EvidenceItem> Items);
 public record ImpactReport(List<Touched> Requirements, List<string> Gone, List<string> Broken, List<string> Added, List<string> EditedTests, bool Compared);
@@ -14,6 +14,9 @@ public record ImpactReport(List<Touched> Requirements, List<string> Gone, List<s
 public static class Impact
 {
     public const string EvidenceFile = "evidence.json";
+
+    /// <summary>L'historique du projet, dans le repo. L'agent n'a pas le droit d'écrire dans .dark-factory : les preuves passées ne bougent plus.</summary>
+    public static string HistoryOf(string repo) => Path.Combine(repo, ".dark-factory", "history");
 
     public static List<Delta> Deltas(string? specFolder)
     {
@@ -29,15 +32,37 @@ public static class Impact
         return all;
     }
 
-    /// <summary>Les preuves des tickets archivés, la plus récente d'abord.</summary>
+    /// <summary>Les preuves des tickets signés, la plus récente d'abord.</summary>
     public static List<Evidence> History(string repo)
     {
-        var archive = Path.Combine(repo, "openspec", "changes", "archive");
+        var archive = HistoryOf(repo);
         if (!Directory.Exists(archive)) return [];
         List<Evidence> all = [];
         foreach (var f in Directory.EnumerateFiles(archive, EvidenceFile, SearchOption.AllDirectories))
             try { if (JsonSerializer.Deserialize<Evidence>(File.ReadAllText(f), Json.Options) is { } e) all.Add(e); } catch (JsonException) { }
         return [.. all.OrderByDescending(e => e.At)];
+    }
+
+    /// <summary>Ce que l'agent doit savoir du projet avant d'écrire une spec. Court : il ouvre le détail seulement s'il en a besoin.</summary>
+    public static string Digest(string repo)
+    {
+        const int Max = 40;
+        var history = History(repo);
+        var known = Trace.Scenarios(Path.Combine(repo, "openspec")).GroupBy(s => s.Requirement).ToList();
+        if (known.Count == 0) return "";
+        var lines = known.Take(Max).Select(g =>
+        {
+            var past = history.FirstOrDefault(e => e.Items.Any(i => Key(i.Requirement) == Key(g.Key)));
+            var items = past?.Items.Where(i => Key(i.Requirement) == Key(g.Key)).ToList() ?? [];
+            var asked = items.Count(i => i.Source is "ticket" or "user" or "chat");
+            return $"- \"{g.Key}\", {g.Count()} scenario(s)" + (past is null ? "" : $", ticket `{past.Ticket}`{(past.SignedBy is null ? "" : $" signed by {past.SignedBy}")}, {asked} asked by the user");
+        });
+        return $"""
+            Project history: {history.Count} signed ticket(s), {known.Count} requirement(s) in force.
+            {string.Join('\n', lines)}{(known.Count > Max ? $"\n- and {known.Count - Max} more in openspec/specs/" : "")}
+            Before writing the spec, read in openspec/specs/ the requirements this ticket may touch, and in .dark-factory/history/<ticket>/ their
+            provenance.json and evidence.json, to know who asked for them and what proves them. That folder is read-only for you. Changing one of them is a MODIFIED or REMOVED requirement, never a silent side effect. What the user asked for in a past ticket stands until they say otherwise.
+            """;
     }
 
     static string Key(string s) => Regex.Replace(s.Replace("`", "").Trim(), @"\s+", " ").ToLowerInvariant();

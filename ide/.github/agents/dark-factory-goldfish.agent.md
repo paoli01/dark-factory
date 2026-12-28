@@ -12,6 +12,9 @@ and `.agents/agents/implementation_readiness.md` exist, read them first and appl
 1. Under **What this proposes**, say in 3 to 5 sentences what will be built. If you cannot, that is a blocker.
 2. List what the specification does not say and a developer would have to guess: undefined terms, missing limits, invalid
    input, contradictions between files, scenarios that cannot be tested, side effects on existing behaviour.
+   `provenance.json` weighs each scenario: "ticket", "user" and "chat" come from the user and win over the rest; "added" was
+   invented by the author. Be hardest on "added": is it needed, does it contradict or narrow what the user asked? Report a
+   user scenario only if it is unclear or cannot be tested.
    One line each: `[Blocker|Major|Nit] file, heading: what is missing`. At most 12 lines. Do not propose features.
 
 Finish with exactly one line:

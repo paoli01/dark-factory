@@ -10,6 +10,8 @@ namespace DarkFactory;
 /// </summary>
 public class Ide(Store store, Pipeline pipeline, string repo)
 {
+    readonly Store store = store;
+    readonly Pipeline pipeline = pipeline;
     string Repo => repo;
     const int MaxStopBlocks = 3;
 
@@ -73,10 +75,11 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     public static async Task Free(string repo, bool setAside) => await (await At(repo)).Free(setAside);
 
     /// <summary>« Valider la spec » dans l'interface : la même validation que `factory approve`.</summary>
-    public static async Task ApproveFromPage(string id)
+    public static async Task ApproveFromPage(string id, List<string>? accepted)
     {
-        var (ide, _) = await Reviewed(id);
+        var (ide, run) = await Reviewed(id);
         if (File.Exists(ide.Comments)) throw new FactoryException("Tes remarques attendent encore l'agent. Dis-lui de continuer dans le chat : il corrige la spec, puis tu valides.");
+        SpecReview.Accept(ide.store, ide.pipeline, run, accepted);
         await ide.Approve();
     }
 
@@ -84,7 +87,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     public static async Task CommentFromPage(string id, string comment)
     {
         if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Dis ce qu'il faut corriger dans la spec.");
-        var (ide, _) = await Reviewed(id);
+        var (ide, run) = await Reviewed(id);
+        run.UserRemarks += comment.Trim() + "\n";
+        ide.store.Save(run);
         Directory.CreateDirectory(Path.GetDirectoryName(ide.Comments)!);
         await File.AppendAllTextAsync(ide.Comments, comment.Trim() + "\n");
     }
@@ -218,7 +223,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             throw new FactoryException($"The code is already red before any change (check \"{red.Name}\"). Tell the user to repair it first, do not fix it as part of this ticket.\n{red.Detail}");
         }
         await Shell.GitOk(repo, "switch", "-c", run.Branch);
-        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.{(kind == TicketKind.NewSoftware ? "\n" + Prompts.Framing(run.Id) + Prompts.NewSoftware : "")}";
+        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.\n{Provenance.Format(run.Id)}{(kind == TicketKind.NewSoftware ? "\n" + Prompts.Framing(run.Id) + Prompts.NewSoftware : "")}{(Impact.Digest(repo) is { Length: > 0 } past ? "\n\n" + past : "")}";
     }
 
     async Task<string> Spec()
@@ -228,6 +233,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (outside.Count > 0) throw new FactoryException($"The spec step may only write under openspec/changes/{run.Id}/. Undo these changes:\n{string.Join('\n', outside)}");
         await Validate(run);
         if (run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(repo, "openspec", "changes", run.Id, "brief.md"))) throw new FactoryException(Prompts.Framing(run.Id));
+        if (Provenance.Problem(run, Path.Combine(repo, "openspec", "changes", run.Id)) is { } origin) throw new FactoryException(origin);
         // La spec vient d'être revue par l'agent : les remarques de la page sont traitées.
         File.Delete(Comments);
         // Un repo préparé avant cette étape n'a pas le relecteur.
@@ -266,8 +272,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var impact = await Impact.Of(store, pipeline, run);
         var touched = impact.Requirements.Count == 0 ? "" : "\nThis ticket changes EXISTING behaviour. Tell the user first, clearly set apart:\n"
             + string.Join('\n', impact.Requirements.Select(t => $"- {t.Kind}: \"{t.Requirement}\"{(t.Items.Count == 0 ? "" : ", proved until now by " + string.Join(", ", t.Items.SelectMany(i => i.Tests).Distinct().Select(n => $"`{n}`")))}"));
+        var added = Provenance.Added(pipeline.SpecFolder(run));
+        var extra = added.Count == 0 ? "" : "\nNobody asked for these scenarios, the agent ADDED them. List them apart, so that the user can refuse each one:\n" + string.Join('\n', added.Select(a => $"- \"{a.Scenario.Name}\": {a.Origin.Why}"));
         var gaps = run.SpecReview is { } r && Pipeline.Ready(r) == false ? "\nThe context-free reader still sees gaps. Give them to the user, they decide." : "";
-        return "The spec is ready for the user.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + touched + gaps + await SpecTurn(run);
+        return "The spec is ready for the user.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + touched + extra + gaps + await SpecTurn(run);
     }
 
     async Task<string> Approve()
@@ -390,13 +398,13 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             throw new FactoryException("The code changed after the evidence was produced, so it cannot be signed. Run `factory check` again.");
         }
         run.Signature = new(name.Length > 0 ? name : "Nom inconnu", DateTimeOffset.Now, via);
-        // Le rapport part avec la spec, dans le même dossier : la preuve suit le code.
-        await Report.Write(store, pipeline, run, pipeline.SpecFolder(run));
+        // Le rapport signé part dans le même commit que le code : la preuve le suit.
+        await Report.Write(store, pipeline, run, Path.Combine(Impact.HistoryOf(repo), run.Id));
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], repo, l => store.Log(run, "  " + l), default);
         await Shell.GitOk(repo, "add", "-A");
         await Pipeline.CommitIndex(run, repo, $"feat: {run.Title}");
         Close(run, RunStatus.Ready);
-        var report = Path.GetRelativePath(repo, Path.Combine(pipeline.SpecFolder(run)!, Report.FileName)).Replace('\\', '/');
+        var report = $".dark-factory/history/{run.Id}/{Report.FileName}";
         return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.Target} and open the pull request themselves."
             + YourTurn("step 9 of 9, open the pull request", ("Read the code", $"the diff of `{run.Branch}` against `{run.Target}`, which was not modified"), ("If it is right", $"it is for you to push: `git push -u origin {run.Branch}`, then open a pull request to `{run.Target}`. Nothing was pushed"),
                 ("Evidence", $"the signed report is in the branch: `{report}`"), ("If not", "open a new ticket with what to change"));

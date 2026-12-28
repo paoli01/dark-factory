@@ -18,6 +18,7 @@ public static class Prompts
         - Every observable behaviour is a requirement with at least one `#### Scenario:` using WHEN / THEN.
         - State concrete values for boundaries, rounding, and invalid input. No scenario may be open to interpretation.
         - Smallest change that satisfies the ticket.
+        - {Provenance.Format(r.Id).Replace("\n", "\n  ")}
         {(r.Kind == TicketKind.SafetyNet ? SafetyNet : r.Kind == TicketKind.NewSoftware ? "- " + NewSoftware + Framing(r.Id) : "")}
         {Ticket(r)}
         {(comment is null ? "" : $"\nThe change already exists. The human reviewer asks for this correction:\n<correction>\n{comment}\n</correction>\n")}
@@ -41,6 +42,8 @@ public static class Prompts
         exist, read them first and apply their REVIEW criteria, not their output format.
         Under **What this proposes**, say in 3 to 5 sentences what will be built. Then list what a developer would have to guess: undefined terms, missing limits,
         invalid input, contradictions, scenarios that cannot be tested, side effects on existing behaviour.
+        `provenance.json` weighs each scenario: "ticket", "user" and "chat" come from the user and win over the rest; "added" was invented by the author.
+        Be hardest on "added": is it needed, does it contradict or narrow what the user asked? Report a user scenario only if it is unclear or cannot be tested.
         One line each: `[Blocker|Major|Nit] file, heading: what is missing`. At most 12 lines. Do not propose features.
         Finish with exactly one line: `VERDICT: READY`, or `VERDICT: GAPS` if there is at least one Blocker or Major.
         """;

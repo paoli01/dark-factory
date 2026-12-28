@@ -46,11 +46,7 @@ public static class Project
         };
     }
 
-    /// <summary>Le rapport signé d'un ticket archivé. Le nom vient du navigateur : il doit être l'un de ceux du repo.</summary>
-    public static string? ReportOf(string repo, string ticket)
-    {
-        var archive = Path.Combine(repo, "openspec", "changes", "archive");
-        return !Directory.Exists(archive) ? null : Directory.EnumerateDirectories(archive).Where(d => Path.GetFileName(d).EndsWith("-" + ticket) || Path.GetFileName(d) == ticket)
-            .Select(d => Path.Combine(d, Report.FileName)).FirstOrDefault(File.Exists);
-    }
+    /// <summary>Le rapport signé d'un ticket. Le nom vient du navigateur : il doit être l'un de ceux du repo.</summary>
+    public static string? ReportOf(string repo, string ticket) =>
+        Impact.History(repo).Any(e => e.Ticket == ticket) && Path.Combine(Impact.HistoryOf(repo), ticket, Report.FileName) is var f && File.Exists(f) ? f : null;
 }

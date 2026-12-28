@@ -67,6 +67,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     {
         Require(run, RunStatus.AwaitingSpec);
         if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Dis ce qu'il faut corriger dans la spec.");
+        run.UserRemarks += comment + "\n";
         Start(run, ct => WriteSpec(run, comment, ct));
     }
 
@@ -229,11 +230,12 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         string? problem = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            await agent.Ask(run, cfg, "spec", Prompts.Spec(run, comment, problem), cfg.Models.Spec, false, ct);
+            await agent.Ask(run, cfg, "spec", Prompts.Spec(run, comment, problem) + "\n" + Impact.Digest(wt), cfg.Models.Spec, false, ct);
             await RestoreOutsideOpenSpec(run, wt);
             var v = await Shell.Exec(Shell.OpenSpec()!, ["validate", run.Id, "--type", "change", "--strict", "--no-interactive"], wt, l => store.Log(run, "  " + l), ct);
             if (v.Ok && run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(wt, "openspec", "changes", run.Id, "brief.md")))
                 v = new(1, Prompts.Framing(run.Id));
+            if (v.Ok && Provenance.Problem(run, Path.Combine(wt, "openspec", "changes", run.Id)) is { } origin) v = new(1, origin);
             if (v.Ok)
             {
                 Enter(run, Stage.SpecReview);
@@ -306,8 +308,8 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     async Task Finish(FactoryRun run, string wt, CancellationToken ct)
     {
         Enter(run, Stage.Publish);
-        // Le rapport part avec la spec, dans le même dossier : la preuve suit le code.
-        await Report.Write(store, this, run, SpecFolder(run));
+        // Le rapport signé part dans le même commit que le code : la preuve le suit.
+        await Report.Write(store, this, run, Path.Combine(Impact.HistoryOf(wt), run.Id));
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], wt, l => store.Log(run, "  " + l), ct);
         if (!archive.Ok) store.Log(run, "⚠ archivage OpenSpec impossible, à faire à la main avant le merge");
         await Commit(run, wt, $"feat: {run.Title}");

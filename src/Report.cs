@@ -97,6 +97,13 @@ public static class Report
             return (Id: $"R{r + 1}.{n + 1}", Spec: s, Item: item, Cited: cited, Status: status);
         })).ToList();
 
+        var origins = Provenance.Read(pipeline.SpecFolder(run));
+        string From(SpecScenario s) => Provenance.Of(origins, s) switch
+        {
+            { Source: "ticket" } o => $"<b>Ticket</b><br>« {E(o.Quote)} »", { Source: "user" } => "<b>Toi</b><br>corrigé sur la page", { Source: "chat" } o => $"<b>Toi, dans le chat</b><br>« {E(o.Quote)} », rapporté par l'agent",
+            { } o => $"<b>Ajouté par l'agent</b><br>{E(o.Why)}{(run.AcceptedAdditions.Contains(Provenance.Key(s)) ? "<br>Accepté sur la page" : run.SpecCommit != "" ? "<br>Accepté avec la spec" : "")}", _ => "",
+        };
+
         var business = rows.SelectMany(r => r.Cited.SelectMany(c => c.Runs)).Distinct().ToList();
         var technical = tests.Except(business).ToList();
         var proved = rows.Count(r => r.Status == "passed");
@@ -121,9 +128,9 @@ public static class Report
         Fact("Rapport généré le", DateTimeOffset.Now.ToString("dd/MM/yyyy à HH:mm", CultureInfo.InvariantCulture));
         h.Append("</table>");
 
-        h.Append("<h2>1. Matrice de traçabilité</h2><div class=scroll><table class=grid><thead><tr><th>Réf.</th><th>Exigence</th><th>Scénario</th><th>Design</th><th>Code</th><th>Tests</th><th>Statut</th></tr></thead><tbody>");
+        h.Append("<h2>1. Matrice de traçabilité</h2><div class=scroll><table class=grid><thead><tr><th>Réf.</th><th>Exigence</th><th>Scénario</th><th>Origine</th><th>Design</th><th>Code</th><th>Tests</th><th>Statut</th></tr></thead><tbody>");
         foreach (var r in rows)
-            h.Append($"<tr><td><a href='#{r.Id}'>{r.Id}</a></td><td>{Md(r.Spec.Requirement)}</td><td>{Md(r.Spec.Name)}</td><td>{Md(r.Item?.Design)}</td><td>{string.Join("<br>", (r.Item?.Code ?? []).Select(c => $"<code>{E(c)}</code>"))}</td>"
+            h.Append($"<tr><td><a href='#{r.Id}'>{r.Id}</a></td><td>{Md(r.Spec.Requirement)}</td><td>{Md(r.Spec.Name)}</td><td>{From(r.Spec)}</td><td>{Md(r.Item?.Design)}</td><td>{string.Join("<br>", (r.Item?.Code ?? []).Select(c => $"<code>{E(c)}</code>"))}</td>"
                 + $"<td>{string.Join("<br>", r.Cited.Select(c => $"<code>{E(Short(c.Name))}</code>{(c.Runs.Count > 1 ? $" ({c.Runs.Count} cas)" : "")}"))}</td><td>{Badge(r.Status)}</td></tr>");
         h.Append("</tbody></table></div>");
 
@@ -195,6 +202,7 @@ public static class Report
             : "<p>Pas encore signé.</p>");
         h.Append("<h2>Ce que ce rapport prouve</h2><ul><li>Les résultats des tests sont relevés par l'usine dans la sortie de l'outil de test, pas recopiés par l'agent.</li>"
             + "<li>Le lien entre un scénario et ses tests est déclaré par l'agent. L'usine vérifie que chaque test cité existe et passe. Qu'il prouve bien le scénario relève de la revue, puis de toi.</li>"
+            + "<li>L'origine de chaque scénario est déclarée par l'agent. Une phrase attribuée au ticket y a été retrouvée par l'usine ; qu'elle justifie bien le scénario relève de la revue et de toi. Ce qui est dit venir du chat n'est pas vérifié.</li>"
             + "<li>Les textes « Design » et les commandes de test manuel viennent de l'agent et ne sont pas vérifiés.</li>"
             + "<li>La signature est une déclaration enregistrée par l'usine puis figée dans le commit. Ce n'est pas une signature électronique certifiée.</li>"
             + "<li>Seules les exigences de ce ticket sont couvertes.</li></ul></body></html>");
@@ -203,8 +211,10 @@ public static class Report
         await File.WriteAllTextAsync(PathOf(store, run), html);
         if (copyTo is not null)
         {
+            Directory.CreateDirectory(copyTo);
             await File.WriteAllTextAsync(Path.Combine(copyTo, FileName), html);
-            var evidence = new Evidence(run.Id, run.Title, DateTimeOffset.Now, run.Signature?.Name, [.. rows.Select(r => new EvidenceItem(r.Spec.Requirement, r.Spec.Name, [.. r.Cited.SelectMany(c => c.Runs.Count > 0 ? c.Runs.Select(t => t.Name) : [c.Name]).Distinct()]))]);
+            if (pipeline.SpecFolder(run) is { } from && File.Exists(Path.Combine(from, Provenance.FileName))) File.Copy(Path.Combine(from, Provenance.FileName), Path.Combine(copyTo, Provenance.FileName), true);
+            var evidence = new Evidence(run.Id, run.Title, DateTimeOffset.Now, run.Signature?.Name, [.. rows.Select(r => new EvidenceItem(r.Spec.Requirement, r.Spec.Name, [.. r.Cited.SelectMany(c => c.Runs.Count > 0 ? c.Runs.Select(t => t.Name) : [c.Name]).Distinct()], Provenance.Of(origins, r.Spec)?.Source, Provenance.Of(origins, r.Spec)?.Quote))]);
             await File.WriteAllTextAsync(Path.Combine(copyTo, Impact.EvidenceFile), JsonSerializer.Serialize(evidence, Json.Options));
         }
 
