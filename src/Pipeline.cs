@@ -412,6 +412,9 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     static string Normalize(string s) => s.Replace("\r\n", "\n").Trim();
 
+    /// <summary>What is wrong, without the instructions to the agent that follow.</summary>
+    public static string Cause(Check c) => c.Detail.Split("\n\n")[0].Trim();
+
     public static string? Red(Iteration it)
     {
         var red = it.Checks.Where(c => !c.Ok).ToList();

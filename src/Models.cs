@@ -120,8 +120,10 @@ public class FactoryRun
     public List<string> AcceptedAdditions { get; set; } = [];
     /// <summary>The times the human refused the evidence and sent it back.</summary>
     public List<Return> Returns { get; set; } = [];
-    /// <summary>Sending it back gives the agent all its iterations again.</summary>
-    public int RedsSinceReturn => Iterations.Count(i => !i.Green && i.StartedAt > (Returns.LastOrDefault()?.At ?? DateTimeOffset.MinValue));
+    /// <summary>IDE mode: the times the user let a stuck agent try again, with their hint, possibly empty.</summary>
+    public List<Return> Resumes { get; set; } = [];
+    /// <summary>Sending it back, or resuming, gives the agent all its iterations again. The earlier ones stay in the report.</summary>
+    public int RedsSinceReturn => Iterations.Count(i => !i.Green && i.StartedAt > (Returns.LastOrDefault()?.At ?? DateTimeOffset.MinValue) && i.StartedAt > (Resumes.LastOrDefault()?.At ?? DateTimeOffset.MinValue));
     public string Branch => $"factory/{Id}";
 }
 

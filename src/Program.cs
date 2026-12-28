@@ -147,6 +147,7 @@ app.MapPost("/api/review/{id}/return", async (string id, Feedback c) =>
     if (store.Get(id) is { } run) pipeline.Return(run, c.Comment); else await Ide.ReturnFromPage(id, c.Comment);
     return Results.NoContent();
 });
+app.MapPost("/api/review/{id}/resume", async (string id, Feedback c) => { await Ide.ResumeFromPage(id, c.Comment ?? ""); return Results.NoContent(); });
 app.MapPost("/api/review/{id}/comment", async (string id, Feedback c) => { await Ide.CommentFromPage(id, c.Comment); return Results.NoContent(); });
 app.MapGet("/api/runs/{id}/diff", async (string id) => store.Get(id) is { } r ? Results.Text(await pipeline.Diff(r)) : Results.NotFound());
 app.MapGet("/api/runs/{id}/log", (string id) =>

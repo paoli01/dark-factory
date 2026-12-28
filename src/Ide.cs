@@ -41,7 +41,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
                 "finish" => await ide.Finish(),
                 "sign" => await ide.Sign((await Shell.Git(ide.Repo, "config", "user.name")).Output.Trim(), "the chat, command authorized by the user"),
                 "return" => await ide.Return(string.Join(' ', args.Skip(1))),
-                "resume" => await ide.Resume(),
+                "resume" => await ide.Resume(string.Join(' ', args.Skip(1))),
                 "stop" => await ide.Stop(),
                 "hook-stop" => await ide.HookStop(),
                 _ => await ide.Status(),
@@ -112,6 +112,15 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     {
         if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Say what is wrong with the evidence.");
         await (await Reviewed(id, RunStatus.AwaitingProof)).Item1.Return(reason);
+    }
+
+    /// <summary>The agent is stuck: the user lets it try again, with a hint if they have one.</summary>
+    public static async Task ResumeFromPage(string id, string hint)
+    {
+        var run = new Store("ide").Get(id) ?? throw new FactoryException("Ticket not found.");
+        var ide = await At(run.Repo);
+        if ((await ide.Current())?.Id != id) throw new FactoryException($"The repository is no longer on the branch of this ticket. Run `git switch {run.Branch}`, then try again.");
+        await ide.Resume(hint);
     }
 
     static async Task<(Ide, FactoryRun)> Reviewed(string id, RunStatus waiting = RunStatus.AwaitingSpec)
@@ -319,7 +328,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     static string CodeStep(FactoryRun run) =>
         $"read these files of `openspec/changes/{run.Id}/` once: `specs/*/spec.md`, `test-plan.json`, `tasks.md`. They replace the ticket, the spec guide, the brief, the proposal, the history and the chat before the approval: do not read those again. "
         + (run.Kind == TicketKind.NewSoftware && run.Iterations.Count == 0 ? "The software is new: there is no code of its own to analyse, only the starting skeleton. " : "In the code, read only what the spec touches. ")
-        + "Then implement it with one test per scenario in new test files, tick tasks.md, and run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
+        + "Existing tests and everything under `openspec/` except tasks.md are locked: never change or delete them. Then implement it with one test per scenario in new test files, tick tasks.md, and run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
 
     async Task<string> Check()
     {
@@ -356,10 +365,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             {
                 Close(run, RunStatus.Failed);
                 return $"{summary}\n\n{red}\n\nRED {cfg.MaxIterations} times. Stop now. Explain to the user what still fails and what you tried. Only they can decide to run `factory resume`."
-                    + YourTurn("the factory is stuck", ("To do", "read what still fails above"), ("To try again", "reply with a hint, or \"resume\""), ("To give up", "reply \"stop\". The code stays on its branch"));
+                    + YourTurn("the factory is stuck", ("To do", "read what still fails above, or on the page"), ("To try again", "write a hint on the page and click \"Try again\", or reply here with a hint or \"resume\""), ("To give up", "reply \"stop\". The code stays on its branch"));
             }
             store.Save(run);
-            return $"{summary}\n\n{red}\n\nRED ({run.RedsSinceReturn} of {cfg.MaxIterations}).\nNext: fix the cause, then run `factory check` again.";
+            return $"{summary}\n\n{red}\n\nRED ({run.RedsSinceReturn} of {cfg.MaxIterations}).\nNext: fix every cause above in one go. A test renamed or replaced must be renamed in .factory/trace.json too. Then run `factory check` again.";
         }
         run.Stage = Stage.Review;
         var dir = Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName;
@@ -451,17 +460,24 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         return $"{exe}\nTell the user how to try it where Docker is installed: `docker build -t {image} .` then `docker run --rm {(port is null ? "" : $"-p {port}:{port} ")}{image}`{(port is null ? "" : $", and open http://localhost:{port}")}.";
     }
 
-    async Task<string> Resume()
+    async Task<string> Resume(string hint)
     {
         var run = await Current();
         if (run is not { Status: RunStatus.Failed or RunStatus.Stopped } || run.SpecCommit == "") throw new FactoryException("Nothing to resume on this branch.");
-        run.Iterations.Clear();
+        // The failed passes stay: the evidence must show the round trips.
+        run.Resumes.Add(new(hint.Trim(), DateTimeOffset.Now));
+        run.StopBlocks = 0;
         run.Status = RunStatus.Running;
         run.Stage = Stage.Code;
         run.FinishedAt = null;
         store.Save(run);
-        return "Resumed. Next: fix the cause of the last failure, then run `factory check`.";
+        return "Resumed.\nNext: " + (LastRed(run) ?? CodeStep(run));
     }
+
+    /// <summary>What still fails, word for word: a new chat has not seen it, and running the check only to see it would cost a round.</summary>
+    static string? LastRed(FactoryRun run) => run.Iterations.LastOrDefault() is { Green: false } last && Pipeline.Red(last) is { } red
+        ? $"the last check is red. Fix ALL of this in one go, then run `factory check`.\n\n{red}\n\n" + (run.Returns.LastOrDefault() is { } r ? $"The user had refused the evidence, their remark still holds: {r.Reason}\n\n" : "") + (run.Resumes.LastOrDefault() is { Reason: not "" } x ? $"The user's hint: {x.Reason}\n\n" : "") + "If you do not have the context of this ticket, " + CodeStep(run)
+        : null;
 
     async Task<string> Stop()
     {
@@ -484,8 +500,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
             (_, Stage.Review) => "call the custom agent named exactly `Dark Factory Review` as a sub-agent, not `Dark Factory`, save its answer to .factory/review.md, then run `factory finish`.",
             (_, Stage.Sign) => "wait for the user: `factory sign` if they sign the evidence, `factory return <their remark>` if they refuse it." + await ProofTurn(run),
+            // After a refusal the last check is still the green one: a red one is more recent than the remark.
+            _ when LastRed(run) is { } red => red,
             _ when File.Exists(Refusal) => $"{Prompts.Returned}{(await File.ReadAllTextAsync(Refusal)).Trim()}\n\nIf you do not have the context of this ticket, {CodeStep(run)}",
-            _ when run.Iterations.LastOrDefault() is { Green: false } => "the last check is red. Run `factory check` to see why, fix the cause and run it again. If you do not have the context of this ticket, " + CodeStep(run),
             _ => "the spec is approved and frozen. If you have just started, " + CodeStep(run),
         };
         return $"Ticket {run.Id}: {run.Title}\nStatus: {run.Status}, step: {run.Stage}, checks run: {run.Iterations.Count}\nNext: {next}";

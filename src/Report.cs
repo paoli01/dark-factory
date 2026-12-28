@@ -218,8 +218,9 @@ public static class Report
 
         h.Append("<h2>9. Check passes</h2><table class=grid><thead><tr><th>Pass</th><th>Time</th><th>Checks</th></tr></thead><tbody>");
         foreach (var i in run.Iterations)
-            h.Append($"<tr><td>{i.Number}</td><td>{i.StartedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)}</td><td>{string.Join("<br>", i.Checks.Select(c => $"{(c.Ok ? "✔" : "✘")} {E(c.Name)}{(c.Seconds > 0 ? $" <small>{Sec(c.Seconds)}</small>" : "")}"))}</td></tr>");
+            h.Append($"<tr><td>{i.Number}</td><td>{i.StartedAt.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)}</td><td>{string.Join("<br>", i.Checks.Select(c => $"{(c.Ok ? "✔" : "✘")} {E(c.Name)}{(c.Seconds > 0 ? $" <small>{Sec(c.Seconds)}</small>" : "")}{(c.Ok || Pipeline.Cause(c) is "" ? "" : $"<pre>{E(Pipeline.Cause(c))}</pre>")}"))}</td></tr>");
         h.Append("</tbody></table>");
+        if (run.Resumes.Count > 0) h.Append("<p>The agent was stuck, and the user let it try again:</p><ul>" + string.Concat(run.Resumes.Select(x => $"<li>{When(x.At)}{(x.Reason == "" ? "" : $" : {E(x.Reason)}")}</li>")) + "</ul>");
         if (last is not null && !last.Green && Pipeline.Red(last) is { } red) h.Append($"<h3>Last failure</h3><pre>{E(red)}</pre>");
         if (run.Stage is Stage.Sign or Stage.Publish && run.ReviewSummary is { Length: > 0 } review) h.Append($"<h3>Independent review</h3><pre>{E(review)}</pre>");
 

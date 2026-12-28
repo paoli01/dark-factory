@@ -95,9 +95,12 @@ public static class Trace
                     else if (runs.Any(r => r.Outcome != "passed")) bad.Add($"{at}: the test \"{t}\" did not pass.");
                 }
             }
+        // Without the real names, the agent guesses and burns a round each time.
+        if (bad.Any(b => b.EndsWith("did not run.")))
+            bad = [.. bad.Take(30), "The tests that ran, to cite exactly as written here:\n" + string.Join('\n', results.Select(r => "- " + Regex.Match(r.Name, @"^[^(\[]*").Value.Trim()).Distinct().Take(80))];
         // A tool that does not name its tests does not block the ticket, but the report says so.
         var name = results.Count == 0 ? "traceability (this test tool does not name its tests, links not verified)" : "traceability";
-        return new(name, bad.Count == 0, 0, bad.Count == 0 ? "" : string.Join('\n', bad.Take(30)) + "\n\n" + Format);
+        return new(name, bad.Count == 0, 0, bad.Count == 0 ? "" : string.Join('\n', bad.Take(31)) + "\n\n" + Format);
     }
 
     static bool Exists(string repo, string cited)
