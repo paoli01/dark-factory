@@ -2,15 +2,15 @@ using System.Text.Json;
 
 namespace DarkFactory;
 
-/// <summary>Le risque d'un scénario et la façon de le tester. Probability et Impact de 1 à 3 ; leur produit, le score, est calculé par l'usine.</summary>
+/// <summary>The risk of a scenario and how to test it. Probability and Impact from 1 to 3; their product, the score, is computed by the factory.</summary>
 public record PlanItem(string Requirement, string Scenario, int Probability, int Impact, string? Priority, string? Level, string? Why, string? Mitigation)
 {
     public int Score => Probability * Impact;
 }
 
 /// <summary>
-/// Le plan de test par le risque, écrit avec la spec et donc validé avec elle. Échelles, priorités et niveaux viennent de
-/// BMAD Test Architect (bmad-tea-test-design). L'agent juge, l'usine calcule le score et refuse un plan incomplet ou incohérent.
+/// The risk-based test plan, written with the spec and therefore approved with it. Scales, priorities and levels come from
+/// BMAD Test Architect (bmad-tea-test-design). The agent judges, the factory computes the score and rejects an incomplete or inconsistent plan.
 /// </summary>
 public static class TestPlan
 {
@@ -42,7 +42,7 @@ public static class TestPlan
     static string Key(PlanItem p) => Provenance.Key(new(p.Requirement ?? "", "", p.Scenario ?? "", []));
     public static PlanItem? Of(List<PlanItem> all, SpecScenario s) => all.FirstOrDefault(p => Key(p) == Provenance.Key(s));
 
-    /// <summary>Ce qui manque ou se contredit, null si le plan tient.</summary>
+    /// <summary>What is missing or contradictory, null if the plan holds.</summary>
     public static string? Problem(string id, string folder)
     {
         var spec = Trace.Scenarios(folder);
@@ -70,7 +70,7 @@ public static class TestPlan
         return [.. Trace.Scenarios(folder).Select(s => (s, Of(all, s))).Where(x => x.Item2 is { Score: >= 6 }).Select(x => (x.s, x.Item2!)).OrderByDescending(x => x.Item2.Score)];
     }
 
-    /// <summary>L'utilisateur a renommé un scénario sur la page : son risque le suit. La page n'en ajoute ni n'en retire.</summary>
+    /// <summary>The user renamed a scenario on the page: its risk follows it. The page neither adds nor removes any.</summary>
     public static void Rename(string folder, List<SpecScenario> before)
     {
         var after = Trace.Scenarios(folder);

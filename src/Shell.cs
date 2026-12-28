@@ -9,7 +9,7 @@ public record ExecResult(int Code, string Output)
     public bool Ok => Code == 0;
 }
 
-/// <summary>Un exécutable résolu, avec ses arguments de tête (ex. node + script).</summary>
+/// <summary>A resolved executable, with its leading arguments (e.g. node + script).</summary>
 public record Tool(string File, string[] Head);
 
 public static class Shell
@@ -25,7 +25,7 @@ public static class Shell
         return r.Ok ? r.Output.Trim() : throw new FactoryException($"git {string.Join(' ', args)} : {r.Output.Trim()}");
     }
 
-    /// <summary>Commande écrite par l'utilisateur dans factory.json : passe par le shell du système.</summary>
+    /// <summary>Command written by the user in factory.json: goes through the system shell.</summary>
     public static Task<ExecResult> Command(string command, string cwd, Action<string>? log, CancellationToken ct, string? stdin = null,
         IReadOnlyDictionary<string, string>? env = null)
     {
@@ -55,7 +55,7 @@ public static class Shell
         psi.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         psi.Environment["DOTNET_NOLOGO"] = "1";
         psi.Environment["OPENSPEC_TELEMETRY"] = "0";
-        // Sans cela, des nœuds MSBuild survivent et gardent des DLL du worktree verrouillées sous Windows.
+        // Without this, MSBuild nodes survive and keep worktree DLLs locked on Windows.
         psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
 
         var sb = new StringBuilder();
@@ -69,7 +69,7 @@ public static class Shell
         p.OutputDataReceived += OnLine;
         p.ErrorDataReceived += OnLine;
         try { p.Start(); }
-        catch (System.ComponentModel.Win32Exception ex) { return new(127, $"{psi.FileName} : {ex.Message}"); }
+        catch (System.ComponentModel.Win32Exception ex) { return new(127, $"{psi.FileName}: {ex.Message}"); }
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         try
@@ -77,7 +77,7 @@ public static class Shell
             if (stdin is not null) await p.StandardInput.WriteAsync(stdin);
             p.StandardInput.Close();
         }
-        catch (IOException) { /* le process s'est terminé sans lire son entrée */ }
+        catch (IOException) { /* the process ended without reading its input */ }
 
         try { await p.WaitForExitAsync(ct); }
         catch (OperationCanceledException)
@@ -89,15 +89,15 @@ public static class Shell
     }
 
     /// <summary>
-    /// Trouve un CLI installé via npm ou winget. Les shims .cmd de npm sont contournés (node + script) :
-    /// passer des arguments arbitraires à un .cmd casse le quoting sous Windows.
+    /// Finds a CLI installed through npm or winget. npm's .cmd shims are bypassed (node + script):
+    /// passing arbitrary arguments to a .cmd breaks quoting on Windows.
     /// </summary>
     public static Tool? FindNpmTool(string name, string package)
     {
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         foreach (var dir in dirs)
         {
-            // VS Code y pose un faux « copilot » qui propose seulement d'installer le vrai.
+            // VS Code puts a fake "copilot" there that only offers to install the real one.
             if (dir.Contains("globalStorage", StringComparison.OrdinalIgnoreCase)) continue;
             if (!Win)
             {
@@ -113,7 +113,7 @@ public static class Shell
             var bin = doc.RootElement.GetProperty("bin");
             var script = bin.ValueKind == JsonValueKind.String ? bin.GetString() : bin.GetProperty(name).GetString();
             var target = Path.GetFullPath(Path.Combine(root, script!));
-            // Claude Code publie un binaire natif, les autres un script node.
+            // Claude Code publishes a native binary, the others a node script.
             return target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? new(target, []) : new("node", [target]);
         }
         return null;

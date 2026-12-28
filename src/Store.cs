@@ -6,7 +6,7 @@ namespace DarkFactory;
 
 public record Event(string RunId, string Type, string Data);
 
-/// <summary>État sur disque (~/.dark-factory) : pas de base, tout est lisible et supprimable à la main.</summary>
+/// <summary>State on disk (~/.dark-factory): no database, everything can be read and deleted by hand.</summary>
 public class Store
 {
     readonly ConcurrentDictionary<string, FactoryRun> _runs = new();
@@ -19,7 +19,7 @@ public class Store
 
     readonly string _area;
 
-    /// <summary>area : « runs » pour les tickets de l'interface, « ide » pour ceux du chat, qui vivent dans le repo ouvert.</summary>
+    /// <summary>area: "runs" for tickets from the interface, "ide" for those from the chat, which live in the open repo.</summary>
     public Store(string area = "runs")
     {
         _area = area;
@@ -31,7 +31,7 @@ public class Store
             if (area == "runs" && run.Status is (RunStatus.Running or RunStatus.Queued))
             {
                 run.Status = RunStatus.Stopped;
-                run.Error = "Interrompu par l'arrêt de l'application.";
+                run.Error = "Interrupted when the application stopped.";
                 Save(run);
             }
         }

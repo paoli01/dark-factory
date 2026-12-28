@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DarkFactory;
 
-/// <summary>Le projet de bout en bout, lu dans le repo et dans l'état de l'usine. Rien n'est stocké en plus : le Markdown et les preuves commitées font foi.</summary>
+/// <summary>The project end to end, read from the repo and the factory state. Nothing more is stored: the Markdown and the committed evidence are authoritative.</summary>
 public static class Project
 {
     static string Key(string s) => s.Replace("`", "").Trim().ToLowerInvariant();
@@ -14,7 +14,7 @@ public static class Project
         var history = Impact.History(repo);
         var (last, tests) = (runs.FirstOrDefault(), new List<TestResult>());
         SecurityReport? security = null;
-        // Le dernier contrôle qui a parlé ; à défaut, la base relevée à l'ouverture du ticket : c'est l'existant.
+        // The last check that reported results; failing that, the baseline taken when the ticket opened: the existing software.
         foreach (var (s, r) in runs)
         {
             if (tests.Count == 0) tests = await Report.Tests(s, r);
@@ -46,7 +46,7 @@ public static class Project
         };
     }
 
-    /// <summary>Le rapport signé d'un ticket. Le nom vient du navigateur : il doit être l'un de ceux du repo.</summary>
+    /// <summary>The signed report of a ticket. The name comes from the browser: it must be one of those in the repo.</summary>
     public static string? ReportOf(string repo, string ticket) =>
         Impact.History(repo).Any(e => e.Ticket == ticket) && Path.Combine(Impact.HistoryOf(repo), ticket, Report.FileName) is var f && File.Exists(f) ? f : null;
 }

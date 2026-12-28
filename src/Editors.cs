@@ -2,11 +2,11 @@ using System.Diagnostics;
 
 namespace DarkFactory;
 
-/// <summary>Chat : la commande qui sait envoyer un premier message au chat (« code chat »).</summary>
+/// <summary>Chat: the command that can send a first message to the chat ("code chat").</summary>
 public record Editor(string Id, string Label, string Path, string Note = "", string? Chat = null);
 public record OpenRequest(string Editor, string Repo, string? Prompt = null);
 
-/// <summary>Les IDE présents sur le poste, proposés une fois le repo prêt.</summary>
+/// <summary>The IDEs found on this machine, offered once the repo is ready.</summary>
 public static class Editors
 {
     const string Folder = "folder";
@@ -22,41 +22,41 @@ public static class Editors
 
         Code("vscode", "VS Code", "Microsoft VS Code", "Code.exe", "code");
         Code("vscode-insiders", "VS Code Insiders", "Microsoft VS Code Insiders", "Code - Insiders.exe", "code-insiders");
-        Add("vs", "Visual Studio 2026", await VisualStudio(), "agents pris en charge, garde-fous automatiques non garantis");
-        Add("rider", "Rider", Rider(), "agents et garde-fous non vérifiés");
-        // Pour tout autre IDE : le dossier, à ouvrir soi-même.
-        if (OperatingSystem.IsWindows()) Add(Folder, "Un autre IDE", "explorer.exe", "ouvre le dossier dans l'Explorateur");
+        Add("vs", "Visual Studio 2026", await VisualStudio(), "agents supported, automatic guardrails not guaranteed");
+        Add("rider", "Rider", Rider(), "agents and guardrails not verified");
+        // For any other IDE: the folder, to open yourself.
+        if (OperatingSystem.IsWindows()) Add(Folder, "Another IDE", "explorer.exe", "opens the folder in Explorer");
         return found;
     }
 
-    /// <summary>true : le premier message est parti dans le chat. false : l'IDE est ouvert, le message reste à coller.</summary>
+    /// <summary>true: the first message went to the chat. false: the IDE is open, the message still has to be pasted.</summary>
     public static async Task<bool> Open(string id, string repo, string? prompt)
     {
-        var editor = (await Find()).FirstOrDefault(e => e.Id == id) ?? throw new FactoryException("Cet IDE est introuvable sur ce poste.");
+        var editor = (await Find()).FirstOrDefault(e => e.Id == id) ?? throw new FactoryException("This IDE was not found on this machine.");
         if (prompt is not null && editor.Chat is not null)
         {
-            // Le message traverse code.cmd, donc cmd.exe : rien qui y ait un sens.
-            if (prompt.IndexOfAny(['"', '%', '&', '|', '<', '>', '^', '!', '\r', '\n']) >= 0) throw new FactoryException("Message refusé.");
+            // The message goes through code.cmd, so cmd.exe: nothing that has a meaning there.
+            if (prompt.IndexOfAny(['"', '%', '&', '|', '<', '>', '^', '!', '\r', '\n']) >= 0) throw new FactoryException("Message rejected.");
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             try
             {
-                // --mode seul ne suffit pas : dans une fenêtre neuve, VS Code envoie avant d'avoir chargé les agents du repo,
-                // et le message part à l'agent par défaut. Le fichier de prompt, lui, impose le sien au moment de l'envoi.
+                // --mode alone is not enough: in a new window, VS Code sends before it has loaded the agents of the repo,
+                // and the message goes to the default agent. The prompt file imposes its own agent when the message is sent.
                 if (File.Exists(Path.Combine(repo, ".github", "prompts", "dark-factory.prompt.md"))) prompt = "/dark-factory " + prompt;
                 var sent = await Shell.Exec(new(editor.Chat, []), ["chat", "--mode", "Dark Factory", prompt], repo, null, stop.Token);
                 if (sent.Ok) return true;
             }
-            catch (OperationCanceledException) { return true; } // la commande reste parfois attachée à la fenêtre qu'elle a ouverte
+            catch (OperationCanceledException) { return true; } // the command sometimes stays attached to the window it opened
         }
-        // Visual Studio et Rider travaillent sur une solution quand il y en a une.
+        // Visual Studio and Rider work on a solution when there is one.
         var target = id is "vs" or "rider"
             ? Directory.EnumerateFiles(repo).FirstOrDefault(f => Path.GetExtension(f).ToLowerInvariant() is ".slnx" or ".sln") ?? repo
             : repo;
-        // UseShellExecute : l'IDE vit sa vie, il ne dépend pas de l'usine.
+        // UseShellExecute: the IDE lives its own life, it does not depend on the factory.
         var psi = new ProcessStartInfo { FileName = editor.Path, UseShellExecute = true, WorkingDirectory = repo };
         psi.ArgumentList.Add(target);
         try { Process.Start(psi); return false; }
-        catch (System.ComponentModel.Win32Exception ex) { throw new FactoryException($"{editor.Label} ne s'est pas ouvert : {ex.Message}"); }
+        catch (System.ComponentModel.Win32Exception ex) { throw new FactoryException($"{editor.Label} did not open: {ex.Message}"); }
     }
 
     static string Special(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
@@ -68,7 +68,7 @@ public static class Editors
             string[] roots = [Path.Combine(Special(Environment.SpecialFolder.LocalApplicationData), "Programs"), Special(Environment.SpecialFolder.ProgramFiles)];
             if (roots.Select(r => Path.Combine(r, windowsPath)).FirstOrDefault(File.Exists) is { } exe) return exe;
         }
-        // Installation ailleurs : la commande posée dans le PATH.
+        // Installed elsewhere: the command placed in the PATH.
         var name = OperatingSystem.IsWindows() ? command + ".cmd" : command;
         return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists);
@@ -81,7 +81,7 @@ public static class Editors
         return File.Exists(cmd) ? cmd : null;
     }
 
-    /// <summary>18 = Visual Studio 2026. Les versions d'avant ne lisent pas les agents du repo.</summary>
+    /// <summary>18 = Visual Studio 2026. Earlier versions do not read the agents of the repo.</summary>
     static async Task<string?> VisualStudio()
     {
         var vswhere = Path.Combine(Special(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");

@@ -3,6 +3,6 @@
 *.cmd text eol=crlf
 *.sh text eol=lf
 
-# Copies conformes de BMAD et EGM, sans conversion de fins de ligne.
+# Exact copies of BMAD and EGM, without line ending conversion.
 bmad/** -text
 egm/** -text

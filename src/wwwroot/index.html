@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -34,7 +34,7 @@ h1{font-size:23px;line-height:1.25;font-weight:600;margin:0 0 4px;text-wrap:bala
 h2{font-size:16px;font-weight:600;margin:28px 0 8px}
 .meta{color:var(--dim);font-size:13.5px;overflow-wrap:anywhere}
 .head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
-/* la ligne de production */
+/* the production line */
 .track{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));margin:26px 0;padding:0;list-style:none}
 .track li{position:relative;text-align:center;font-size:13px;color:var(--dim)}
 .track li::before{content:"";position:absolute;top:10px;left:-50%;width:100%;height:2px;background:var(--line)}
@@ -108,7 +108,7 @@ code{font-family:var(--mono);font-size:.92em}pre.code{height:auto;min-height:0;b
 </style>
 </head>
 <body>
-<header><b>Dark Factory</b><button id="engine"></button><button id="project">Projet</button><button id="new">Nouveau ticket</button></header>
+<header><b>Dark Factory</b><button id="engine"></button><button id="project">Project</button><button id="new">New ticket</button></header>
 <nav id="runs" aria-label="Tickets"></nav>
 <main id="main"></main>
 <dialog id="editors"></dialog>
@@ -116,13 +116,13 @@ code{font-family:var(--mono);font-size:.92em}pre.code{height:auto;min-height:0;b
 <script>
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const STAGES=[['Prepare','Base verte'],['Spec','Spec'],['SpecReview','Spec relue'],['Approve','Ta validation'],['Code','Code'],['Sensors','Capteurs'],['Holdout','Holdout'],['Review','Revue'],['Sign','Preuves signées'],['Publish','Ta PR']];
-const STATUS={Queued:['En file','run'],Running:['En cours','run'],AwaitingSpec:['Spec à valider','wait'],AwaitingProof:['Preuves à signer','wait'],Ready:['Prêt à publier','ok'],Published:['PR ouverte','ok'],Failed:['Échec',"bad"],Stopped:['Arrêté','bad']};
+const STAGES=[['Prepare','Green baseline'],['Spec','Spec'],['SpecReview','Spec reviewed'],['Approve','Your approval'],['Code','Code'],['Sensors','Sensors'],['Holdout','Holdout'],['Review','Review'],['Sign','Evidence signed'],['Publish','Your PR']];
+const STATUS={Queued:['Queued','run'],Running:['Running','run'],AwaitingSpec:['Spec to approve','wait'],AwaitingProof:['Evidence to sign','wait'],Ready:['Ready to publish','ok'],Published:['PR open','ok'],Failed:['Failed',"bad"],Stopped:['Stopped','bad']};
 let state={runs:[],repos:[],engines:[],setup:{}},current=null,tab='log',tabReq=0;
 
 async function api(path,body){
   const r=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Dark-Factory':'1'},body:JSON.stringify(body)});
-  if(!r.ok){const e=await r.json().catch(()=>({error:'Erreur '+r.status}));throw new Error(e.error)}
+  if(!r.ok){const e=await r.json().catch(()=>({error:'Error '+r.status}));throw new Error(e.error)}
   return r.headers.get('content-type')?.includes('json')?r.json():r.text();
 }
 let toastTimer;
@@ -130,45 +130,45 @@ function toast(m){$('#toast').textContent=m;$('#toast').hidden=false;clearTimeou
 async function act(btn,fn){btn.disabled=true;try{await fn()}catch(e){toast(e.message)}finally{btn.disabled=false}}
 
 function nav(){
-  $('#runs').innerHTML=(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot ${STATUS[c.status][1]}"></span>${STATUS[c.status][0]}</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length?'':'<p class="meta">Aucun ticket.</p>'));
+  $('#runs').innerHTML=(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot ${STATUS[c.status][1]}"></span>${STATUS[c.status][0]}</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length?'':'<p class="meta">No ticket.</p>'));
 }
 $('#runs').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.chat?review(b.dataset.chat).catch(x=>toast(x.message)):open(b.dataset.id)};
 $('#new').onclick=()=>{current=reviewing=null;nav();state.setup.running?(state.setup.asked?waiting():install()):form()};
 $('#project').onclick=()=>{current=reviewing=null;nav();project().catch(e=>toast(e.message))};
 $('#engine').onclick=()=>{current=reviewing=null;nav();install()};
-const IDE={id:'ide',label:'Copilot dans l’IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
+const IDE={id:'ide',label:'Copilot in the IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
 const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
 
 async function chooseEditor(repo,prompt){
   const d=$('#editors');if(!repo||d.open)return;
   const list=await api('editors');
-  d.innerHTML=`<h2>Ouvrir le projet</h2><p class="meta">${esc(repo)}</p>
-  ${list.map(e=>`<button type="button" data-editor="${esc(e.id)}"><b>${esc(e.label)}</b>${prompt||e.note?`<small>${esc(prompt?(e.chat?'ouvre le projet et envoie le premier message au chat':'ouvre le projet, le message est à coller')+(e.note?'. '+e.note:''):e.note)}</small>`:''}</button>`).join('')||'<p>Aucun IDE trouvé sur ce poste. Ouvre ce dossier dans le tien.</p>'}
-  <button type="button" data-close>Ne rien ouvrir</button>`;
+  d.innerHTML=`<h2>Open the project</h2><p class="meta">${esc(repo)}</p>
+  ${list.map(e=>`<button type="button" data-editor="${esc(e.id)}"><b>${esc(e.label)}</b>${prompt||e.note?`<small>${esc(prompt?(e.chat?'opens the project and sends the first message to the chat':'opens the project, you paste the message')+(e.note?'. '+e.note:''):e.note)}</small>`:''}</button>`).join('')||'<p>No IDE found on this machine. Open this folder in yours.</p>'}
+  <button type="button" data-close>Open nothing</button>`;
   d.onclick=e=>{const b=e.target.closest('button');if(!b)return;if('close' in b.dataset)return d.close();
-    act(b,async()=>{const {sent}=await api('open',{editor:b.dataset.editor,repo,prompt});d.close();if($('#sent'))$('#sent').textContent=sent?'Envoyé. VS Code va peut-être demander si tu fais confiance au dossier : accepte, le message part ensuite.':'Projet ouvert. Colle le message dans le chat, avec l’agent « Dark Factory ».'})};
+    act(b,async()=>{const {sent}=await api('open',{editor:b.dataset.editor,repo,prompt});d.close();if($('#sent'))$('#sent').textContent=sent?'Sent. VS Code may ask whether you trust the folder: accept, the message goes out afterwards.':'Project open. Paste the message in the chat, with the “Dark Factory” agent.'})};
   d.showModal();
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)chooseEditor(b.dataset.open,$('#prompt')?.textContent).catch(x=>toast(x.message))});
 
 function install(){
   const s=state.setup,cur=s.engine||state.engine||'';
-  $('#main').innerHTML=`<h1>Installation</h1><p class="meta">Choisis l'agent qui écrira le code et clique. Tout le reste s'installe seul, puis tu écris ton premier ticket.</p>
-  <form id="setup"><fieldset class="pick"><legend>Agent</legend>${[...state.engines,IDE].map(e=>`<label><input type="radio" name="engine" value="${e.id}" ${e.id===cur?'checked':''}><b>${esc(e.label)}</b><small>${e.ide?'VS Code ou Visual Studio, sans CLI':e.installed?'installé':'à installer'}${e.hasKey?', clé enregistrée':''}</small></label>`).join('')}</fieldset>
-  <label id="keyrow"><span>Clé API, si tu n'as pas d'abonnement</span><input type="password" name="key" autocomplete="off" spellcheck="false"><small id="keyhelp"></small></label>
-  <div class="row" id="account" style="margin-bottom:14px"><button type="button" id="login">Se connecter avec mon compte</button><button type="button" id="forget">Oublier la clé</button></div>
-  ${state.gitIdentity?'':`<label><span>Ton nom, pour signer les commits</span><input type="text" name="gitName" required></label><label><span>Ton email</span><input type="text" name="gitEmail" required></label>`}
-  <details id="net" ${state.proxy?'open':''} style="margin-bottom:14px"><summary style="cursor:pointer;margin-bottom:10px">Proxy d'entreprise</summary>
-  <label><span>Adresse du proxy</span><input type="text" name="proxy" autocomplete="off" spellcheck="false" placeholder="http://proxy.exemple.com:8080" value="${esc(state.proxy)}"><small>Enregistrée dans tes variables d'environnement HTTP_PROXY et HTTPS_PROXY : tes autres outils l'utiliseront aussi. Un mot de passe y serait lisible en clair. Vide pour ne pas en utiliser.</small></label>
-  <label><span>Adresses sans proxy</span><input type="text" name="noProxy" autocomplete="off" spellcheck="false" placeholder=".interne.exemple.com" value="${esc(state.noProxy)}"><small>Séparées par des virgules, enregistrées dans NO_PROXY. Mets-y ton registre npm interne s'il y en a un.</small></label></details>
-  <p class="meta">Installe aussi ce qui manque parmi git, Node, gh et uv. <span id="testhelp"></span></p>
-  <button class="go" ${s.running?'disabled':''}>Installer et tester</button></form>
+  $('#main').innerHTML=`<h1>Installation</h1><p class="meta">Choose the agent that will write the code and click. Everything else installs by itself, then you write your first ticket.</p>
+  <form id="setup"><fieldset class="pick"><legend>Agent</legend>${[...state.engines,IDE].map(e=>`<label><input type="radio" name="engine" value="${e.id}" ${e.id===cur?'checked':''}><b>${esc(e.label)}</b><small>${e.ide?'VS Code or Visual Studio, without a CLI':e.installed?'installed':'to install'}${e.hasKey?', key saved':''}</small></label>`).join('')}</fieldset>
+  <label id="keyrow"><span>API key, if you have no subscription</span><input type="password" name="key" autocomplete="off" spellcheck="false"><small id="keyhelp"></small></label>
+  <div class="row" id="account" style="margin-bottom:14px"><button type="button" id="login">Sign in with my account</button><button type="button" id="forget">Forget the key</button></div>
+  ${state.gitIdentity?'':`<label><span>Your name, to sign the commits</span><input type="text" name="gitName" required></label><label><span>Your email</span><input type="text" name="gitEmail" required></label>`}
+  <details id="net" ${state.proxy?'open':''} style="margin-bottom:14px"><summary style="cursor:pointer;margin-bottom:10px">Company proxy</summary>
+  <label><span>Proxy address</span><input type="text" name="proxy" autocomplete="off" spellcheck="false" placeholder="http://proxy.example.com:8080" value="${esc(state.proxy)}"><small>Saved in your environment variables HTTP_PROXY and HTTPS_PROXY: your other tools will use it too. A password would be readable there in clear text. Leave empty to use none.</small></label>
+  <label><span>Addresses without a proxy</span><input type="text" name="noProxy" autocomplete="off" spellcheck="false" placeholder=".internal.example.com" value="${esc(state.noProxy)}"><small>Separated by commas, saved in NO_PROXY. Put your internal npm registry there if you have one.</small></label></details>
+  <p class="meta">Also installs whatever is missing among git, Node, gh and uv. <span id="testhelp"></span></p>
+  <button class="go" ${s.running?'disabled':''}>Install and test</button></form>
   <div id="result" aria-live="polite" style="margin-top:16px"></div><pre id="setuplog" tabindex="0" style="border-radius:8px" ${s.log?'':'hidden'}></pre>`;
   const f=$('#setup').elements;
   const sync=()=>{const e=engine(f.engine.value);
     $('#keyrow').hidden=!!e?.ide;$('#account').hidden=!!e?.ide;$('#login').hidden=!e?.installed;
-    $('#testhelp').textContent=e?.ide?'Aucun CLI d’agent n’est installé : tu travailles dans le chat Copilot.':'Un court appel au modèle vérifie que l’agent répond.';$('#forget').hidden=!e?.hasKey;
-    $('#keyhelp').textContent=e&&!e.takesKey?`${e.label} passe par ton compte, sans clé. Si tu colles une clé Claude, OpenAI ou Gemini, l'agent correspondant est choisi à la place.`:e?.hasKey?'Une clé est déjà enregistrée. Laisse vide pour la garder.':'Colle-la : le bon agent est choisi tout seul. Elle reste sur ce poste, chiffrée.';
+    $('#testhelp').textContent=e?.ide?'No agent CLI is installed: you work in the Copilot chat.':'A short call to the model checks that the agent answers.';$('#forget').hidden=!e?.hasKey;
+    $('#keyhelp').textContent=e&&!e.takesKey?`${e.label} goes through your account, without a key. If you paste a Claude, OpenAI or Gemini key, the matching agent is chosen instead.`:e?.hasKey?'A key is already saved. Leave empty to keep it.':'Paste it: the right agent is chosen by itself. It stays on this machine, encrypted.';
   };
   f.key.oninput=()=>{const hit=state.engines.flatMap(e=>e.keyPrefixes.map(p=>[p,e.id])).filter(([p])=>f.key.value.trim().startsWith(p)).sort((a,b)=>b[0].length-a[0].length)[0];
     if(hit){f.engine.value=hit[1];sync()}};
@@ -180,70 +180,70 @@ function install(){
     await api('setup',{proxy:changed?proxy:null,noProxy,engine:f.engine.value||null,key:f.key.value||null,gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
     await load();install()})};
   $('#setuplog').innerHTML=s.log.split('\n').map(l=>line(l,'log')).join('\n')+'\n';$('#setuplog').scrollTop=1e9;
-  $('#result').innerHTML=s.running?'<div class="box ask"><p><b>Installation en cours.</b> Quelques minutes la première fois. Windows peut demander une autorisation.</p></div>'
-    :s.ok===true&&!s.asked?'<div class="box"><p><b>C\'est prêt.</b> Tu peux écrire un ticket.</p></div>'
-    :s.ok===false&&!s.asked?'<div class="box err"><p>'+esc(cause()||'L’installation s’est arrêtée. La cause est à la fin du journal.')+'</p></div>':'';
+  $('#result').innerHTML=s.running?'<div class="box ask"><p><b>Installation in progress.</b> A few minutes the first time. Windows may ask for permission.</p></div>'
+    :s.ok===true&&!s.asked?'<div class="box"><p><b>Ready.</b> You can write a ticket.</p></div>'
+    :s.ok===false&&!s.asked?'<div class="box err"><p>'+esc(cause()||'The installation stopped. The cause is at the end of the log.')+'</p></div>':'';
 }
 
-const INTENTS=[['new','Nouveau logiciel','À partir de zéro : l’usine crée le projet'],['change','Logiciel existant','Une évolution ou une correction'],['safety','Sécuriser l’existant','Des tests sur du code qui n’en a pas, sans y toucher']];
-const TEMPLATES=[['.NET',[['web','Site ou API web'],['blazor','Application web avec écrans (Blazor)'],['console','Outil en ligne de commande'],['classlib','Bibliothèque']]],['Autres langages',[['node','TypeScript (Node)'],['python','Python'],['java','Java (Maven)'],['go','Go'],['rust','Rust'],['other','Un autre langage']]]];
+const INTENTS=[['new','New software','From scratch: the factory creates the project'],['change','Existing software','A change or a fix'],['safety','Safety net','Tests on code that has none, without touching it']];
+const TEMPLATES=[['.NET',[['web','Website or web API'],['blazor','Web application with screens (Blazor)'],['console','Command-line tool'],['classlib','Library']]],['Other languages',[['node','TypeScript (Node)'],['python','Python'],['java','Java (Maven)'],['go','Go'],['rust','Rust'],['other','Another language']]]];
 
 function form(){
   const ide=state.engine==='ide',e=engine(state.engine),missing=!e?.installed||!state.openspec;
   if(missing)return install();
   const failed=state.setup.ok===false&&state.setup.asked,was=failed||{};
-  $('#main').innerHTML=`<h1>Nouveau ticket</h1><p class="meta">Dis ce que tu veux. L'usine prépare le projet, rédige la spec, attend ton accord, code et vérifie.</p>
-  ${failed?`<div class="box err"><p>${esc(cause()||'La préparation s’est arrêtée. La cause est à la fin du journal, sous le formulaire.')}</p></div>`:''}
-  <form><fieldset class="pick"><legend>Que veux-tu faire ?</legend>${INTENTS.map(([k,l,d],i)=>`<label><input type="radio" name="intent" value="${k}" ${k===(was.intent||'new')?'checked':''}><b>${l}</b><small>${d}</small></label>`).join('')}</fieldset>
-  <div data-for="new"><label><span>Nom du logiciel</span><input type="text" name="name" spellcheck="false" placeholder="SuiviFactures" value="${esc(was.name)}"></label>
-  <label><span>Langage et type</span><select name="template">${TEMPLATES.map(([g,o])=>`<optgroup label="${g}">${o.map(([k,l])=>`<option value="${k}" ${k===was.template?'selected':''}>${l}</option>`).join('')}</optgroup>`).join('')}</select></label>
-  <small id="toolhelp" class="meta" style="display:block;margin:-8px 0 14px"></small><label id="fw" hidden><span>Version de .NET</span><select name="framework"></select></label>
-  <label><span>Créé dans</span><input type="text" name="parent" spellcheck="false" value="${esc(was.parent||state.workspace)}"></label></div>
-  <div data-for="change safety"><label><span>Dossier du logiciel</span><input type="text" name="repo" list="repos" spellcheck="false" placeholder="C:\\src\\MonApp" value="${esc(was.repo||state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist><small id="repohelp"></small></label></div>
-  <div data-for="change safety"><label><span>Titre</span><input type="text" name="title" maxlength="100" value="${esc(was.title)}"></label></div>
+  $('#main').innerHTML=`<h1>New ticket</h1><p class="meta">Say what you want. The factory prepares the project, writes the spec, waits for your approval, codes and checks.</p>
+  ${failed?`<div class="box err"><p>${esc(cause()||'The preparation stopped. The cause is at the end of the log, below the form.')}</p></div>`:''}
+  <form><fieldset class="pick"><legend>What do you want to do?</legend>${INTENTS.map(([k,l,d],i)=>`<label><input type="radio" name="intent" value="${k}" ${k===(was.intent||'new')?'checked':''}><b>${l}</b><small>${d}</small></label>`).join('')}</fieldset>
+  <div data-for="new"><label><span>Software name</span><input type="text" name="name" spellcheck="false" placeholder="InvoiceTracker" value="${esc(was.name)}"></label>
+  <label><span>Language and type</span><select name="template">${TEMPLATES.map(([g,o])=>`<optgroup label="${g}">${o.map(([k,l])=>`<option value="${k}" ${k===was.template?'selected':''}>${l}</option>`).join('')}</optgroup>`).join('')}</select></label>
+  <small id="toolhelp" class="meta" style="display:block;margin:-8px 0 14px"></small><label id="fw" hidden><span>.NET version</span><select name="framework"></select></label>
+  <label><span>Created in</span><input type="text" name="parent" spellcheck="false" value="${esc(was.parent||state.workspace)}"></label></div>
+  <div data-for="change safety"><label><span>Software folder</span><input type="text" name="repo" list="repos" spellcheck="false" placeholder="C:\\src\\MyApp" value="${esc(was.repo||state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist><small id="repohelp"></small></label></div>
+  <div data-for="change safety"><label><span>Title</span><input type="text" name="title" maxlength="100" value="${esc(was.title)}"></label></div>
   <div data-for="new change safety"><label><span id="desclabel"></span><textarea name="description">${esc(was.description)}</textarea><small id="deschelp"></small></label></div>
-  <div data-for="change"><label class="check"><input type="checkbox" name="tests" ${was.allowTestChanges?'checked':''}><span>Autoriser la modification des tests existants<small>Seulement si le ticket change un comportement déjà testé.</small></span></label></div>
-  <fieldset class="pick outs" data-for="new change"><legend>Ce qui sort de l'usine, au choix</legend>
-  <label><input type="checkbox" checked disabled><b>Le code source</b><small>Avec ses tests et sa spec, dans le repo</small></label>
-  <label><input type="checkbox" name="exe" ${was.exe?'checked':''}><b>Un exécutable</b><small id="exehelp"></small></label>
-  <label><input type="checkbox" name="docker" ${!failed||was.docker?'checked':''}><b>Un Dockerfile</b><small id="dockerhelp"></small></label>
-  <label><input type="checkbox" name="ci" ${was.ci?'checked':''}><b>Une CI/CD GitHub</b><small id="cihelp"></small></label></fieldset>
-  <details id="cmds" ${failed?'open':''} style="margin-bottom:14px"><summary style="cursor:pointer;margin-bottom:10px">Commandes de build et de tests</summary><p class="meta" id="cmdhelp"></p>
+  <div data-for="change"><label class="check"><input type="checkbox" name="tests" ${was.allowTestChanges?'checked':''}><span>Allow changes to existing tests<small>Only if the ticket changes behaviour that is already tested.</small></span></label></div>
+  <fieldset class="pick outs" data-for="new change"><legend>What comes out of the factory, your choice</legend>
+  <label><input type="checkbox" checked disabled><b>The source code</b><small>With its tests and its spec, in the repo</small></label>
+  <label><input type="checkbox" name="exe" ${was.exe?'checked':''}><b>An executable</b><small id="exehelp"></small></label>
+  <label><input type="checkbox" name="docker" ${!failed||was.docker?'checked':''}><b>A Dockerfile</b><small id="dockerhelp"></small></label>
+  <label><input type="checkbox" name="ci" ${was.ci?'checked':''}><b>A GitHub CI/CD</b><small id="cihelp"></small></label></fieldset>
+  <details id="cmds" ${failed?'open':''} style="margin-bottom:14px"><summary style="cursor:pointer;margin-bottom:10px">Build and test commands</summary><p class="meta" id="cmdhelp"></p>
   <label><span>Build</span><input type="text" name="build" spellcheck="false" placeholder="make" value="${esc(was.build)}"></label><label><span>Tests</span><input type="text" name="test" spellcheck="false" placeholder="make test" value="${esc(was.test)}"></label></details>
-  <div id="open" class="box ask" hidden><p><b>Un ticket est encore ouvert dans ce logiciel : <span id="opentitle"></span></b></p><label class="check" style="margin:0"><input type="checkbox" name="aside"><span>Le mettre de côté<small>Son travail est commité sur sa branche, puis le repo revient sur sa branche de départ.</small></span></label></div>
-  <div id="undone" class="box ask" hidden><p><b>Le dernier ticket, « <span id="donetitle"></span> », est terminé mais pas encore dans <code id="donebase"></code>.</b></p><label class="check" style="margin:0"><input type="checkbox" name="merge"><span>Le fusionner d'abord<small>Fusion locale, rien n'est poussé. Relis son diff avant. Sinon ce ticket repart sans son travail.</small></span></label></div>
-  <button class="go">Lancer</button></form>${failed?'<h2>Journal</h2><pre id="setuplog" tabindex="0" style="border-radius:8px"></pre>':''}`;
+  <div id="open" class="box ask" hidden><p><b>A ticket is still open in this software: <span id="opentitle"></span></b></p><label class="check" style="margin:0"><input type="checkbox" name="aside"><span>Set it aside<small>Its work is committed on its branch, then the repo goes back to its starting branch.</small></span></label></div>
+  <div id="undone" class="box ask" hidden><p><b>The last ticket, “<span id="donetitle"></span>”, is finished but not yet in <code id="donebase"></code>.</b></p><label class="check" style="margin:0"><input type="checkbox" name="merge"><span>Merge it first<small>Local merge, nothing is pushed. Read its diff before. Otherwise this ticket starts without its work.</small></span></label></div>
+  <button class="go">Start</button></form>${failed?'<h2>Log</h2><pre id="setuplog" tabindex="0" style="border-radius:8px"></pre>':''}`;
   if(failed)fillLog();
   const f=$('form').elements;let asked=0;
-  /* seulement ce que ce poste sait compiler et tester */
+  /* only what this machine can build and test */
   const kit=t=>['web','blazor','console','classlib'].includes(t)?'dotnet':t;let kits=null;
   const tools=()=>{if(!kits)return;const by=Object.fromEntries(kits.map(k=>[k.id,k])),off=[];
-    for(const o of f.template.options){const k=by[kit(o.value)];o.textContent=o.textContent.replace(/ \(indisponible\)$/,'');o.disabled=!!k?.problem;if(k?.problem){o.textContent+=' (indisponible)';if(k.id!=='dotnet'||!off.includes(k.problem))off.push(k.problem)}}
+    for(const o of f.template.options){const k=by[kit(o.value)];o.textContent=o.textContent.replace(/ \(unavailable\)$/,'');o.disabled=!!k?.problem;if(k?.problem){o.textContent+=' (unavailable)';if(k.id!=='dotnet'||!off.includes(k.problem))off.push(k.problem)}}
     if(f.template.selectedOptions[0]?.disabled)f.template.value=[...f.template.options].find(o=>!o.disabled).value;
     const k=by[kit(f.template.value)],v=k?.versions||[],was0=f.framework.value||was.framework;
     f.framework.innerHTML=v.map(x=>`<option value="${x}" ${x===was0?'selected':''}>${x.replace('net','.NET ')}</option>`).join('');$('#fw').hidden=v.length<2;
-    $('#toolhelp').textContent=(k?.found?`Sur ce poste : ${k.id==='dotnet'?'SDK .NET ':''}${k.found}. `:'')+(off.length?'Non proposé : '+off.join(', ')+'.':'')};
+    $('#toolhelp').textContent=(k?.found?`On this machine: ${k.id==='dotnet'?'.NET SDK ':''}${k.found}. `:'')+(off.length?'Not offered: '+off.join(', ')+'.':'')};
   api('toolchains').then(k=>{kits=k;if($('#toolhelp')){tools();sync();outs()}}).catch(()=>{});
   let has={},touched=!!failed;
   const outs=()=>{const fresh=f.intent.value==='new',t=f.template.value,no={exe:fresh&&!['web','blazor','console','go','rust'].includes(t),docker:fresh&&t==='classlib'};
-    /* neuf : le Dockerfile est coché d'office. Existant : rien ne l'est, c'est à l'utilisateur de le demander */
+    /* new: the Dockerfile is ticked by default. Existing: nothing is, it is up to the user to ask for it */
     if(!touched)f.docker.checked=fresh;
     for(const k of ['exe','docker','ci']){f[k].disabled=!!no[k]||!!has[k];if(no[k])f[k].checked=false;else if(has[k])f[k].checked=true}
-    $('#exehelp').textContent=has.exe?'Déjà en place':no.exe?'Seulement pour une application .NET, Go ou Rust':'Pour le système de ce poste, .exe sous Windows'+(fresh?'':'. .NET, Go ou Rust');
-    $('#dockerhelp').textContent=has.docker?'Déjà en place':no.docker?'Une bibliothèque ne se lance pas':has.dockerRuns===false?'Livré sans être essayé : Docker ne tourne pas sur ce poste':'Son image est construite à chaque contrôle';
-    $('#cihelp').textContent=has.ci?'Déjà en place':'Contrôles rejoués à chaque PR'+(f.exe.checked||f.docker.checked?', livrables publiés après la fusion':'')};
+    $('#exehelp').textContent=has.exe?'Already in place':no.exe?'Only for a .NET, Go or Rust application':'For the system of this machine, .exe on Windows'+(fresh?'':'. .NET, Go or Rust');
+    $('#dockerhelp').textContent=has.docker?'Already in place':no.docker?'A library does not start':has.dockerRuns===false?'Delivered without being tried: Docker is not running on this machine':'Its image is built on every check';
+    $('#cihelp').textContent=has.ci?'Already in place':'Checks replayed on every PR'+(f.exe.checked||f.docker.checked?', deliverables published after the merge':'')};
   for(const k of ['exe','docker','ci'])f[k].onchange=()=>{touched=true;outs()};
   const check=async()=>{const n=++asked,k=f.intent.value,repo=f.repo.value.trim();let r={prepared:true};
     r=await api('repo',{repo:k==='new'?'':repo}).catch(()=>r);if(k==='new')r.prepared=true;
     if(n!==asked||!$('#open'))return;$('#open').hidden=!r.open;$('#opentitle').textContent=r.open||'';f.aside.checked=false;$('#undone').hidden=!r.done;$('#donetitle').textContent=r.done?.title||'';$('#donebase').textContent=r.done?.baseBranch||'';f.merge.checked=false;
     for(const k of ['exe','docker','ci'])if(has[k]&&!r[k])f[k].checked=false;has=r;outs();
-    $('#repohelp').textContent=r.prepared?'':(r.git?'':'Ce dossier n’a pas de Git : l’usine crée le repo et y enregistre d’abord l’existant, tel quel. ')+'Première fois sur ce logiciel : l’usine y ajoute ses fichiers sur une branche à part. La branche principale n’est pas modifiée, rien n’est poussé.'};
+    $('#repohelp').textContent=r.prepared?'':(r.git?'':'This folder has no Git: the factory creates the repo and first records the existing code in it, as it is. ')+'First time on this software: the factory adds its files on a separate branch. The main branch is not modified, nothing is pushed.'};
   const sync=()=>{const k=f.intent.value;document.querySelectorAll('[data-for]').forEach(d=>{d.hidden=!d.dataset.for.split(' ').includes(k);d.querySelectorAll('input[type=text],textarea').forEach(i=>i.required=!d.hidden)});
     const other=k==='new'&&f.template.value==='other',c=$('#cmds');c.hidden=k==='new'&&!other;if(other)c.open=true;f.test.required=other;
-    $('#cmdhelp').textContent=other?'L’usine s’en sert pour juger le code. Précise aussi le langage dans la description.':'Reconnues toutes seules pour .NET, Node, Python, Java, Go et Rust. À remplir pour un autre langage, ou une commande particulière, la première fois seulement.';
-    $('#desclabel').textContent=k==='new'?'Ce que le logiciel doit faire':k==='safety'?'Partie du code à couvrir':'Comportement attendu';
-    $('#deschelp').textContent=k==='new'?'Pour qui, et ce qu’on doit pouvoir faire avec. L’usine commence par la plus petite version utilisable, le reste devient des tickets suivants.'
-      :k==='safety'?'Les tests figent ce que le code fait aujourd’hui, bugs compris.':'Donne les bornes, les arrondis et les cas d’erreur. Ce que tu ne dis pas sera une hypothèse dans la spec.'};
+    $('#cmdhelp').textContent=other?'The factory uses them to judge the code. State the language in the description too.':'Recognized automatically for .NET, Node, Python, Java, Go and Rust. To fill in for another language, or a special command, the first time only.';
+    $('#desclabel').textContent=k==='new'?'What the software must do':k==='safety'?'Part of the code to cover':'Expected behaviour';
+    $('#deschelp').textContent=k==='new'?'Who it is for, and what they must be able to do with it. The factory starts with the smallest usable version, the rest becomes later tickets.'
+      :k==='safety'?'The tests freeze what the code does today, bugs included.':'Give the limits, the rounding and the error cases. What you do not say becomes an assumption in the spec.'};
   document.querySelectorAll('[name=intent]').forEach(i=>i.onchange=()=>{sync();check()});f.template.onchange=()=>{tools();sync();outs()};f.repo.onchange=check;sync();check();
   $('form').onsubmit=ev=>{ev.preventDefault();act($('form .go'),async()=>{
     const v=k=>f[k].value.trim();
@@ -254,12 +254,12 @@ function form(){
 const cause=()=>state.setup.log.split('\n').filter(l=>l.startsWith('  KO  ')).pop()?.slice(6);
 const fillLog=()=>{$('#setuplog').innerHTML=state.setup.log.split('\n').map(l=>line(l,'log')).join('\n')+'\n';$('#setuplog').scrollTop=1e9};
 function waiting(){
-  $('#main').innerHTML=`<h1>Préparation du projet</h1><p class="meta">Une minute environ. Ton ticket est gardé, il part dès que le projet est prêt.</p><pre id="setuplog" tabindex="0" style="border-radius:8px;margin-top:16px"></pre>`;fillLog();
+  $('#main').innerHTML=`<h1>Preparing the project</h1><p class="meta">About a minute. Your ticket is kept, it starts as soon as the project is ready.</p><pre id="setuplog" tabindex="0" style="border-radius:8px;margin-top:16px"></pre>`;fillLog();
 }
-/* ---------- la spec en cartes : le Markdown reste la source, chaque champ connaît les lignes qu'il occupe ---------- */
-const WORDS={GIVEN:'Étant donné',WHEN:'Quand',THEN:'Alors',AND:'Et',BUT:'Mais'};
-const DELTAS={ADDED:'Ajouté',MODIFIED:'Modifié',REMOVED:'Supprimé',RENAMED:'Renommé'};
-const FILES={'brief.md':'Cadrage : besoin, périmètre, principes','proposal.md':'Pourquoi, et hypothèses','design.md':'Choix techniques','tasks.md':'Tâches de l’agent'};
+/* ---------- the spec as cards: the Markdown stays the source, each field knows the lines it occupies ---------- */
+const WORDS={GIVEN:'Given',WHEN:'When',THEN:'Then',AND:'And',BUT:'But'};
+const DELTAS={ADDED:'Added',MODIFIED:'Modified',REMOVED:'Removed',RENAMED:'Renamed'};
+const FILES={'brief.md':'Framing: need, scope, principles','proposal.md':'Why, and assumptions','design.md':'Technical choices','tasks.md':'The agent’s tasks'};
 const inline=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
 function parseSpec(text){
   const lines=text.split(/\r?\n/),reqs=[],intro=[];let req=null,sc=null,delta='',part=null,fence=false;
@@ -278,7 +278,7 @@ function parseSpec(text){
     else intro.push(l)});
   return {lines,reqs,eol:text.includes('\r\n')?'\r\n':'\n'};
 }
-/* une correction ne peut pas créer de titre ni de ligne vide : la structure qu'OpenSpec valide reste intacte */
+/* a correction cannot create a heading or an empty line: the structure that OpenSpec validates stays intact */
 const clean=(p,v)=>p.pre?v.replace(/\s*\n\s*/g,' ').trim():v.split('\n').map(l=>l.replace(/^\s*#+\s*/,'').trimEnd()).filter(l=>l.trim()).join('\n');
 function patch(doc,edits){
   const out=[...doc.lines];
@@ -296,16 +296,16 @@ function markdown(t){
     else{end();html+=`<p>${inline(l)}</p>`}}
   end();return html+(fence?'</pre>':'');
 }
-const LEVEL={unit:'unitaire',integration:'d’intégration',e2e:'de bout en bout'};
-const FROM={ticket:'Demandé dans le ticket',user:'Corrigé par toi',chat:'Dit dans le chat',added:'Ajouté par l’agent'};
+const LEVEL={unit:'unit',integration:'integration',e2e:'end-to-end'};
+const FROM={ticket:'Requested in the ticket',user:'Corrected by you',chat:'Said in the chat',added:'Added by the agent'};
 const same=(a,b)=>[a,b].map(s=>s.replace(/[*_`"«»“”]/g,'').replace(/’/g,"'").replace(/\s+/g,' ').trim().toLowerCase()).reduce((x,y)=>x===y);
 const accepted=()=>[...document.querySelectorAll('[data-accept]:checked')].map(c=>c.dataset.accept);
-/* un ajout accepté le reste si la page se redessine, pas si l'agent change son texte */
+/* an accepted addition stays so if the page redraws, not if the agent changes its text */
 const oks=new Map();
 function specCards(el,rv,saved){
-  const risk=(q,s)=>{const p=(rv.plans||[]).find(p=>same(p.requirement,q.name.text)&&same(p.scenario,s.name.text));return p?`<p class="from risk ${p.score>=6?'high':''}"><b>Risque ${p.score}/9, ${esc(p.priority)}, test ${LEVEL[p.level]||esc(p.level)}</b> : ${esc(p.why)}</p>`:''};
+  const risk=(q,s)=>{const p=(rv.plans||[]).find(p=>same(p.requirement,q.name.text)&&same(p.scenario,s.name.text));return p?`<p class="from risk ${p.score>=6?'high':''}"><b>Risk ${p.score}/9, ${esc(p.priority)}, ${LEVEL[p.level]||esc(p.level)} test</b>: ${esc(p.why)}</p>`:''};
   const origin=(q,s,wait)=>{const o=(rv.origins||[]).find(o=>same(o.requirement,q.name.text)&&same(o.scenario,s.name.text));if(!o)return '';
-    return `<p class="from ${esc(o.source)}"><b>${FROM[o.source]||esc(o.source)}</b>${o.quote?` : « ${esc(o.quote)} »`:o.why?` : ${esc(o.why)}`:''}</p>${o.source==='added'&&wait?`<label class="check"><input type="checkbox" data-accept="${esc(o.key)}" data-text="${esc(s.steps.map(t=>t.text).join('|'))}" ${oks.get(rv.id+o.key)===s.steps.map(t=>t.text).join('|')?'checked':''}><span>J’accepte cet ajout</span></label>`:''}`};
+    return `<p class="from ${esc(o.source)}"><b>${FROM[o.source]||esc(o.source)}</b>${o.quote?`: “${esc(o.quote)}”`:o.why?`: ${esc(o.why)}`:''}</p>${o.source==='added'&&wait?`<label class="check"><input type="checkbox" data-accept="${esc(o.key)}" data-text="${esc(s.steps.map(t=>t.text).join('|'))}" ${oks.get(rv.id+o.key)===s.steps.map(t=>t.text).join('|')?'checked':''}><span>I accept this addition</span></label>`:''}`};
   const wait=rv.status==='AwaitingSpec',cards=[];
   const other=rv.files.filter(f=>!f.path.startsWith('specs/'));
   const extra=f=>`<details class="box" ${f.path==='proposal.md'?'open':''}><summary>${FILES[f.path]||esc(f.path)}</summary><div class="md">${markdown(f.text)}</div></details>`;
@@ -313,41 +313,41 @@ function specCards(el,rv,saved){
     const doc=parseSpec(f.text);
     if(!doc.reqs.length)return `<div class="box md">${markdown(f.text)}</div>`;
     return doc.reqs.map(q=>{const n=cards.push({f,doc,q})-1;return `<article class="box card" data-card="${n}"></article>`}).join('')}).join('')
-    +other.filter(f=>f.path!=='proposal.md').map(extra).join(''):'<p class="meta">Pas encore de spec.</p>';
-  const show=(a,{f,q})=>a.innerHTML=`<div class="head"><h2>${inline(q.name.text)}${q.delta?` <span class="tag">${q.delta}</span>`:''}</h2>${wait&&f.editable?'<div class="row"><button data-edit>Modifier</button><button data-note>Commenter</button></div>':''}</div>
+    +other.filter(f=>f.path!=='proposal.md').map(extra).join(''):'<p class="meta">No spec yet.</p>';
+  const show=(a,{f,q})=>a.innerHTML=`<div class="head"><h2>${inline(q.name.text)}${q.delta?` <span class="tag">${q.delta}</span>`:''}</h2>${wait&&f.editable?'<div class="row"><button data-edit>Edit</button><button data-note>Comment</button></div>':''}</div>
     ${q.body.map(p=>`<p>${inline(p.text).replace(/\n/g,'<br>')}</p>`).join('')}
     ${q.scenarios.map(s=>`<section class="${(rv.origins||[]).some(o=>o.source==='added'&&same(o.requirement,q.name.text)&&same(o.scenario,s.name.text))?'extra':''}"><h3>${inline(s.name.text)}</h3>${origin(q,s,wait)}${risk(q,s)}<dl>${s.steps.map(t=>`<dt>${t.word}</dt><dd>${inline(t.text).replace(/\n/g,'<br>')}</dd>`).join('')}</dl></section>`).join('')}`;
   const edit=(a,{q})=>{const parts=[];const field=(p,l)=>`<label><span>${l}</span><textarea data-part="${parts.push(p)-1}" rows="${Math.max(1,Math.ceil(p.text.length/80),p.text.split('\n').length)}">${esc(p.text)}</textarea></label>`;
-    a.innerHTML=`<form>${field(q.name,'Exigence')}${q.body.map(p=>field(p,'Règle')).join('')}${q.scenarios.map(s=>`<section>${field(s.name,'Exemple')}${s.steps.map(t=>field(t,t.word||'Détail')).join('')}</section>`).join('')}
-      <p class="meta">Pour ajouter ou retirer un exemple, utilise plutôt « Commenter ».</p><div class="row"><button class="go">Enregistrer</button><button type="button" data-cancel>Annuler</button></div></form>`;
+    a.innerHTML=`<form>${field(q.name,'Requirement')}${q.body.map(p=>field(p,'Rule')).join('')}${q.scenarios.map(s=>`<section>${field(s.name,'Example')}${s.steps.map(t=>field(t,t.word||'Detail')).join('')}</section>`).join('')}
+      <p class="meta">To add or remove an example, use “Comment” instead.</p><div class="row"><button class="go">Save</button><button type="button" data-cancel>Cancel</button></div></form>`;
     a.parts=parts;a.querySelector('textarea').focus()};
   el.querySelectorAll('.card').forEach(a=>show(a,cards[a.dataset.card]));
   el.onclick=e=>{const b=e.target.closest('button'),a=b?.closest('.card');if(!a)return;const c=cards[a.dataset.card];
-    if('edit' in b.dataset){if(el.querySelector('.card form'))return toast('Enregistre ou annule d’abord la carte ouverte.');edit(a,c)}
+    if('edit' in b.dataset){if(el.querySelector('.card form'))return toast('Save or cancel the open card first.');edit(a,c)}
     if('cancel' in b.dataset)show(a,c);
-    if('note' in b.dataset){const t=$('#fix');if(t){t.value+=(t.value.trim()?'\n':'')+`« ${c.q.name.text} » : `;t.focus();t.scrollIntoView({block:'center'})}}};
+    if('note' in b.dataset){const t=$('#fix');if(t){t.value+=(t.value.trim()?'\n':'')+`“${c.q.name.text}”: `;t.focus();t.scrollIntoView({block:'center'})}}};
   el.onchange=e=>{const c=e.target;if(c.dataset.accept)c.checked?oks.set(rv.id+c.dataset.accept,c.dataset.text):oks.delete(rv.id+c.dataset.accept)};
   el.onsubmit=e=>{e.preventDefault();const a=e.target.closest('.card'),c=cards[a.dataset.card];act(a.querySelector('.go'),async()=>{
     const edits=[...a.querySelectorAll('textarea')].map(t=>[a.parts[t.dataset.part],clean(a.parts[t.dataset.part],t.value)]);
-    if(edits.some(([,v])=>!v))throw new Error('Un champ est vide. Pour retirer quelque chose, passe par « Commenter ».');
+    if(edits.some(([,v])=>!v))throw new Error('A field is empty. To remove something, use “Comment”.');
     const changed=edits.filter(([p,v])=>v!==p.text);
     if(!changed.length)return show(a,c);
     await api('review/'+rv.id,{path:c.f.path,text:patch(c.doc,changed),hash:c.f.hash});await saved()})};
 }
 const editing=()=>!!$('.card form');
-const guard=()=>{if(editing())throw new Error('Une carte est encore ouverte : enregistre-la ou annule d’abord.')};
-const turn=(step,html)=>`<div class="box ask turn"><p class="turn-t">À toi de jouer <span>${step}</span></p>${html}</div>`;
-const APPROVE=turn('Valider la spec',`<ol><li>Relis chaque carte ci-dessous : ce qui n’y est pas ne sera pas vérifié. Les exemples surlignés, tu ne les as pas demandés : l’agent les a ajoutés. Coche ceux que tu acceptes.</li><li>Un détail à changer : « Modifier » sur la carte. Un changement plus large : écris-le ici, l’agent s’en charge.</li><li>Valide. La spec est alors gelée, l’usine code et teste seule jusqu’à la revue.</li></ol>
-  <label><span>Remarques pour l’agent</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Valider la spec</button><button id="revise">Envoyer mes remarques</button></div>`);
+const guard=()=>{if(editing())throw new Error('A card is still open: save it or cancel first.')};
+const turn=(step,html)=>`<div class="box ask turn"><p class="turn-t">Your turn <span>${step}</span></p>${html}</div>`;
+const APPROVE=turn('Approve the spec',`<ol><li>Read each card below: what is not there will not be checked. You did not ask for the highlighted examples: the agent added them. Tick those you accept.</li><li>A detail to change: “Edit” on the card. A wider change: write it here, the agent takes care of it.</li><li>Approve. The spec is then frozen, the factory codes and tests on its own until the review.</li></ol>
+  <label><span>Comments for the agent</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Approve the spec</button><button id="revise">Send my comments</button></div>`);
 
-const PROOF=id=>turn('Signer les preuves',`<ol><li>Lis le rapport de test : chaque exigence, son code, ses tests et leur résultat.</li><li>Essaie le logiciel avec sa section « Tester à la main ».</li><li>Tout est bon : signe. Sinon, dis ce qui ne va pas : l’agent retourne au code et revient avec de nouvelles preuves.</li></ol>
-  <p>${reportLink(id)}</p><label><span>Ton nom</span><input type="text" id="signer" autocomplete="name" value="${esc(state.me||'')}"></label>
-  <label><span>Ce qui ne va pas, pour renvoyer la copie</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="sign">Signer les preuves</button><button id="return">Renvoyer à l’agent</button></div>`);
+const PROOF=id=>turn('Sign the evidence',`<ol><li>Read the test report: each requirement, its code, its tests and their result.</li><li>Try the software with its “Test by hand” section.</li><li>All good: sign. Otherwise, say what is wrong: the agent goes back to the code and returns with new evidence.</li></ol>
+  <p>${reportLink(id)}</p><label><span>Your name</span><input type="text" id="signer" autocomplete="name" value="${esc(state.me||'')}"></label>
+  <label><span>What is wrong, to send it back</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="sign">Sign the evidence</button><button id="return">Send back to the agent</button></div>`);
 const proof=(id,signed,returned)=>{if(!$('#sign'))return;
-  $('#sign').onclick=e=>act(e.target,async()=>{if($('#fix').value.trim())throw new Error('Tu as écrit une remarque : renvoie la copie, ou efface-la avant de signer.');await api(`review/${id}/sign`,{name:$('#signer').value});await signed()});
+  $('#sign').onclick=e=>act(e.target,async()=>{if($('#fix').value.trim())throw new Error('You wrote a comment: send it back, or clear it before signing.');await api(`review/${id}/sign`,{name:$('#signer').value});await signed()});
   $('#return').onclick=e=>act(e.target,async()=>{await api(`review/${id}/return`,{comment:$('#fix').value});await returned()})};
 
-/* la spec d'un ticket mené dans le chat de l'IDE */
+/* the spec of a ticket run in the IDE chat */
 let reviewing=null;
 const stamp=rv=>rv.files.map(f=>f.hash).join()+JSON.stringify([rv.origins,rv.plans])+rv.status+rv.stage+rv.iterations.length;
 async function review(id){
@@ -355,23 +355,23 @@ async function review(id){
   if(reviewing!==id)return;
   const bad=['Failed','Stopped'].includes(rv.status),ready=rv.status==='Ready',its=itsOf(rv);
   const head=`<h1>${esc(rv.title)}</h1><p class="meta">${esc(rv.repo)}</p>`+`<ol class="track">${trackOf(ready?{...rv,stage:'Publish'}:rv,bad,rv.status==='Running')}</ol>`;
-  const next=(step,text,prompt)=>{reviewing=null;$('#main').innerHTML=head+turn(step,`<p>${text}</p><p><code id="prompt">${esc(prompt)}</code></p><div class="row"><button type="button" class="go" data-open="${esc(rv.repo)}">Continuer dans mon IDE</button></div><p id="sent" class="meta" aria-live="polite"></p>`);window.scrollTo(0,0);chats()};
+  const next=(step,text,prompt)=>{reviewing=null;$('#main').innerHTML=head+turn(step,`<p>${text}</p><p><code id="prompt">${esc(prompt)}</code></p><div class="row"><button type="button" class="go" data-open="${esc(rv.repo)}">Continue in my IDE</button></div><p id="sent" class="meta" aria-live="polite"></p>`);window.scrollTo(0,0);chats()};
   const wait=rv.status==='AwaitingSpec',draft=$('#fix')?.value||'';
-  $('#main').innerHTML=head+(wait?APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Ouvrir la PR',`<ol><li>Les preuves sont signées, le rapport est dans la branche.</li><li>Relis le diff de <code>${esc(rv.branch)}</code>, puis pousse la branche et ouvre la PR vers <code>${esc(rv.target)}</code>, quand tu veux : <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Rien n’a été poussé, et <code>${esc(rv.target)}</code> n’a pas bougé.</li></ol>`):`<div class="box ${bad?'err':''}"><p>${bad?'L’usine s’est arrêtée. La cause est dans le rapport et dans le chat.':'<b>Rien à faire ici.</b> L’agent travaille dans le chat.'}</p></div>`)+(its?`<h2>Contrôles</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
+  $('#main').innerHTML=head+(wait?APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Open the PR',`<ol><li>The evidence is signed, the report is in the branch.</li><li>Read the diff of <code>${esc(rv.branch)}</code>, then push the branch and open the PR to <code>${esc(rv.target)}</code>, whenever you want: <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Nothing was pushed, and <code>${esc(rv.target)}</code> did not move.</li></ol>`):`<div class="box ${bad?'err':''}"><p>${bad?'The factory stopped. The cause is in the report and in the chat.':'<b>Nothing to do here.</b> The agent is working in the chat.'}</p></div>`)+(its?`<h2>Checks</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
   specCards($('#spec'),rv,async()=>{const y=scrollY;await review(id);window.scrollTo(0,y)});
   $('#main').dataset.hash=stamp(rv);
   if($('#fix'))$('#fix').value=draft;
-  proof(id,()=>review(id),()=>next('Relancer l’agent','<b>La copie est renvoyée.</b> Envoie ce message à l’agent : il corrige, refait les contrôles et revient avec de nouvelles preuves.','J’ai refusé les preuves. Lance la commande factory status, puis corrige.'));
+  proof(id,()=>review(id),()=>next('Restart the agent','<b>Sent back.</b> Send this message to the agent: it corrects, runs the checks again and returns with new evidence.','I refused the evidence. Run the factory status command, then fix it.'));
   if(!wait)return;
-  $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('Tu as écrit des remarques : envoie-les, ou efface-les avant de valider.');
-    await api(`review/${id}/approve`,{accepted:accepted()});next('Relancer l’agent','<b>La spec est validée et gelée.</b> L’agent attend dans le chat : envoie-lui ce message, ou écris-lui simplement « continue ».','La spec est validée. Lance la commande factory status, puis continue.')});
+  $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');
+    await api(`review/${id}/approve`,{accepted:accepted()});next('Restart the agent','<b>The spec is approved and frozen.</b> The agent is waiting in the chat: send it this message, or simply write “continue”.','The spec is approved. Run the factory status command, then continue.')});
   $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:$('#fix').value});
-    next('Prévenir l’agent','<b>Tes remarques sont enregistrées.</b> Envoie ce message à l’agent : il corrige la spec, puis te la représente.','J’ai laissé des remarques sur la spec. Lance la commande factory status, puis applique-les.')});
+    next('Notify the agent','<b>Your comments are saved.</b> Send this message to the agent: it corrects the spec, then shows it to you again.','I left comments on the spec. Run the factory status command, then apply them.')});
 }
-/* au moment de valider : ce que la spec change dans l'existant, avant tout le reste */
+/* at approval time: what the spec changes in the existing software, before anything else */
 async function impactBox(repo){const p=await api('project?repo='+encodeURIComponent(repo)).catch(()=>null),l=p?.open?.impact.requirements||[],el=$('#impact');if(!el||!l.length)return;
-  el.innerHTML=`<div class="box err hitbox"><h2>⚠ Cette spec modifie l’existant</h2>${l.map(t=>`<section><b>${DELTAS[t.kind]} : ${inline(t.requirement)}</b><br>${t.items.length?'Tests métier touchés : '+[...new Set(t.items.flatMap(x=>x.tests))].map(n=>`<code>${esc(n)}</code>`).join(', '):'Aucune preuve enregistrée.'}</section>`).join('')}<p class="meta">Si ce n’est pas voulu, écris-le dans les remarques.</p></div>`}
-/* le chat écrit de son côté : la page suit, sauf pendant une correction */
+  el.innerHTML=`<div class="box err hitbox"><h2>⚠ This spec changes existing behaviour</h2>${l.map(t=>`<section><b>${DELTAS[t.kind]}: ${inline(t.requirement)}</b><br>${t.items.length?'Business tests affected: '+[...new Set(t.items.flatMap(x=>x.tests))].map(n=>`<code>${esc(n)}</code>`).join(', '):'No evidence recorded.'}</section>`).join('')}<p class="meta">If this is not intended, write it in the comments.</p></div>`}
+/* the chat writes on its side: the page follows, except during a correction */
 async function chats(){
   const list=await api('chat').catch(()=>null);if(!list)return;
   if(JSON.stringify(list)!==JSON.stringify(state.chat)){state.chat=list;nav()}
@@ -379,62 +379,62 @@ async function chats(){
     if(rv&&reviewing===id&&!editing()&&stamp(rv)!==$('#main').dataset.hash)await review(id)}
 }
 setInterval(chats,4000);
-/* le projet de bout en bout, en onglets */
-const PTABS=[['req','Exigences'],['impact','Impact'],['tests','Tests'],['sec','Sécurité'],['tickets','Tickets et preuves']];
-const MARK={passed:['✔','ok'],failed:['✘','bad'],skipped:['sauté',''],missing:['non exécuté','']};
+/* the project end to end, in tabs */
+const PTABS=[['req','Requirements'],['impact','Impact'],['tests','Tests'],['sec','Security'],['tickets','Tickets and evidence']];
+const MARK={passed:['✔','ok'],failed:['✘','bad'],skipped:['skipped',''],missing:['not run','']};
 let ptab='req',prepo=null;
 async function project(){
-  if(!state.repos.length){$('#main').innerHTML='<h1>Projet</h1><p class="meta">Aucun projet préparé. Commence par un ticket.</p>';return}
+  if(!state.repos.length){$('#main').innerHTML='<h1>Project</h1><p class="meta">No project prepared. Start with a ticket.</p>';return}
   if(!state.repos.includes(prepo))prepo=state.repos[0];
   const p=await api('project?repo='+encodeURIComponent(prepo)),mark=o=>`<span class="chip ${MARK[o][1]}">${MARK[o][0]}</span>`,code=n=>`<code>${esc(n)}</code>`,none=t=>`<p class="meta">${t}</p>`;
   const steps=s=>`<dl>${s.map(x=>{const m=x.match(/^(?:\*\*)?(GIVEN|WHEN|THEN|AND|BUT)(?:\*\*)?:?\s*(.*)$/is);return `<dt>${m?WORDS[m[1].toUpperCase()]:''}</dt><dd>${inline(m?m[2]:x)}</dd>`}).join('')}</dl>`;
   const o=p.open,i=o?.impact,touched=new Map((i?.requirements||[]).map(t=>[t.requirement.toLowerCase(),t.kind]));
   const views={
-    req:()=>p.requirements.length?p.requirements.map(q=>{const k=touched.get(q.name.toLowerCase());return `<article class="box card ${k?'hit':''}"><div class="head"><h2>${inline(q.name)}${k?` <span class="tag">${DELTAS[k]} par le ticket en cours</span>`:''}</h2></div><p>${inline(q.rule)}</p>${q.scenarios.map(s=>`<section><h3>${inline(s.name)}</h3>${steps(s.steps)}</section>`).join('')}
-      <section><h3>Preuves</h3>${q.tests.length?`<ul class="plain">${q.tests.map(t=>`<li>${mark(t.outcome)} ${code(t.name)}</li>`).join('')}</ul>`:none('Aucune preuve enregistrée.')}<p class="meta">${q.ticket?`Ticket « ${esc(q.ticket)} »${q.signedBy?`, signé par ${esc(q.signedBy)}`:''}, le ${new Date(q.at).toLocaleDateString('fr-FR')}`:''}</p></section></article>`}).join('')
-      :none('Aucune exigence connue pour l’instant. Sur un logiciel existant, commence par un ticket « Sécuriser l’existant » : l’agent décrit ce que le code fait aujourd’hui et le fige par des tests. Ses exigences rempliront cette page.'),
-    impact:()=>!o?none('Aucun ticket ouvert dans ce projet.'):`<div class="box"><p><b>${esc(o.title)}</b> <span class="meta">${STATUS[o.status][0]}</span></p>${o.chat?`<button data-review="${esc(o.id)}">Ouvrir le ticket</button>`:''}</div>
-      <h2>Ce qui change dans l’existant</h2>${i.requirements.length?i.requirements.map(t=>`<div class="box ask"><p><b>${DELTAS[t.kind]} : ${inline(t.requirement)}</b></p><p>${t.items.length?`Tests métier touchés, valides jusqu’ici${t.ticket?` (ticket « ${esc(t.ticket)} »)`:''} :`:'Aucune preuve enregistrée pour cette exigence.'}</p><ul class="plain">${[...new Set(t.items.flatMap(x=>x.tests))].map(n=>`<li>${code(n)}</li>`).join('')}</ul></div>`).join(''):none('Aucune exigence existante modifiée ni retirée.')}
-      ${[['Fichiers de test existants modifiés',i.editedTests],['Tests disparus',i.gone],['Tests qui ne passent plus',i.broken]].filter(([,l])=>l.length).map(([t,l])=>`<div class="box err"><p>${t}</p><ul class="plain">${l.map(n=>`<li>${code(n)}</li>`).join('')}</ul></div>`).join('')}
-      <h2>Ce qui s’ajoute</h2>${o.deltas.filter(d=>d.kind==='ADDED').map(d=>`<p>+ ${inline(d.requirement)}</p>`).join('')||none('Aucune exigence nouvelle.')}${i.compared?`<p class="meta">${i.added.length} test(s) ajouté(s) à ce stade.</p>`:''}`,
-    tests:()=>p.tests.length?[['Tests métier, qui prouvent une exigence',true],['Tests techniques',false]].map(([t,b])=>{const l=p.tests.filter(x=>x.business===b);return `<h2>${t} (${l.length})</h2>${l.length?`<table class="how">${l.map(x=>`<tr><td>${mark(x.outcome)}</td><td>${code(x.name)}${x.message?`<pre class="code">${esc(x.message)}</pre>`:''}</td></tr>`).join('')}</table>`:none('Aucun.')}`}).join('')+none('Un test devient « métier » quand le ticket qui l’a cité est signé.'):none('Aucun résultat encore. Les tests existants sont relevés à l’ouverture du premier ticket.'),
-    sec:()=>`${p.security?`<table class="how">${p.security.tools.map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.state)}</td></tr>`).join('')}</table>${[['Dans les fichiers du dernier ticket',true],['Dette du projet',false]].map(([t,b])=>{const l=p.security.findings.filter(f=>f.inTicket===b);return `<h2>${t} (${l.length})</h2>${l.length?`<table class="how">${l.slice(0,200).map(f=>`<tr><td>${code(f.rule)}</td><td>${code(f.file+(f.line?':'+f.line:''))}</td><td>${esc(f.message)}</td></tr>`).join('')}</table>`:none('Rien trouvé.')}`}).join('')}`:none('Pas encore d’audit. Il tourne à chaque contrôle.')}
-      <h2>Zones</h2>${p.zones.length?`<table class="how">${p.zones.map(z=>`<tr><td><span class="zone ${esc(z.color)}"></span>${{green:'Vert',yellow:'Jaune',red:'Rouge'}[z.color]||esc(z.color)}</td><td>${code(z.path)}</td><td>${z.golden?'golden master : '+code(z.golden):''}</td></tr>`).join('')}<tr><td><span class="zone ${esc(p.defaultZone)}"></span>Par défaut</td><td>tout le reste</td><td></td></tr></table>`:none('Aucune zone définie dans factory.json.')}<p class="meta">Golden Master : ${p.golden?'configuré':'non configuré dans factory.json'}.</p>`,
-    tickets:()=>p.tickets.length?`<div class="wide"><table class="how"><thead><tr><th>Date</th><th>Ticket</th><th>Scénarios</th><th>Tests</th><th>Signé par</th><th></th></tr></thead>${p.tickets.map(t=>`<tr><td>${new Date(t.at).toLocaleDateString('fr-FR')}</td><td>${esc(t.title)}</td><td>${t.scenarios}</td><td>${t.tests}</td><td>${esc(t.signedBy||'')}</td><td><a class="btn" target="_blank" rel="noopener" href="/api/project/report?repo=${encodeURIComponent(prepo)}&ticket=${encodeURIComponent(t.ticket)}">Rapport signé</a></td></tr>`).join('')}</table></div>`:none('Aucun ticket signé dans la branche ouverte de ce repo.')};
-  $('#main').innerHTML=`<h1>Projet</h1><label><span class="meta">Dossier</span><select id="prepo">${state.repos.map(r=>`<option ${r===prepo?'selected':''}>${esc(r)}</option>`).join('')}</select></label><div class="tabs" role="tablist">${PTABS.map(([k,l])=>`<button role="tab" data-ptab="${k}" aria-selected="${k===ptab}">${l}${k==='impact'&&i&&i.requirements.length+i.gone.length+i.broken.length+i.editedTests.length?' ⚠':''}</button>`).join('')}</div><div class="panel">${views[ptab]()}</div>`;
+    req:()=>p.requirements.length?p.requirements.map(q=>{const k=touched.get(q.name.toLowerCase());return `<article class="box card ${k?'hit':''}"><div class="head"><h2>${inline(q.name)}${k?` <span class="tag">${DELTAS[k]} by the current ticket</span>`:''}</h2></div><p>${inline(q.rule)}</p>${q.scenarios.map(s=>`<section><h3>${inline(s.name)}</h3>${steps(s.steps)}</section>`).join('')}
+      <section><h3>Evidence</h3>${q.tests.length?`<ul class="plain">${q.tests.map(t=>`<li>${mark(t.outcome)} ${code(t.name)}</li>`).join('')}</ul>`:none('No evidence recorded.')}<p class="meta">${q.ticket?`Ticket “${esc(q.ticket)}”${q.signedBy?`, signed by ${esc(q.signedBy)}`:''}, on ${new Date(q.at).toLocaleDateString('en-GB')}`:''}</p></section></article>`}).join('')
+      :none('No known requirement for now. On existing software, start with a “Safety net” ticket: the agent describes what the code does today and freezes it with tests. Its requirements will fill this page.'),
+    impact:()=>!o?none('No ticket open in this project.'):`<div class="box"><p><b>${esc(o.title)}</b> <span class="meta">${STATUS[o.status][0]}</span></p>${o.chat?`<button data-review="${esc(o.id)}">Open the ticket</button>`:''}</div>
+      <h2>What changes in the existing software</h2>${i.requirements.length?i.requirements.map(t=>`<div class="box ask"><p><b>${DELTAS[t.kind]}: ${inline(t.requirement)}</b></p><p>${t.items.length?`Business tests affected, valid until now${t.ticket?` (ticket “${esc(t.ticket)}”)`:''}:`:'No evidence recorded for this requirement.'}</p><ul class="plain">${[...new Set(t.items.flatMap(x=>x.tests))].map(n=>`<li>${code(n)}</li>`).join('')}</ul></div>`).join(''):none('No existing requirement modified or removed.')}
+      ${[['Existing test files modified',i.editedTests],['Tests gone',i.gone],['Tests that no longer pass',i.broken]].filter(([,l])=>l.length).map(([t,l])=>`<div class="box err"><p>${t}</p><ul class="plain">${l.map(n=>`<li>${code(n)}</li>`).join('')}</ul></div>`).join('')}
+      <h2>What is added</h2>${o.deltas.filter(d=>d.kind==='ADDED').map(d=>`<p>+ ${inline(d.requirement)}</p>`).join('')||none('No new requirement.')}${i.compared?`<p class="meta">${i.added.length} test(s) added so far.</p>`:''}`,
+    tests:()=>p.tests.length?[['Business tests, which prove a requirement',true],['Technical tests',false]].map(([t,b])=>{const l=p.tests.filter(x=>x.business===b);return `<h2>${t} (${l.length})</h2>${l.length?`<table class="how">${l.map(x=>`<tr><td>${mark(x.outcome)}</td><td>${code(x.name)}${x.message?`<pre class="code">${esc(x.message)}</pre>`:''}</td></tr>`).join('')}</table>`:none('None.')}`}).join('')+none('A test becomes a “business” test when the ticket that cited it is signed.'):none('No result yet. Existing tests are collected when the first ticket opens.'),
+    sec:()=>`${p.security?`<table class="how">${p.security.tools.map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.state)}</td></tr>`).join('')}</table>${[['In the files of the last ticket',true],['Project debt',false]].map(([t,b])=>{const l=p.security.findings.filter(f=>f.inTicket===b);return `<h2>${t} (${l.length})</h2>${l.length?`<table class="how">${l.slice(0,200).map(f=>`<tr><td>${code(f.rule)}</td><td>${code(f.file+(f.line?':'+f.line:''))}</td><td>${esc(f.message)}</td></tr>`).join('')}</table>`:none('Nothing found.')}`}).join('')}`:none('No audit yet. It runs on every check.')}
+      <h2>Zones</h2>${p.zones.length?`<table class="how">${p.zones.map(z=>`<tr><td><span class="zone ${esc(z.color)}"></span>${{green:'Green',yellow:'Yellow',red:'Red'}[z.color]||esc(z.color)}</td><td>${code(z.path)}</td><td>${z.golden?'golden master: '+code(z.golden):''}</td></tr>`).join('')}<tr><td><span class="zone ${esc(p.defaultZone)}"></span>Default</td><td>everything else</td><td></td></tr></table>`:none('No zone defined in factory.json.')}<p class="meta">Golden Master: ${p.golden?'configured':'not configured in factory.json'}.</p>`,
+    tickets:()=>p.tickets.length?`<div class="wide"><table class="how"><thead><tr><th>Date</th><th>Ticket</th><th>Scenarios</th><th>Tests</th><th>Signed by</th><th></th></tr></thead>${p.tickets.map(t=>`<tr><td>${new Date(t.at).toLocaleDateString('en-GB')}</td><td>${esc(t.title)}</td><td>${t.scenarios}</td><td>${t.tests}</td><td>${esc(t.signedBy||'')}</td><td><a class="btn" target="_blank" rel="noopener" href="/api/project/report?repo=${encodeURIComponent(prepo)}&ticket=${encodeURIComponent(t.ticket)}">Signed report</a></td></tr>`).join('')}</table></div>`:none('No signed ticket in the open branch of this repo.')};
+  $('#main').innerHTML=`<h1>Project</h1><label><span class="meta">Folder</span><select id="prepo">${state.repos.map(r=>`<option ${r===prepo?'selected':''}>${esc(r)}</option>`).join('')}</select></label><div class="tabs" role="tablist">${PTABS.map(([k,l])=>`<button role="tab" data-ptab="${k}" aria-selected="${k===ptab}">${l}${k==='impact'&&i&&i.requirements.length+i.gone.length+i.broken.length+i.editedTests.length?' ⚠':''}</button>`).join('')}</div><div class="panel">${views[ptab]()}</div>`;
   $('#prepo').onchange=e=>{prepo=e.target.value;project().catch(x=>toast(x.message))};
   $('.tabs').onclick=e=>{const b=e.target.closest('button');if(b){ptab=b.dataset.ptab;project().catch(x=>toast(x.message))}};
   const b=$('[data-review]');if(b)b.onclick=()=>review(b.dataset.review).catch(x=>toast(x.message));
 }
 
-/* fin d'une installation (outils seuls) ou d'une préparation de projet (avec un ticket) */
+/* end of an installation (tools only) or of a project preparation (with a ticket) */
 function after(){const s=state.setup;s.asked?s.ok&&s.ready?done(s.ready):form():s.ok?form():install()}
 function done(t){
   if(t.runId)return load().then(()=>open(t.runId));
-  $('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p><div class="box ask"><p><b>Tout est prêt. La suite se passe dans ton IDE.</b></p>
-    <p>Avec VS Code, le projet s'ouvre et ce message part tout seul dans le chat, à l'agent « Dark Factory ». Dans un autre IDE, colle-le toi-même.</p>
+  $('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p><div class="box ask"><p><b>Everything is ready. The rest happens in your IDE.</b></p>
+    <p>With VS Code, the project opens and this message goes to the chat by itself, to the “Dark Factory” agent. In another IDE, paste it yourself.</p>
     <p><code id="prompt">${esc(t.prompt)}</code></p>
-    <p>L'agent te dit ce qu'il va ajouter, puis rédige la spec. Elle apparaîtra ici, à gauche, sous « Spec à valider » : tu pourras la relire, la corriger et la valider.</p>
-    <div class="row"><button type="button" class="go" data-open="${esc(t.repo)}">Ouvrir dans un IDE</button><button type="button" id="copy">Copier le message</button></div><p id="sent" class="meta" aria-live="polite" style="margin-top:12px"></p></div>`;
-  $('#copy').onclick=async e=>{try{await navigator.clipboard.writeText(t.prompt);e.target.textContent='Copié'}catch{toast('Copie impossible, sélectionne le message.')}};
+    <p>The agent tells you what it will add, then writes the spec. It will appear here, on the left, under “Spec to approve”: you can read it, correct it and approve it.</p>
+    <div class="row"><button type="button" class="go" data-open="${esc(t.repo)}">Open in an IDE</button><button type="button" id="copy">Copy the message</button></div><p id="sent" class="meta" aria-live="polite" style="margin-top:12px"></p></div>`;
+  $('#copy').onclick=async e=>{try{await navigator.clipboard.writeText(t.prompt);e.target.textContent='Copied'}catch{toast('Could not copy, select the message.')}};
 }
 const put=r=>{const i=state.runs.findIndex(x=>x.id===r.id);if(i<0)state.runs.unshift(r);else state.runs[i]=r};
 
 function open(id){
   current=id;reviewing=null;tab=get()?.status==='AwaitingSpec'?'spec':'log';nav();
-  $('#main').innerHTML=`<div id="top"></div><div class="tabs" role="tablist">${[['log','Journal'],['spec','Spec'],['diff','Diff']].map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('')}</div><pre id="view" tabindex="0"></pre><div id="spec" hidden></div>`;
+  $('#main').innerHTML=`<div id="top"></div><div class="tabs" role="tablist">${[['log','Log'],['spec','Spec'],['diff','Diff']].map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('')}</div><pre id="view" tabindex="0"></pre><div id="spec" hidden></div>`;
   $('.tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;view()}};
   detail();view();
 }
 const get=()=>state.runs.find(r=>r.id===current);
 
 const trackOf=(r,bad,live)=>{const at=STAGES.findIndex(s=>s[0]===r.stage);return STAGES.map(([k,l],i)=>{const done=i<at||r.status==='Published';const now=i===at&&!done,off=k==='Holdout'&&done&&!r.iterations.some(x=>x.checks.some(c=>c.name.startsWith('holdout')));
-    return `<li class="${off?'off':''} ${['Approve','Sign','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}${off?'<br>non utilisé':''}</li>`}).join('')};
-const itsOf=r=>r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">L’agent travaille</span>'}</td></tr>`).join('');
-const HOW={done:['✔ fait','ok'],now:['en cours',''],red:['✘ rouge','bad'],off:['non utilisé',''],todo:['à faire','']};
+    return `<li class="${off?'off':''} ${['Approve','Sign','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}${off?'<br>not used':''}</li>`}).join('')};
+const itsOf=r=>r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">The agent is working</span>'}</td></tr>`).join('');
+const HOW={done:['✔ done','ok'],now:['in progress',''],red:['✘ red','bad'],off:['not used',''],todo:['to do','']};
 async function method(id,el){const list=await api('method/'+id).catch(()=>null);if(!list||!el.isConnected)return;const was=el.querySelector('details');
-  el.innerHTML=`<details class="box" ${!was||was.open?'open':''}><summary>Ce qui a été fait, et comment</summary><div class="wide"><table class="how"><thead><tr><th>Étape</th><th>Par qui</th><th>Méthode</th><th>Preuve</th><th>État</th></tr></thead><tbody>${list.map(s=>`<tr class="${s.state}"><td>${esc(s.name)}</td><td>${esc(s.who)}</td><td>${esc(s.how)}</td><td>${esc(s.proof)}</td><td><span class="chip ${HOW[s.state][1]}">${HOW[s.state][0]}</span></td></tr>`).join('')}</tbody></table></div></details>`}
-const reportLink=id=>`<a class="btn" href="/api/report/${esc(id)}" target="_blank" rel="noopener">Rapport de test</a>`;
+  el.innerHTML=`<details class="box" ${!was||was.open?'open':''}><summary>What was done, and how</summary><div class="wide"><table class="how"><thead><tr><th>Step</th><th>By whom</th><th>Method</th><th>Evidence</th><th>State</th></tr></thead><tbody>${list.map(s=>`<tr class="${s.state}"><td>${esc(s.name)}</td><td>${esc(s.who)}</td><td>${esc(s.how)}</td><td>${esc(s.proof)}</td><td><span class="chip ${HOW[s.state][1]}">${HOW[s.state][0]}</span></td></tr>`).join('')}</tbody></table></div></details>`}
+const reportLink=id=>`<a class="btn" href="/api/report/${esc(id)}" target="_blank" rel="noopener">Test report</a>`;
 function detail(){
   const r=get();if(!r)return;
   const bad=['Failed','Stopped'].includes(r.status),live=['Running','Queued'].includes(r.status);
@@ -443,17 +443,17 @@ function detail(){
   let ask='';
   if(r.status==='AwaitingSpec')ask=APPROVE;
   if(r.status==='AwaitingProof')ask=PROOF(r.id);
-  if(r.status==='Ready')ask=turn('Ouvrir la PR',`<p><b>Tout est vert.</b> Les preuves sont signées. Relis le diff ci-dessous. La branche <code>${esc(r.branch)}</code> est commitée en local, rien n'a été poussé.</p><button class="go" id="publish">Pousser et ouvrir la PR</button>`);
-  if(r.status==='Published')ask=`<div class="box"><p>PR ouverte : ${/^https:/.test(r.prUrl||'')?`<a style="color:var(--lamp)" href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'voir GitHub'}. Le merge te revient.</p></div>`;
+  if(r.status==='Ready')ask=turn('Open the PR',`<p><b>Everything is green.</b> The evidence is signed. Read the diff below. The branch <code>${esc(r.branch)}</code> is committed locally, nothing was pushed.</p><button class="go" id="publish">Push and open the PR</button>`);
+  if(r.status==='Published')ask=`<div class="box"><p>PR open: ${/^https:/.test(r.prUrl||'')?`<a style="color:var(--lamp)" href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'see GitHub'}. Merging is up to you.</p></div>`;
   if(r.error)ask+=`<div class="box err"><p>${esc(r.error)}</p></div>`;
   const its=itsOf(r);
-  const cost=r.agentCalls+' session'+(r.agentCalls>1?'s':'')+(r.credits?`, ${r.credits.toLocaleString('fr-FR',{maximumFractionDigits:1})} crédits IA`:'')+(r.premiumRequests?`, ${r.premiumRequests} requêtes premium`:'')+(r.usd?`, ${r.usd.toLocaleString('fr-FR',{maximumFractionDigits:2})} $ estimés`:'')+(r.tokens?`, ${r.tokens.toLocaleString('fr-FR')} tokens`:'');
-  $('#top').innerHTML=`<div class="head"><div><h1>${esc(r.title)}</h1><div class="meta">${esc(r.repo)}${r.baseBranch?', depuis '+esc(r.baseBranch):''}. ${esc(engine(r.engine||'copilot')?.label||r.engine)+', '+cost}</div></div>${live?'<button id="stop">Arrêter</button>':''}</div>
-    <ol class="track">${track}</ol>${ask}<div id="how"></div>${its?`<h2>Itérations</h2><table>${its}</table><p>${reportLink(r.id)}</p>`:''}`;
+  const cost=r.agentCalls+' session'+(r.agentCalls>1?'s':'')+(r.credits?`, ${r.credits.toLocaleString('en-GB',{maximumFractionDigits:1})} AI credits`:'')+(r.premiumRequests?`, ${r.premiumRequests} premium requests`:'')+(r.usd?`, ${r.usd.toLocaleString('en-GB',{maximumFractionDigits:2})} USD estimated`:'')+(r.tokens?`, ${r.tokens.toLocaleString('en-GB')} tokens`:'');
+  $('#top').innerHTML=`<div class="head"><div><h1>${esc(r.title)}</h1><div class="meta">${esc(r.repo)}${r.baseBranch?', from '+esc(r.baseBranch):''}. ${esc(engine(r.engine||'copilot')?.label||r.engine)+', '+cost}</div></div>${live?'<button id="stop">Stop</button>':''}</div>
+    <ol class="track">${track}</ol>${ask}<div id="how"></div>${its?`<h2>Iterations</h2><table>${its}</table><p>${reportLink(r.id)}</p>`:''}`;
   method(r.id,$('#how'));proof(r.id,()=>{},()=>{});
   if($('#fix')&&draft){$('#fix').value=draft;if(focused)$('#fix').focus()}
   const on=(id,fn)=>{const b=$('#'+id);if(b)b.onclick=()=>act(b,fn)};
-  on('approve',async()=>{guard();if($('#fix').value.trim())throw new Error('Tu as écrit des remarques : envoie-les, ou efface-les avant de valider.');await api(`runs/${r.id}/approve`,{accepted:accepted()})});
+  on('approve',async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');await api(`runs/${r.id}/approve`,{accepted:accepted()})});
   on('revise',async()=>{guard();await api(`runs/${r.id}/revise`,{comment:$('#fix').value})});
   on('stop',()=>api(`runs/${r.id}/stop`,{}));
   on('publish',()=>api(`runs/${r.id}/publish`,{}));
@@ -465,12 +465,12 @@ async function view(){
   if(cards){try{const rv=await api('review/'+current);if(req===tabReq&&$('#spec'))specCards($('#spec'),rv,view)}catch(e){toast(e.message)}return}
   let t='';try{t=await api(`runs/${current}/${k}`)}catch(e){t=e.message}
   if(req!==tabReq||!$('#view'))return;
-  $('#view').innerHTML=t?t.split('\n').map(l=>line(l,k)).join('\n'):'Rien pour le moment.';
+  $('#view').innerHTML=t?t.split('\n').map(l=>line(l,k)).join('\n'):'Nothing for now.';
   $('#view').scrollTop=k==='log'?1e9:0;
 }
 async function load(){
   state={...await api('state'),chat:state.chat};
-  $('#engine').textContent=engine(state.engine)?.installed?'Agent : '+engine(state.engine).label:'Installation';nav();
+  $('#engine').textContent=engine(state.engine)?.installed?'Agent: '+engine(state.engine).label:'Installation';nav();
 }
 function listen(){
   const es=new EventSource('/api/events');let first=true;
@@ -481,7 +481,7 @@ function listen(){
     if(e.type==='run'){const r=JSON.parse(e.data),old=state.runs.find(x=>x.id===r.id)?.status;put(r);nav();
       if(r.id===current){detail();if(old!==r.status&&r.status==='AwaitingSpec'){tab='spec';view()}else if(old!==r.status&&r.status==='Ready'){tab='diff';view()}else if(old==='AwaitingSpec'){tab='log';view()}}}
     else if(e.runId===current&&tab==='log'&&$('#view')){const v=$('#view'),end=v.scrollHeight-v.scrollTop-v.clientHeight<60;
-      if(v.textContent==='Rien pour le moment.')v.textContent='';
+      if(v.textContent==='Nothing for now.')v.textContent='';
       v.insertAdjacentHTML('beforeend',line(e.data,'log')+'\n');if(end)v.scrollTop=1e9}};
 }
 load().then(()=>{

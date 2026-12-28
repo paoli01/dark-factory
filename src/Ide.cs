@@ -4,9 +4,9 @@ using System.Text.RegularExpressions;
 namespace DarkFactory;
 
 /// <summary>
-/// Mode IDE : l'agent est le chat Copilot de VS Code ou Visual Studio. L'usine ne le lance pas, elle lui sert de juge.
-/// Elle travaille dans le repo ouvert, donc elle ne restaure jamais un fichier : elle refuse et dit quoi annuler.
-/// Les messages sont en anglais : c'est l'agent qui les lit.
+/// IDE mode: the agent is the Copilot chat of VS Code or Visual Studio. The factory does not launch it, it acts as its judge.
+/// It works in the open repo, so it never restores a file: it refuses and says what to undo.
+/// The messages address the agent: it is the one that reads them.
 /// </summary>
 public class Ide(Store store, Pipeline pipeline, string repo)
 {
@@ -37,7 +37,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
                 "approve" => await ide.Approve(),
                 "check" => await ide.Check(),
                 "finish" => await ide.Finish(),
-                "sign" => await ide.Sign((await Shell.Git(ide.Repo, "config", "user.name")).Output.Trim(), "le chat, commande autorisée par l'utilisateur"),
+                "sign" => await ide.Sign((await Shell.Git(ide.Repo, "config", "user.name")).Output.Trim(), "the chat, command authorized by the user"),
                 "return" => await ide.Return(string.Join(' ', args.Skip(1))),
                 "resume" => await ide.Resume(),
                 "stop" => await ide.Stop(),
@@ -47,46 +47,46 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             Console.WriteLine(hook ? said : (await ide.Current() is { } at ? Flow(at) + "\n\n" : "") + said);
             return 0;
         }
-        // Un hook ne doit jamais bloquer Copilot parce que l'usine a un problème.
+        // A hook must never block Copilot because the factory has a problem.
         catch (Exception) when (hook) { Console.WriteLine("{}"); return 0; }
         catch (FactoryException ex) { Console.WriteLine(ex.Message); return 1; }
     }
 
-    // ---------- appelé par l'interface, messages en français ----------
+    // ---------- called by the interface ----------
 
     static async Task<Ide> At(string repo)
     {
         var store = new Store("ide");
         var top = await Shell.Git(repo, "rev-parse", "--show-toplevel");
-        if (!top.Ok) throw new FactoryException($"Ce dossier n'est pas un repo git : {repo}");
+        if (!top.Ok) throw new FactoryException($"This folder is not a git repo: {repo}");
         return new Ide(store, new Pipeline(store, null!, null!), Path.GetFullPath(top.Output.Trim()));
     }
 
     static bool InProgress(FactoryRun run) => run.Status is not (RunStatus.Ready or RunStatus.Stopped);
 
-    /// <summary>Le titre du ticket ouvert dans ce repo, null s'il est libre.</summary>
+    /// <summary>The title of the ticket open in this repo, null if it is free.</summary>
     public static async Task<string?> OpenTicket(string repo) =>
         await (await At(repo)).Current() is { } run && InProgress(run) ? run.Title : null;
 
-    /// <summary>Remet le repo sur sa branche de départ et y pose le ticket, que l'agent du chat n'a plus qu'à lancer.</summary>
+    /// <summary>Puts the repo back on its starting branch and writes the ticket there, ready for the chat agent to start.</summary>
     public static async Task<string> WriteTicket(IdeTicket t) => await (await At(t.Repo)).Write(t);
 
-    /// <summary>Remet le repo sur sa branche de départ, prêt pour un autre ticket.</summary>
+    /// <summary>Puts the repo back on its starting branch, ready for another ticket.</summary>
     public static async Task Free(string repo, bool setAside) => await (await At(repo)).Free(setAside);
 
-    /// <summary>« Valider la spec » dans l'interface : la même validation que `factory approve`.</summary>
+    /// <summary>"Approve the spec" in the interface: the same approval as `factory approve`.</summary>
     public static async Task ApproveFromPage(string id, List<string>? accepted)
     {
         var (ide, run) = await Reviewed(id);
-        if (File.Exists(ide.Comments)) throw new FactoryException("Tes remarques attendent encore l'agent. Dis-lui de continuer dans le chat : il corrige la spec, puis tu valides.");
+        if (File.Exists(ide.Comments)) throw new FactoryException("Your comments are still waiting for the agent. Tell it to continue in the chat: it corrects the spec, then you approve.");
         SpecReview.Accept(ide.store, ide.pipeline, run, accepted);
         await ide.Approve();
     }
 
-    /// <summary>Laisse les remarques à l'agent, qui les lit quand l'utilisateur lui dit de continuer.</summary>
+    /// <summary>Leaves the comments for the agent, which reads them when the user tells it to continue.</summary>
     public static async Task CommentFromPage(string id, string comment)
     {
-        if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Dis ce qu'il faut corriger dans la spec.");
+        if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Say what must be corrected in the spec.");
         var (ide, run) = await Reviewed(id);
         run.UserRemarks += comment.Trim() + "\n";
         ide.store.Save(run);
@@ -96,30 +96,30 @@ public class Ide(Store store, Pipeline pipeline, string repo)
 
     public static async Task SignFromPage(string id, string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Écris ton nom pour signer.");
+        if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Write your name to sign.");
         var (ide, run) = await Reviewed(id, RunStatus.AwaitingProof);
-        if (run.GreenTree != await ide.Tree()) throw new FactoryException("Le code a changé depuis que ces preuves ont été produites : elles ne peuvent pas être signées. Renvoie la copie à l'agent pour qu'il refasse les contrôles.");
-        await ide.Sign(name.Trim(), "la page de Dark Factory");
+        if (run.GreenTree != await ide.Tree()) throw new FactoryException("The code changed after this evidence was produced, so it cannot be signed. Send it back to the agent so that it runs the checks again.");
+        await ide.Sign(name.Trim(), "the Dark Factory page");
     }
 
     public static async Task ReturnFromPage(string id, string reason)
     {
-        if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Dis ce qui ne va pas dans les preuves.");
+        if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Say what is wrong with the evidence.");
         await (await Reviewed(id, RunStatus.AwaitingProof)).Item1.Return(reason);
     }
 
     static async Task<(Ide, FactoryRun)> Reviewed(string id, RunStatus waiting = RunStatus.AwaitingSpec)
     {
-        var run = new Store("ide").Get(id) ?? throw new FactoryException("Ticket introuvable.");
+        var run = new Store("ide").Get(id) ?? throw new FactoryException("Ticket not found.");
         var ide = await At(run.Repo);
         if (await ide.Current() is not { } open || open.Id != id || open.Status != waiting)
-            throw new FactoryException("Ce ticket n'attend plus ta décision ici. Regarde où en est le chat.");
+            throw new FactoryException("This ticket is no longer waiting for your decision here. Check where the chat stands.");
         return (ide, open);
     }
 
     string Comments => Path.Combine(repo, ".factory", "spec-comments.md");
 
-    /// <summary>Où en est le ticket, en une ligne que tout chat sait afficher. Un diagramme Mermaid ne s'affiche pas partout.</summary>
+    /// <summary>Where the ticket stands, in one line that any chat can display. A Mermaid diagram does not render everywhere.</summary>
     static string Flow(FactoryRun run)
     {
         var at = (run.Status, run.Stage) switch { (RunStatus.Ready, _) => 8, (_, Stage.Sign) => 7, (_, Stage.Spec) => 1, (_, Stage.SpecReview) => 2, (_, Stage.Approve) => 3, (_, Stage.Sensors) => 5, (_, Stage.Review) => 6, _ => 4 };
@@ -139,7 +139,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         };
     }
 
-    /// <summary>L'encadré qui dit à l'utilisateur ce qu'on attend de lui. L'usine l'écrit, l'agent le recopie.</summary>
+    /// <summary>The box that tells the user what is expected of them. The factory writes it, the agent copies it.</summary>
     static string YourTurn(string step, params (string Label, string Text)[] lines) =>
         "\n\nEnd your reply with this block, translated into the user's language, links unchanged, and write nothing after it:\n\n"
         + $"---\n### 👉 YOUR TURN: {step}\n" + string.Join('\n', lines.Select(l => $"- **{l.Label}:** {l.Text}"));
@@ -159,28 +159,28 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Pipeline.ExcludeFactoryDir(repo);
         if (await Current() is { } open && InProgress(open))
         {
-            if (!setAside) throw new FactoryException($"Le ticket « {open.Title} » est encore ouvert dans ce repo. Termine-le dans le chat, ou coche « Le mettre de côté ».");
-            // Son travail reste sur sa branche, y compris ce qui n'était pas commité.
+            if (!setAside) throw new FactoryException($"The ticket '{open.Title}' is still open in this repo. Finish it in the chat, or tick 'Set it aside'.");
+            // Its work stays on its branch, including what was not committed.
             await Shell.GitOk(repo, "add", "-A");
             await Pipeline.CommitIndex(open, repo, $"wip: {open.Title}");
             Close(open, RunStatus.Stopped);
         }
         if (await Shell.GitOk(repo, "status", "--porcelain") is { Length: > 0 } dirty)
-            throw new FactoryException($"Le repo a des modifications non commitées. Commite-les ou remise-les, puis recommence.\n{dirty}");
+            throw new FactoryException($"The repo has uncommitted changes. Commit or stash them, then try again.\n{dirty}");
         await LeaveFinishedTicket();
     }
 
     async Task<string> Write(IdeTicket t)
     {
-        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("Il faut un titre et un comportement attendu.");
+        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("A title and an expected behaviour are required.");
         await Free(t.SetAside);
         var file = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName, "ticket.md");
         await File.WriteAllTextAsync(file, $"# {t.Title.Trim()}\n\n{t.Description.Trim()}\n");
         var options = (t.Kind switch { TicketKind.SafetyNet => " --safety-net", TicketKind.NewSoftware => " --new", _ => "" }) + (t.AllowTestChanges ? " --allow-test-changes" : "");
-        return $"Suis les instructions de .github/agents/dark-factory.agent.md. Le ticket est déjà écrit dans .factory/ticket.md, ne le réécris pas. Dis-moi d'abord en une courte liste ce que tu vas ajouter au logiciel, puis lance `factory start{options}` et rédige la spec.";
+        return $"Follow the instructions in .github/agents/dark-factory.agent.md and answer me in the language of the ticket. The ticket is already written in .factory/ticket.md, do not rewrite it. First tell me in a short list what you are about to add to the software, then run `factory start{options}` and write the spec.";
     }
 
-    /// <summary>Un ticket fini laisse le repo sur sa branche : le suivant repart de la branche d'origine.</summary>
+    /// <summary>A finished ticket leaves the repo on its branch: the next one starts again from the original branch.</summary>
     async Task LeaveFinishedTicket()
     {
         if (await Current() is { } done && !InProgress(done)) await Shell.GitOk(repo, "switch", done.BaseBranch);
@@ -216,7 +216,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         store.Save(run);
         var red = (await pipeline.RunSensors(run, await Config(run), default, true)).FirstOrDefault(c => !c.Ok);
         await Pipeline.IgnoreLeftovers(repo);
-        // Un logiciel qui n'existe pas encore n'a rien à casser : sa base peut être rouge.
+        // Software that does not exist yet has nothing to break: its baseline may be red.
         if (red is not null && kind != TicketKind.NewSoftware)
         {
             Close(run, RunStatus.Failed);
@@ -235,9 +235,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(repo, "openspec", "changes", run.Id, "brief.md"))) throw new FactoryException(Prompts.Framing(run.Id));
         if (Provenance.Problem(run, Path.Combine(repo, "openspec", "changes", run.Id)) is { } origin) throw new FactoryException(origin);
         if (TestPlan.Problem(run.Id, Path.Combine(repo, "openspec", "changes", run.Id)) is { } plan) throw new FactoryException(plan);
-        // La spec vient d'être revue par l'agent : les remarques de la page sont traitées.
+        // The agent has just revised the spec: the comments from the page are handled.
         File.Delete(Comments);
-        // Un repo préparé avant cette étape n'a pas le relecteur.
+        // A repo prepared before this step does not have the reviewer.
         if (!File.Exists(Path.Combine(repo, ".github", "agents", "dark-factory-goldfish.agent.md"))) return await AskApproval(run);
         File.Delete(SpecReviewFile);
         run.Stage = Stage.SpecReview;
@@ -255,7 +255,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (Pipeline.Ready(review) is not { } ready) throw new FactoryException("The answer has no `VERDICT: READY` or `VERDICT: GAPS` line. Call the agent again.");
         run.SpecReview = Agent.Tail(review, 4000);
         run.SpecReviews++;
-        // Un seul aller-retour : ensuite, c'est à l'humain de juger ce qui reste.
+        // A single round trip: after that, the human judges what is left.
         if (!ready && run.SpecReviews == 1)
         {
             run.Stage = Stage.Spec;
@@ -301,14 +301,14 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var cfg = await Config(run);
         run.StopBlocks = 0;
         run.GreenTree = null;
-        // Enregistré tout de suite : la page montre le contrôle en cours.
+        // Saved right away: the page shows the check in progress.
         run.Stage = Stage.Sensors;
         store.Save(run);
         run.Stage = Stage.Code;
         var it = new Iteration { Number = run.Iterations.Count + 1 };
         run.Iterations.Add(it);
 
-        // Les ajouts sont permis, sauf dans les fichiers de l'usine.
+        // Additions are allowed, except in the factory's own files.
         var tree = await Tree();
         var modified = await Changes(run.SpecCommit, tree, "MDT");
         var added = (await Changes(run.SpecCommit, tree, "A")).Where(Pipeline.IsFactoryFile);
@@ -338,7 +338,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Review;
         var dir = Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName;
         await File.WriteAllTextAsync(Path.Combine(dir, "diff.patch"), await Shell.GitOk(repo, "diff", run.SpecCommit, tree));
-        // Une revue ne vaut que pour le code qu'elle a lu.
+        // A review is only valid for the code it read.
         File.Delete(Path.Combine(dir, "review.md"));
         store.Save(run);
         return $"{summary}\n\nGREEN.\nNext: call the `Dark Factory Review` agent for `{run.Id}`, save its full answer to .factory/review.md, then run `factory finish`.";
@@ -374,7 +374,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
 
     string Refusal => Path.Combine(repo, ".factory", "proof-comments.md");
 
-    /// <summary>L'humain refuse les preuves : retour au code, avec sa remarque.</summary>
+    /// <summary>The human refuses the evidence: back to the code, with their remark.</summary>
     async Task<string> Return(string reason)
     {
         var run = await Need(Stage.Sign);
@@ -400,8 +400,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             store.Save(run);
             throw new FactoryException("The code changed after the evidence was produced, so it cannot be signed. Run `factory check` again.");
         }
-        run.Signature = new(name.Length > 0 ? name : "Nom inconnu", DateTimeOffset.Now, via);
-        // Le rapport signé part dans le même commit que le code : la preuve le suit.
+        run.Signature = new(name.Length > 0 ? name : "Unknown name", DateTimeOffset.Now, via);
+        // The signed report goes into the same commit as the code: the evidence follows it.
         await Report.Write(store, pipeline, run, Path.Combine(Impact.HistoryOf(repo), run.Id));
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], repo, l => store.Log(run, "  " + l), default);
         await Shell.GitOk(repo, "add", "-A");
@@ -413,7 +413,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
                 ("Evidence", $"the signed report is in the branch: `{report}`"), ("If not", "open a new ticket with what to change"));
     }
 
-    /// <summary>De quoi essayer le logiciel tout de suite, devant celui qui l'a demandé.</summary>
+    /// <summary>What it takes to try the software right away, in front of the person who asked for it.</summary>
     string Try()
     {
         var dist = Path.Combine(repo, "dist");
@@ -462,9 +462,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         return $"Ticket {run.Id}: {run.Title}\nStatus: {run.Status}, step: {run.Stage}, checks run: {run.Iterations.Count}\nNext: {next}";
     }
 
-    // ---------- hooks de VS Code ----------
+    // ---------- VS Code hooks ----------
 
-    /// <summary>L'agent veut rendre la main. On refuse tant que l'usine n'a pas conclu, avec une limite : l'humain peut vouloir s'arrêter.</summary>
+    /// <summary>The agent wants to hand back. This is refused until the factory has concluded, with a limit: the human may want to stop.</summary>
     async Task<string> HookStop()
     {
         if (await Current() is not { Status: RunStatus.Running } run || run.SpecCommit == "" || run.StopBlocks >= MaxStopBlocks) return "{}";
@@ -473,11 +473,11 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             : "The ticket is not finished: the current code has not passed `factory check`. Run it and fix what is red. If you need the user, run `factory stop` and explain why.";
         run.StopBlocks++;
         store.Save(run);
-        // Deux formats : le runtime Copilot lit la racine, l'ancien moteur local de VS Code lit hookSpecificOutput.
+        // Two formats: the Copilot runtime reads the root, the older local engine of VS Code reads hookSpecificOutput.
         return JsonSerializer.Serialize(new { decision = "block", reason, hookSpecificOutput = new { hookEventName = "Stop", decision = "block", reason } });
     }
 
-    /// <summary>Filtre les commandes. Les noms d'outils changent d'un IDE à l'autre, le champ « command » non.</summary>
+    /// <summary>Filters commands. Tool names change from one IDE to another, the "command" field does not.</summary>
     public static string HookTool(string input)
     {
         using var doc = JsonDocument.Parse(input);
@@ -493,7 +493,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("command", out var c) || c.ValueKind != JsonValueKind.String) return "{}";
         var command = c.GetString()!;
         if (Regex.IsMatch(command, @"factory\.(cmd|sh)\S*\s+(approve|resume|sign)\b"))
-            return Decide("ask", "Dark Factory : cette commande t'appartient. Accepte seulement si tu as relu la spec ou les preuves, ou si tu veux relancer un ticket arrêté.");
+            return Decide("ask", "Dark Factory: this command is yours. Accept only if you have read the spec or the evidence, or if you want to restart a stopped ticket.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())
             return Decide("deny", "Dark Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
         return "{}";
@@ -505,11 +505,11 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = decision, permissionDecisionReason = reason },
     });
 
-    /// <summary>Hors ticket, le chat reste libre : l'usine ne régente pas l'usage normal de Copilot.</summary>
+    /// <summary>Outside a ticket, the chat stays free: the factory does not police normal Copilot use.</summary>
     static bool OnFactoryBranch() =>
         Shell.Git(Directory.GetCurrentDirectory(), "rev-parse", "--abbrev-ref", "HEAD").GetAwaiter().GetResult() is { Ok: true } r && r.Output.StartsWith("factory/");
 
-    // ---------- outils ----------
+    // ---------- tools ----------
 
     async Task<FactoryRun?> Current()
     {
@@ -525,7 +525,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         return run;
     }
 
-    /// <summary>Lu dans le commit de départ : l'agent peut modifier factory.json sur le disque, pas ses règles.</summary>
+    /// <summary>Read from the starting commit: the agent can change factory.json on disk, not its rules.</summary>
     async Task<FactoryConfig> Config(FactoryRun run) => FactoryConfig.Parse(await Shell.GitOk(repo, "show", $"{run.BaseCommit}:factory.json"));
 
     async Task Validate(FactoryRun run)
@@ -534,7 +534,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (!v.Ok) throw new FactoryException($"The spec is not valid. Fix it, then run `factory spec` again.\n{Agent.Tail(v.Output, 3000)}");
     }
 
-    /// <summary>Empreinte de l'arbre de travail, calculée dans un index temporaire : celui de l'utilisateur n'est pas touché.</summary>
+    /// <summary>Fingerprint of the working tree, computed in a temporary index: the user's own index is not touched.</summary>
     async Task<string> Tree()
     {
         var index = Path.Combine(store.Home, $"index-{Environment.ProcessId}");

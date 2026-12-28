@@ -11,15 +11,15 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     readonly SemaphoreSlim _slot = new(1);
     readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new();
 
-    // ---------- commandes de l'interface ----------
+    // ---------- commands of the interface ----------
 
     public FactoryRun Create(NewTicket t)
     {
         if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description))
-            throw new FactoryException("Titre et description sont obligatoires.");
-        if (!Directory.Exists(t.Repo)) throw new FactoryException($"Dossier introuvable : {t.Repo}");
+            throw new FactoryException("Title and description are required.");
+        if (!Directory.Exists(t.Repo)) throw new FactoryException($"Folder not found: {t.Repo}");
         FactoryConfig.Load(t.Repo);
-        var engine = engines.Current() ?? throw new FactoryException("Aucun moteur installé. Ouvre Installation.");
+        var engine = engines.Current() ?? throw new FactoryException("No engine installed. Open Installation.");
         var run = new FactoryRun
         {
             Id = NewId(t.Title),
@@ -43,21 +43,21 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         });
     }
 
-    /// <summary>L'humain accepte les preuves : le rapport signé part avec la spec, dans le commit final.</summary>
+    /// <summary>The human accepts the evidence: the signed report goes with the spec into the final commit.</summary>
     public async Task Sign(FactoryRun run, string name)
     {
         Require(run, RunStatus.AwaitingProof);
-        if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Écris ton nom pour signer.");
-        run.Signature = new(name.Trim(), DateTimeOffset.Now, "la page de Dark Factory");
+        if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Write your name to sign.");
+        run.Signature = new(name.Trim(), DateTimeOffset.Now, "the Dark Factory page");
         await Finish(run, store.Worktree(run), default);
         store.Save(run);
     }
 
-    /// <summary>L'humain refuse les preuves : retour au code, avec sa remarque.</summary>
+    /// <summary>The human refuses the evidence: back to the code, with their remark.</summary>
     public void Return(FactoryRun run, string reason)
     {
         Require(run, RunStatus.AwaitingProof);
-        if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Dis ce qui ne va pas dans les preuves.");
+        if (string.IsNullOrWhiteSpace(reason)) throw new FactoryException("Say what is wrong with the evidence.");
         run.Returns.Add(new(reason.Trim(), DateTimeOffset.Now));
         run.GreenTree = null;
         Start(run, ct => Loop(run, Prompts.Returned + reason.Trim(), ct));
@@ -66,7 +66,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     public void Revise(FactoryRun run, string comment)
     {
         Require(run, RunStatus.AwaitingSpec);
-        if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Dis ce qu'il faut corriger dans la spec.");
+        if (string.IsNullOrWhiteSpace(comment)) throw new FactoryException("Say what must be corrected in the spec.");
         run.UserRemarks += comment + "\n";
         Start(run, ct => WriteSpec(run, comment, ct));
     }
@@ -78,12 +78,12 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         Require(run, RunStatus.Ready);
         var wt = store.Worktree(run);
         if (!(await Shell.Git(wt, "remote", "get-url", "origin")).Ok)
-            throw new FactoryException($"Pas de remote origin. La branche {run.Branch} est prête en local.");
+            throw new FactoryException($"No remote named origin. The branch {run.Branch} is ready locally.");
         await Shell.GitOk(wt, "push", "-u", "origin", run.Branch);
         var body = Path.Combine(store.Dir(run), "pr.md");
         await File.WriteAllTextAsync(body, PrBody(run));
         var pr = await Shell.Exec(new("gh", []), ["pr", "create", "--base", run.Target, "--head", run.Branch, "--title", run.Title, "--body-file", body], wt, null, default);
-        if (!pr.Ok) throw new FactoryException($"Branche poussée, mais gh n'a pas créé la PR : {pr.Output.Trim()}");
+        if (!pr.Ok) throw new FactoryException($"Branch pushed, but gh did not create the PR: {pr.Output.Trim()}");
         run.PrUrl = UrlRegex().Match(pr.Output).Value;
         run.Status = RunStatus.Published;
         store.Save(run);
@@ -92,13 +92,13 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     static void Require(FactoryRun run, RunStatus s)
     {
-        if (run.Status != s) throw new FactoryException($"Action impossible : le ticket est à l'état {run.Status}.");
+        if (run.Status != s) throw new FactoryException($"Action not possible: the ticket is in state {run.Status}.");
     }
 
     void Start(FactoryRun run, Func<CancellationToken, Task> work)
     {
         var cts = new CancellationTokenSource();
-        if (!_active.TryAdd(run.Id, cts)) throw new FactoryException("Ce ticket est déjà en cours.");
+        if (!_active.TryAdd(run.Id, cts)) throw new FactoryException("This ticket is already running.");
         run.Status = RunStatus.Queued;
         store.Save(run);
         _ = Task.Run(async () =>
@@ -112,7 +112,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
                 store.Save(run);
                 await work(cts.Token);
             }
-            catch (OperationCanceledException) { End(run, RunStatus.Stopped, "Arrêté à la demande."); }
+            catch (OperationCanceledException) { End(run, RunStatus.Stopped, "Stopped on request."); }
             catch (Exception ex) { End(run, RunStatus.Failed, ex is FactoryException ? ex.Message : ex.ToString()); }
             finally
             {
@@ -138,28 +138,28 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         store.Save(run);
     }
 
-    // ---------- étapes ----------
+    // ---------- steps ----------
 
     async Task Prepare(FactoryRun run, CancellationToken ct)
     {
         Enter(run, Stage.Prepare);
-        if (Shell.OpenSpec() is null) throw new FactoryException("OpenSpec introuvable dans le PATH. Lance setup.ps1.");
+        if (Shell.OpenSpec() is null) throw new FactoryException("OpenSpec not found in the PATH. Run setup.ps1.");
         run.BaseBranch = await Shell.GitOk(run.Repo, "rev-parse", "--abbrev-ref", "HEAD");
         run.TargetBranch = await TargetOf(run.Repo, run.BaseBranch);
         run.BaseCommit = await Shell.GitOk(run.Repo, "rev-parse", "HEAD");
         if (!(await Shell.Git(run.Repo, "cat-file", "-e", "HEAD:openspec/config.yaml")).Ok)
-            throw new FactoryException("OpenSpec n'est pas commité dans ce repo. Commite le résultat de setup.ps1 puis relance.");
+            throw new FactoryException("OpenSpec is not committed in this repo. Commit the result of setup.ps1, then run again.");
 
         var wt = store.Worktree(run);
         Directory.CreateDirectory(Path.GetDirectoryName(wt)!);
         await Shell.GitOk(run.Repo, "worktree", "add", "-b", run.Branch, wt, run.BaseCommit);
         await ExcludeFactoryDir(wt);
 
-        // Une base rouge ferait réparer à l'agent des pannes sans rapport avec le ticket.
+        // A red baseline would make the agent repair failures unrelated to the ticket.
         var failed = (await RunSensors(run, FactoryConfig.Load(run.Repo), ct, true)).FirstOrDefault(c => !c.Ok);
         await IgnoreLeftovers(wt);
-        // Un logiciel qui n'existe pas encore n'a rien à casser.
-        if (failed is not null && run.Kind != TicketKind.NewSoftware) throw new FactoryException($"La base est déjà rouge avant toute modification (capteur « {failed.Name} »). Répare-la d'abord.\n{failed.Detail}");
+        // Software that does not exist yet has nothing to break.
+        if (failed is not null && run.Kind != TicketKind.NewSoftware) throw new FactoryException($"The baseline is already red before any change (sensor '{failed.Name}'). Fix it first.\n{failed.Detail}");
     }
 
     public static async Task ExcludeFactoryDir(string dir)
@@ -170,8 +170,8 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     }
 
     /// <summary>
-    /// Les contrôles viennent de tourner sur un arbre propre : les fichiers nouveaux sont leurs restes (binaires, caches).
-    /// On les ignore localement, sans toucher au .gitignore du repo, sinon ils passeraient pour le travail de l'agent.
+    /// The checks have just run on a clean tree: the new files are their leftovers (binaries, caches).
+    /// They are ignored locally, without touching the repo's .gitignore, otherwise they would pass for the agent's work.
     /// </summary>
     public static async Task IgnoreLeftovers(string dir)
     {
@@ -184,14 +184,14 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await File.AppendAllTextAsync(exclude, string.Join('\n', patterns) + "\n");
     }
 
-    /// <summary>Sur un logiciel existant, les fichiers de l'usine vivent sur leur propre branche : la principale reste intacte jusqu'à la PR.</summary>
+    /// <summary>On existing software, the factory's files live on their own branch: the main one stays untouched until the PR.</summary>
     public const string SetupBranch = "dark-factory/setup";
 
-    /// <summary>La branche que la PR vise.</summary>
+    /// <summary>The branch the PR targets.</summary>
     public static async Task<string> TargetOf(string repo, string branch) =>
         branch == SetupBranch && await Shell.Git(repo, "config", "dark-factory.target") is { Ok: true } t ? t.Output.Trim() : "";
 
-    /// <summary>Une fois l'usine fusionnée dans la branche principale, les tickets repartent de celle-ci.</summary>
+    /// <summary>Once the factory is merged into the main branch, tickets start from that one again.</summary>
     public static async Task LeaveSetupBranch(string repo)
     {
         var at = (await Shell.Git(repo, "rev-parse", "--abbrev-ref", "HEAD")).Output.Trim();
@@ -200,7 +200,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await Shell.Git(repo, "switch", target);
     }
 
-    /// <summary>Le dernier ticket fini de ce repo, si son travail n'est pas encore dans la branche d'où partira le suivant.</summary>
+    /// <summary>The last finished ticket of this repo, if its work is not yet in the branch the next one will start from.</summary>
     public static async Task<FactoryRun?> Unmerged(IEnumerable<FactoryRun> runs, string repo)
     {
         var same = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -209,17 +209,17 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         return (await Shell.Git(repo, "merge-base", "--is-ancestor", last.Branch, last.BaseBranch)).Ok ? null : last;
     }
 
-    /// <summary>À la demande de l'utilisateur seulement, en local. Un conflit annule tout.</summary>
+    /// <summary>Only when the user asks, and locally. A conflict cancels everything.</summary>
     public static async Task Merge(FactoryRun run, string repo)
     {
-        if ((await Shell.GitOk(repo, "rev-parse", "--abbrev-ref", "HEAD")) != run.BaseBranch) throw new FactoryException($"Passe d'abord le repo sur {run.BaseBranch}, puis recommence.");
+        if ((await Shell.GitOk(repo, "rev-parse", "--abbrev-ref", "HEAD")) != run.BaseBranch) throw new FactoryException($"First switch the repo to {run.BaseBranch}, then try again.");
         var merge = await Shell.Git(repo, "merge", "--no-ff", "-m", $"merge: {run.Title}", run.Branch);
         if (merge.Ok) return;
         await Shell.Git(repo, "merge", "--abort");
-        throw new FactoryException($"La fusion de « {run.Title} » a échoué, rien n'a changé. Fais-la à la main.\n{merge.Output.Trim()}");
+        throw new FactoryException($"Merging '{run.Title}' failed, nothing changed. Do it by hand.\n{merge.Output.Trim()}");
     }
 
-    /// <summary>Verdict du poisson rouge : null s'il n'en a pas rendu.</summary>
+    /// <summary>Verdict of the goldfish: null if it gave none.</summary>
     public static bool? Ready(string review) => Regex.Matches(review, @"^\W*VERDICT:\s*(READY|GAPS)\b", RegexOptions.Multiline | RegexOptions.IgnoreCase).LastOrDefault()?.Groups[1].Value.ToUpperInvariant() switch { "READY" => true, "GAPS" => false, _ => null };
 
     async Task WriteSpec(FactoryRun run, string? comment, CancellationToken ct)
@@ -242,16 +242,16 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
                 Enter(run, Stage.SpecReview);
                 run.SpecReview = Agent.Tail(await agent.Ask(run, cfg, "goldfish", Prompts.Goldfish(run), cfg.Models.Review, true, ct), 4000);
                 run.SpecReviews++;
-                // Un seul aller-retour : ensuite, c'est à l'humain de juger ce qui reste.
+                // A single round trip: after that, the human judges what is left.
                 if (Ready(run.SpecReview) == false && attempt == 0) { Enter(run, Stage.Spec); problem = Prompts.Gaps + run.SpecReview; continue; }
                 run.Stage = Stage.Approve;
                 run.Status = RunStatus.AwaitingSpec;
-                store.Log(run, "⏸ spec valide, en attente de ta validation");
+                store.Log(run, "⏸ spec valid, waiting for your approval");
                 return;
             }
             problem = v.Output;
         }
-        throw new FactoryException($"La spec ne passe pas openspec validate après trois essais.\n{Agent.Tail(problem!, 1000)}");
+        throw new FactoryException($"The spec does not pass openspec validate after three attempts.\n{Agent.Tail(problem!, 1000)}");
     }
 
     async Task Loop(FactoryRun run, string? feedback, CancellationToken ct)
@@ -269,7 +269,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
             Enter(run, Stage.Sensors);
             var violations = await RestoreLocked(run, cfg, wt);
-            if (violations.Count > 0) it.Checks.Add(new($"verrous : {violations.Count} fichier(s) restauré(s)", true, 0, string.Join(", ", violations)));
+            if (violations.Count > 0) it.Checks.Add(new($"locks: {violations.Count} file(s) restored", true, 0, string.Join(", ", violations)));
             it.Checks.AddRange(await Gates(run, cfg, ct));
             await Report.Write(store, this, run);
             store.Save(run);
@@ -291,7 +291,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             var review = await agent.Ask(run, cfg, "review", Prompts.Review(run), cfg.Models.Review, true, ct);
             var verdict = Verdict(review);
             run.ReviewSummary = Agent.Tail(review, 4000);
-            it.Checks.Add(new("revue", verdict == "PASS", sw.Elapsed.TotalSeconds, verdict is null ? "Le relecteur n'a pas rendu de verdict." : run.ReviewSummary));
+            it.Checks.Add(new("review", verdict == "PASS", sw.Elapsed.TotalSeconds, verdict is null ? "The reviewer gave no verdict." : run.ReviewSummary));
             store.Save(run);
             if (verdict != "PASS") { feedback = "Independent review rejected the change:\n" + run.ReviewSummary; continue; }
 
@@ -300,27 +300,27 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             run.Stage = Stage.Sign;
             run.Status = RunStatus.AwaitingProof;
             await Report.Write(store, this, run);
-            store.Log(run, "⏸ tout est vert, les preuves attendent ta signature");
+            store.Log(run, "⏸ everything is green, the evidence is waiting for your signature");
             return;
         }
-        throw new FactoryException($"Toujours rouge après {cfg.MaxIterations} itérations. Le worktree est conservé : {wt}");
+        throw new FactoryException($"Still red after {cfg.MaxIterations} iterations. The worktree is kept: {wt}");
     }
 
     async Task Finish(FactoryRun run, string wt, CancellationToken ct)
     {
         Enter(run, Stage.Publish);
-        // Le rapport signé part dans le même commit que le code : la preuve le suit.
+        // The signed report goes into the same commit as the code: the evidence follows it.
         await Report.Write(store, this, run, Path.Combine(Impact.HistoryOf(wt), run.Id));
         var archive = await Shell.Exec(Shell.OpenSpec()!, ["archive", run.Id, "--yes"], wt, l => store.Log(run, "  " + l), ct);
-        if (!archive.Ok) store.Log(run, "⚠ archivage OpenSpec impossible, à faire à la main avant le merge");
+        if (!archive.Ok) store.Log(run, "⚠ OpenSpec archiving failed, do it by hand before the merge");
         await Commit(run, wt, $"feat: {run.Title}");
         await File.WriteAllTextAsync(Path.Combine(store.Dir(run), "final.diff"), await Shell.GitOk(wt, "diff", run.BaseCommit, "HEAD", "--", ".", ":(exclude)openspec"), ct);
         End(run, RunStatus.Ready);
     }
 
-    // ---------- capteurs et garde-fous ----------
+    // ---------- sensors and guardrails ----------
 
-    /// <summary>Les fichiers que le ticket a touchés, même pas encore commités.</summary>
+    /// <summary>The files the ticket touched, even if not committed yet.</summary>
     static async Task<string[]> Touched(FactoryRun run, string repo)
     {
         var diff = await Shell.GitOk(repo, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", run.BaseCommit);
@@ -328,7 +328,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         return [.. (diff + "\n" + fresh).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct()];
     }
 
-    /// <summary>Tout ce qu'un contrôle vérifie, de la porte la moins chère à la plus chère. Un rouge arrête la suite.</summary>
+    /// <summary>Everything a check verifies, from the cheapest gate to the most expensive. A red stops the rest.</summary>
     public async Task<List<Check>> Gates(FactoryRun run, FactoryConfig cfg, CancellationToken ct)
     {
         var repo = store.Worktree(run);
@@ -349,7 +349,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         return checks;
     }
 
-    /// <summary>baseline : avant le travail de l'agent. Le Dockerfile peut alors manquer, c'est à lui de l'écrire.</summary>
+    /// <summary>baseline: before the agent's work. The Dockerfile may be missing then, the agent has to write it.</summary>
     public async Task<List<Check>> RunSensors(FactoryRun run, FactoryConfig cfg, CancellationToken ct, bool baseline = false)
     {
         List<Check> checks = [];
@@ -368,11 +368,11 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
                 if (!(await Shell.Exec(new("docker", []), ["info"], store.Worktree(run), null, ct)).Ok)
                 {
                     checks.Add(new($"{s.Name} (not checked, Docker is not running on this machine)", true, 0, ""));
-                    store.Log(run, $"⚠ {s.Name} : sauté, Docker ne tourne pas sur ce poste");
+                    store.Log(run, $"⚠ {s.Name}: skipped, Docker is not running on this machine");
                     continue;
                 }
             }
-            store.Log(run, $"▶ capteur {s.Name} : {s.Command}");
+            store.Log(run, $"▶ sensor {s.Name}: {s.Command}");
             var sw = Stopwatch.StartNew();
             var r = await Shell.Command(s.Command, store.Worktree(run), l => store.Log(run, "  " + l), ct, env: TestResults.Environment(results));
             output += r.Output;
@@ -384,28 +384,28 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         return checks;
     }
 
-    /// <summary>L'agent n'apprend que le nombre d'échecs. Le détail va dans holdout.log, réservé à l'humain.</summary>
+    /// <summary>The agent only learns the number of failures. The detail goes to holdout.log, reserved for the human.</summary>
     public async Task<Check> RunHoldout(FactoryRun run, HoldoutConfig h, CancellationToken ct)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var file = Path.GetFullPath(h.Cases.StartsWith("~/") ? Path.Combine(home, h.Cases[2..]) : h.Cases, run.Repo);
         if (file.StartsWith(run.Repo + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new FactoryException("Le holdout doit être stocké hors du repo, sinon l'agent peut le lire.");
-        if (!File.Exists(file)) throw new FactoryException($"Holdout introuvable : {file}");
+            throw new FactoryException("The holdout must be stored outside the repo, otherwise the agent can read it.");
+        if (!File.Exists(file)) throw new FactoryException($"Holdout not found: {file}");
         var cases = JsonSerializer.Deserialize<List<HoldoutCase>>(await File.ReadAllTextAsync(file, ct), Json.Options)!;
-        if (cases.Count == 0) throw new FactoryException("Le holdout ne contient aucun cas.");
+        if (cases.Count == 0) throw new FactoryException("The holdout contains no case.");
         var sw = Stopwatch.StartNew();
         var failed = 0;
-        List<string> report = [$"--- itération {run.Iterations.Count}"];
+        List<string> report = [$"--- iteration {run.Iterations.Count}"];
         foreach (var c in cases)
         {
             var r = await Shell.Command(h.Command.Replace("{args}", c.Args), store.Worktree(run), null, ct, c.Stdin);
             var ok = Normalize(r.Output) == Normalize(c.Expected);
             if (!ok) failed++;
-            report.Add($"{(ok ? "OK " : "KO ")} {c.Name} | attendu: {Normalize(c.Expected)} | obtenu: {Normalize(r.Output)}");
+            report.Add($"{(ok ? "OK " : "KO ")} {c.Name} | expected: {Normalize(c.Expected)} | actual: {Normalize(r.Output)}");
         }
         await File.AppendAllLinesAsync(Path.Combine(store.Dir(run), "holdout.log"), report, ct);
-        store.Log(run, $"{(failed == 0 ? "✔" : "✘")} holdout : {cases.Count - failed}/{cases.Count}");
+        store.Log(run, $"{(failed == 0 ? "✔" : "✘")} holdout: {cases.Count - failed}/{cases.Count}");
         var detail = failed == 0 ? "" : $"{failed} of {cases.Count} hidden acceptance scenarios fail. They are hidden on purpose: re-read the spec and look for boundaries, rounding and invalid input you missed.";
         return new($"holdout {cases.Count - failed}/{cases.Count}", failed == 0, sw.Elapsed.TotalSeconds, detail);
     }
@@ -418,18 +418,18 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         return red.Count == 0 ? null : string.Join("\n\n", red.Select(c => $"### {c.Name}\n{c.Detail}"));
     }
 
-    /// <summary>Un fichier existant que l'agent n'a pas le droit de modifier ou supprimer.</summary>
+    /// <summary>An existing file that the agent may not change or delete.</summary>
     public static bool IsLocked(FactoryRun run, FactoryConfig cfg, string f) =>
         f != $"openspec/changes/{run.Id}/tasks.md"
         && (f.StartsWith("openspec/") || IsFactoryFile(f)
             || run.Kind == TicketKind.SafetyNet
             || !run.AllowTestChanges && cfg.Locked.Any(p => Glob(p, f)));
 
-    /// <summary>Les règles du jeu : l'agent n'y touche jamais, même pour en ajouter.</summary>
+    /// <summary>The rules of the game: the agent never touches them, not even to add some.</summary>
     public static bool IsFactoryFile(string f) =>
         f == "factory.json" || f.StartsWith(".dark-factory/") || f.StartsWith(".github/hooks/") || f.StartsWith(".github/agents/dark-factory") || f.StartsWith(".github/prompts/dark-factory") || f == ".github/workflows/dark-factory.yml";
 
-    /// <summary>Restaure tout fichier verrouillé que l'agent a modifié ou supprimé. Ajouter un fichier reste permis.</summary>
+    /// <summary>Restores any locked file the agent changed or deleted. Adding a file is still allowed.</summary>
     async Task<List<string>> RestoreLocked(FactoryRun run, FactoryConfig cfg, string wt)
     {
         List<string> restored = [];
@@ -439,12 +439,12 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             if (!IsLocked(run, cfg, f)) continue;
             await Shell.GitOk(wt, "checkout", run.SpecCommit, "--", f);
             restored.Add(f);
-            store.Log(run, $"🔒 restauré : {f}");
+            store.Log(run, $"🔒 restored: {f}");
         }
         return restored;
     }
 
-    /// <summary>La phase spec ne doit produire que des fichiers OpenSpec.</summary>
+    /// <summary>The spec phase must produce OpenSpec files only.</summary>
     async Task RestoreOutsideOpenSpec(FactoryRun run, string wt)
     {
         await Shell.GitOk(wt, "add", "-A");
@@ -469,9 +469,9 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await Shell.GitOk(wt, "commit", "-m", message, "-m", $"Produced by Dark Factory ({Engines.LabelOf(run.Engine)}). Human review required.");
     }
 
-    // ---------- lecture pour l'interface ----------
+    // ---------- reading for the interface ----------
 
-    /// <summary>Le dossier de la spec, y compris une fois archivé. Null si elle n'est pas écrite.</summary>
+    /// <summary>The spec folder, even once archived. Null if it is not written.</summary>
     public string? SpecFolder(FactoryRun run)
     {
         var changes = Path.Combine(store.Worktree(run), "openspec", "changes");
@@ -507,27 +507,27 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         {run.Description}
 
         ---
-        Produit par Dark Factory avec {Engines.LabelOf(run.Engine)}. **À relire par un humain avant merge.**
+        Produced by Dark Factory with {Engines.LabelOf(run.Engine)}. **To be reviewed by a human before merging.**
 
-        - Itérations : {run.Iterations.Count}
-        - Contrôles du dernier passage : {string.Join(", ", run.Iterations[^1].Checks.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}"))}
-        - Coût : {Cost(run)}{run.AgentCalls} sessions
+        - Iterations: {run.Iterations.Count}
+        - Checks of the last pass: {string.Join(", ", run.Iterations[^1].Checks.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}"))}
+        - Cost: {Cost(run)}{run.AgentCalls} sessions
         """;
 
     static string Cost(FactoryRun r) =>
-        (r.Credits > 0 ? $"{r.Credits:0.##} crédits IA, " : "") + (r.Usd > 0 ? $"{r.Usd:0.00} $ estimés, " : "") + (r.Tokens > 0 ? $"{r.Tokens} tokens hors cache, " : "");
+        (r.Credits > 0 ? $"{r.Credits:0.##} AI credits, " : "") + (r.Usd > 0 ? $"{r.Usd:0.00} USD estimated, " : "") + (r.Tokens > 0 ? $"{r.Tokens} tokens excluding cache, " : "");
 
     public static string NewId(string title) => $"{Slug(title)}-{DateTime.Now:MMddHHmmss}";
     public static string? Verdict(string review) => VerdictRegex().Matches(review).LastOrDefault()?.Groups[1].Value;
 
     static string Slug(string s)
     {
-        // Sans données de culture (InvariantGlobalization), Normalize ne sépare pas les accents.
+        // Without culture data (InvariantGlobalization), Normalize does not separate accents.
         const string accents = "àâäáãåçèéêëìíîïñòóôöõùúûüýÿ", plain = "aaaaaaceeeeiiiinooooouuuuyy";
         s = string.Concat(s.ToLowerInvariant().Select(c => accents.IndexOf(c) is >= 0 and var i ? plain[i] : c));
         var ascii = new string([.. s.Normalize(System.Text.NormalizationForm.FormD).Where(c => c < 128)]).ToLowerInvariant();
         var slug = SlugRegex().Replace(ascii, "-").Trim('-');
-        // OpenSpec exige un nom qui commence par une lettre ; court pour rester sous MAX_PATH.
+        // OpenSpec requires a name that starts with a letter; short to stay under MAX_PATH.
         if (slug.Length == 0 || !char.IsLetter(slug[0])) slug = "t-" + slug;
         return slug[..Math.Min(slug.Length, 24)].Trim('-');
     }

@@ -4,12 +4,12 @@ using System.Xml.Linq;
 
 namespace DarkFactory;
 
-/// <summary>Outcome : « passed », « failed » ou « skipped ».</summary>
+/// <summary>Outcome: "passed", "failed" or "skipped".</summary>
 public record TestResult(string Name, string Outcome, double Seconds, string Message);
 
 /// <summary>
-/// Les résultats test par test, relevés par l'usine et non par l'agent. Les outils les écrivent en TRX ou JUnit quand une
-/// variable d'environnement suffit à le leur demander : les commandes de factory.json ne changent pas. Sinon, on lit leur sortie.
+/// Results test by test, collected by the factory and not by the agent. The tools write them as TRX or JUnit when an
+/// environment variable is enough to ask for it: the commands in factory.json do not change. Otherwise their output is read.
 /// </summary>
 public static class TestResults
 {
@@ -20,7 +20,7 @@ public static class TestResults
         var go = System.Environment.GetEnvironmentVariable("GOFLAGS");
         return new()
         {
-            // MSBuild lit ses propriétés dans l'environnement : c'est « dotnet test --logger trx --results-directory ».
+            // MSBuild reads its properties from the environment: this is "dotnet test --logger trx --results-directory".
             ["VSTestLogger"] = "trx", ["VSTestResultsDirectory"] = dir,
             ["PYTEST_ADDOPTS"] = $"{pytest} \"--junitxml={slash}/pytest.xml\"".Trim(),
             ["GOFLAGS"] = $"{go} -v".Trim(),
@@ -30,7 +30,7 @@ public static class TestResults
     public static List<TestResult> Read(string dir, string repo, DateTime since, string output)
     {
         var files = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Where(f => Path.GetExtension(f) is ".trx" or ".xml")
-            // Maven et Gradle écrivent toujours au même endroit, dans le projet.
+            // Maven and Gradle always write to the same place, in the project.
             .Concat(Directory.EnumerateFiles(repo, "TEST-*.xml", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
                 .Where(f => File.GetLastWriteTimeUtc(f) >= since));
         var found = files.SelectMany(Parse).ToList();
@@ -54,9 +54,9 @@ public static class TestResults
         foreach (var r in root.Descendants(ns + "UnitTestResult"))
         {
             var shown = (string?)r.Attribute("testName") ?? "";
-            // Un test peut porter un nom d'affichage libre : on garde aussi classe et méthode, que la traçabilité cite.
+            // A test can carry a free display name: the class and method, which traceability cites, are kept too.
             var full = methods.GetValueOrDefault((string?)r.Attribute("testId") ?? "") is { } m ? $"{((string?)m.Attribute("className"))?.Split(',')[0]}.{(string?)m.Attribute("name")}" : shown;
-            var name = shown.StartsWith(full) || full.EndsWith("." + shown) ? (shown.Length > full.Length ? shown : full) : $"{full} « {shown} »";
+            var name = shown.StartsWith(full) || full.EndsWith("." + shown) ? (shown.Length > full.Length ? shown : full) : $"{full} [{shown}]";
             var outcome = (string?)r.Attribute("outcome") switch { "Passed" => "passed", "NotExecuted" => "skipped", _ => "failed" };
             _ = TimeSpan.TryParse((string?)r.Attribute("duration"), CultureInfo.InvariantCulture, out var time);
             yield return new(name, outcome, time.TotalSeconds, Cut(string.Join('\n', r.Descendants(ns + "ErrorInfo").Elements().Select(e => e.Value))));
@@ -84,7 +84,7 @@ public static class TestResults
             else if (Regex.Match(line, @"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored)") is { Success: true } rust) Add(rust.Groups[1].Value, rust.Groups[2].Value);
             else if (Regex.Match(line, @"^(test\w*) \(([\w.]+)\) \.\.\. (ok|FAIL|ERROR|skipped)") is { Success: true } py)
                 Add(py.Groups[2].Value.EndsWith("." + py.Groups[1].Value) ? py.Groups[2].Value : $"{py.Groups[2].Value}.{py.Groups[1].Value}", py.Groups[3].Value);
-            // Node 22 parle TAP dès que sa sortie n'est pas un terminal.
+            // Node 22 speaks TAP as soon as its output is not a terminal.
             else if (Regex.Match(line, @"^\s*(ok|not ok) \d+ - (.+?)( # SKIP.*)?$") is { Success: true } tap) Add(tap.Groups[2].Value, tap.Groups[3].Success ? "skip" : tap.Groups[1].Value);
             else if (Regex.Match(line, @"^\s*(✔|✖|﹣) (.+?) \(([\d.]+)ms\)") is { Success: true } node) Add(node.Groups[2].Value, node.Groups[1].Value, node.Groups[3].Value, 0.001);
         }

@@ -5,13 +5,13 @@ namespace DarkFactory;
 
 public record SpecScenario(string Requirement, string Rule, string Name, List<string> Steps);
 
-/// <summary>Le lien d'un scénario vers le design, le code et ses tests. Écrit par l'agent dans .factory/trace.json, vérifié par l'usine.</summary>
+/// <summary>The link from a scenario to the design, the code and its tests. Written by the agent in .factory/trace.json, verified by the factory.</summary>
 public record TraceItem(string Requirement, string Scenario, string? Design, List<string>? Code, List<string>? Tests, string? Manual);
 public record TraceFile(List<TraceItem>? Scenarios, List<string>? Setup, string? Start);
 
 public static class Trace
 {
-    /// <summary>Donné à l'agent quand il va coder, et rappelé quand le fichier manque.</summary>
+    /// <summary>Given to the agent when it is about to code, and repeated when the file is missing.</summary>
     public const string Format = """
         Write `.factory/trace.json`: it links every scenario of the spec to what implements and proves it. The factory checks it.
         {
@@ -55,14 +55,14 @@ public static class Trace
     public static TraceItem? For(TraceFile? trace, SpecScenario s) =>
         trace?.Scenarios?.FirstOrDefault(i => Key(i.Scenario ?? "") == Key(s.Name) && Key(i.Requirement ?? "") == Key(s.Requirement));
 
-    /// <summary>Un test cité peut en désigner plusieurs : un par jeu de données.</summary>
+    /// <summary>A cited test can stand for several: one per data set.</summary>
     public static List<TestResult> Matching(string cited, List<TestResult> results)
     {
         var name = cited.Trim().Replace("()", "");
         return [.. results.Where(r =>
         {
             var full = r.Name.Replace("()", "");
-            var bare = Regex.Match(full, @"^[^(\[«]*").Value.Trim();
+            var bare = Regex.Match(full, @"^[^(\[]*").Value.Trim();
             return full == name || bare == name || bare.EndsWith("." + name) || bare.EndsWith("::" + name);
         })];
     }
@@ -74,7 +74,7 @@ public static class Trace
         catch (JsonException ex) { return (null, $".factory/trace.json is not valid: {ex.Message}"); }
     }
 
-    /// <summary>Chaque scénario de la spec doit citer du code qui existe et des tests que l'usine a vus passer.</summary>
+    /// <summary>Every scenario of the spec must cite code that exists and tests that the factory saw pass.</summary>
     public static Check Verify(List<SpecScenario> spec, TraceFile? trace, string? problem, List<TestResult> results, string repo)
     {
         List<string> bad = problem is null ? [] : [problem];
@@ -95,7 +95,7 @@ public static class Trace
                     else if (runs.Any(r => r.Outcome != "passed")) bad.Add($"{at}: the test \"{t}\" did not pass.");
                 }
             }
-        // Un outil qui ne nomme pas ses tests ne bloque pas le ticket, mais le rapport le dit.
+        // A tool that does not name its tests does not block the ticket, but the report says so.
         var name = results.Count == 0 ? "traceability (this test tool does not name its tests, links not verified)" : "traceability";
         return new(name, bad.Count == 0, 0, bad.Count == 0 ? "" : string.Join('\n', bad.Take(30)) + "\n\n" + Format);
     }

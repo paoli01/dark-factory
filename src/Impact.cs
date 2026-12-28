@@ -3,19 +3,19 @@ using System.Text.RegularExpressions;
 
 namespace DarkFactory;
 
-/// <summary>Ce qu'un ticket fini a prouvé. Commité dans .dark-factory/history, à côté de son rapport, pour que les tickets suivants sachent ce qu'ils touchent.</summary>
+/// <summary>What a finished ticket proved. Committed in .dark-factory/history, next to its report, so that later tickets know what they touch.</summary>
 public record Evidence(string Ticket, string Title, DateTimeOffset At, string? SignedBy, List<EvidenceItem> Items);
 public record EvidenceItem(string Requirement, string Scenario, List<string> Tests, string? Source = null, string? Quote = null);
 public record Delta(string Kind, string Requirement);
 public record Touched(string Kind, string Requirement, string? Ticket, List<EvidenceItem> Items);
 public record ImpactReport(List<Touched> Requirements, List<string> Gone, List<string> Broken, List<string> Added, List<string> EditedTests, bool Compared);
 
-/// <summary>Ce que le ticket change dans l'existant : les exigences modifiées ou retirées, et les tests métier qui les prouvaient.</summary>
+/// <summary>What the ticket changes in the existing software: requirements modified or removed, and the business tests that proved them.</summary>
 public static class Impact
 {
     public const string EvidenceFile = "evidence.json";
 
-    /// <summary>L'historique du projet, dans le repo. L'agent n'a pas le droit d'écrire dans .dark-factory : les preuves passées ne bougent plus.</summary>
+    /// <summary>The project history, in the repo. The agent may not write in .dark-factory: past evidence no longer moves.</summary>
     public static string HistoryOf(string repo) => Path.Combine(repo, ".dark-factory", "history");
 
     public static List<Delta> Deltas(string? specFolder)
@@ -32,7 +32,7 @@ public static class Impact
         return all;
     }
 
-    /// <summary>Les preuves des tickets signés, la plus récente d'abord.</summary>
+    /// <summary>The evidence of signed tickets, most recent first.</summary>
     public static List<Evidence> History(string repo)
     {
         var archive = HistoryOf(repo);
@@ -43,7 +43,7 @@ public static class Impact
         return [.. all.OrderByDescending(e => e.At)];
     }
 
-    /// <summary>Ce que l'agent doit savoir du projet avant d'écrire une spec. Court : il ouvre le détail seulement s'il en a besoin.</summary>
+    /// <summary>What the agent must know about the project before writing a spec. Short: it opens the detail only if it needs it.</summary>
     public static string Digest(string repo)
     {
         const int Max = 40;

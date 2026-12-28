@@ -1,6 +1,6 @@
 namespace DarkFactory;
 
-/// <summary>Les trois prompts de l'usine. C'est ici que se fait le réglage fin.</summary>
+/// <summary>The prompts of the factory. This is where fine-tuning happens.</summary>
 public static class Prompts
 {
     static string Ticket(FactoryRun r) => $"""
@@ -26,7 +26,7 @@ public static class Prompts
         {(problem is null ? "" : $"\nThe change exists but a check fails. Fix it:\n<output>\n{problem}\n</output>\n")}
         """;
 
-    /// <summary>Le cadrage léger d'un logiciel neuf, avant sa spec.</summary>
+    /// <summary>The lightweight framing of new software, before its spec.</summary>
     public static string Framing(string id) => $"""
         Framing first, because this is new software. Write `openspec/changes/{id}/brief.md`, one page at most, in the language of the ticket, with these headings:
         ## Need, ## Users, ## In scope, ## Out of scope, ## Principles (three to five rules that every later spec must respect), ## Risks.
@@ -36,7 +36,7 @@ public static class Prompts
 
     public const string Gaps = "The spec is valid, but a reader without context found gaps. Close each Blocker and Major in the spec files. When the ticket does not say, choose the simplest answer and record it under \"Assumptions\". Do not widen the scope.\n";
 
-    /// <summary>Relecture de la spec par un agent qui ne connaît que le document (EGM de Google).</summary>
+    /// <summary>Spec review by an agent that knows only the document (Google's EGM).</summary>
     public static string Goldfish(FactoryRun r) => $"""
         You are a goldfish reviewer of the Elephant-Goldfish Model: you know software, you know nothing about this project. You cannot modify files.
         Read only `openspec/changes/{r.Id}/` and the files it cites. If `.agents/agents/comprehension.md` and `.agents/agents/implementation_readiness.md`
@@ -54,7 +54,7 @@ public static class Prompts
         The software does not exist yet, only an empty project does. Specify the smallest version a user can try end to end. List what you leave out in proposal.md under "Later tickets".
         """;
 
-    /// <summary>L'humain a refusé les preuves.</summary>
+    /// <summary>The human refused the evidence.</summary>
     public const string Returned = "The human read the test report and refused the evidence. Fix the code or the tests so that the evidence holds, and update .factory/trace.json. The spec stays frozen. Their remark:\n";
 
     const string SafetyNet = """

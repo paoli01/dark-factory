@@ -1,15 +1,15 @@
 namespace DarkFactory;
 
-/// <summary>State : « done », « now », « red », « todo » ou « off » (cette étape n'existe pas pour ce ticket).</summary>
+/// <summary>State: "done", "now", "red", "todo" or "off" (this step does not exist for this ticket).</summary>
 public record MethodStep(string Name, string Who, string How, string Proof, string State);
 
-/// <summary>Ce qui a été fait, par qui, avec quelle méthode, et où en est la preuve. Montré par la page et par le rapport.</summary>
+/// <summary>What was done, by whom, with which method, and where the evidence stands. Shown by the page and by the report.</summary>
 public static class Method
 {
     public static async Task<List<MethodStep>> Steps(Store store, FactoryRun run)
     {
         var chat = run.Engine == Engines.Ide;
-        var agent = chat ? "L'agent du chat Copilot" : $"L'agent, {Engines.LabelOf(run.Engine)}";
+        var agent = chat ? "The Copilot chat agent" : $"The agent, {Engines.LabelOf(run.Engine)}";
         var repo = store.Worktree(run);
         var last = run.Iterations.LastOrDefault();
         FactoryConfig? cfg = null;
@@ -28,32 +28,32 @@ public static class Method
         var plan = TestPlan.Read(folder);
         var security = Found(c => c.Name.StartsWith("security"));
         var holdout = Found(c => c.Name.StartsWith("holdout"));
-        var review = Found(c => c.Name == "revue");
+        var review = Found(c => c.Name == "review");
         var sensors = last?.Checks.Where(c => c != trace && c != holdout && c != review && c != security && c != quality && c.Name != "zones").ToList() ?? [];
         var approval = approved ? (await Shell.Git(repo, "log", "-1", "--format=%an, commit %h", run.SpecCommit)).Output.Trim() : "";
         var checking = run.Stage is Stage.Sensors or Stage.Holdout;
 
         return [
-            new("Ticket", "Toi", "Le besoin, en texte libre", run.Title, "done"),
-            new("Base de départ", "L'usine", "Contrôles lancés avant tout changement", run.Kind == TicketKind.NewSoftware ? "Projet neuf : une base rouge est admise" : "La base doit être verte, sinon le ticket ne s'ouvre pas", run.Stage == Stage.Prepare ? "now" : "done"),
+            new("Ticket", "You", "The need, in free text", run.Title, "done"),
+            new("Baseline", "The factory", "Checks run before any change", run.Kind == TicketKind.NewSoftware ? "New project: a red baseline is accepted" : "The baseline must be green, otherwise the ticket does not open", run.Stage == Stage.Prepare ? "now" : "done"),
             run.Kind == TicketKind.NewSoftware
-                ? new("Cadrage", agent, "BMAD léger, méthode de l'analyste : besoin, périmètre, principes, risques", "brief.md, relu avec la spec", run.Stage == Stage.Prepare ? "todo" : run.Stage == Stage.Spec ? "now" : "done")
-                : new("Zones", "L'usine", "Vert, jaune, rouge : ce que l'agent peut modifier", cfg is { Zones.Count: > 0 } ? $"{cfg.Zones.Count} zone(s) dans factory.json, contrôlées à chaque passage" : "Aucune zone dans factory.json : rien n'est interdit à l'agent hors fichiers verrouillés", cfg is { Zones.Count: > 0 } ? Of(Found(c => c.Name == "zones"), checking) : "off"),
-            new("Spec", agent, "OpenSpec : exigences et scénarios Quand / Alors", "openspec validate --strict" + (Provenance.Added(folder).Count is > 0 and var extra ? $", {extra} scénario(s) ajouté(s) par l'agent" : ""), approved || run.Stage is Stage.Approve or Stage.SpecReview ? "done" : run.Stage == Stage.Spec ? "now" : "todo"),
-            new("Plan de test", agent, "BMAD Test Architect : probabilité x impact, priorité P0 à P3, niveau de test", plan.Count > 0 ? $"{plan.Count} scénario(s) évalué(s), dont {plan.Count(p => p.Score >= 6)} à risque élevé (6 et plus sur 9)" : approved ? "Pas fait : spec validée avant cette étape" : "", plan.Count > 0 && run.Stage != Stage.Spec ? "done" : approved ? "off" : run.Stage == Stage.Spec ? "now" : "todo"),
-            new("Relecture de la spec", "Un agent sans contexte", "EGM, le poisson rouge : il ne lit que la spec et dit ce qui manque", run.SpecReview is { } sr ? $"{(Pipeline.Ready(sr) == true ? "VERDICT: READY" : "Des manques restent, à toi de juger")}, {run.SpecReviews} passage(s)" : approved || run.Stage == Stage.Approve ? "Pas faite : repo préparé avant cette étape" : "", run.SpecReview is not null && run.Stage != Stage.SpecReview ? "done" : run.Stage == Stage.SpecReview ? "now" : approved || run.Stage == Stage.Approve ? "off" : "todo"),
-            new("Ta validation", "Toi", "Relecture, puis spec gelée dans un commit", approval, approved ? "done" : run.Stage == Stage.Approve ? "now" : "todo"),
-            new("Code et tests", agent, "OpenSpec, skill openspec-apply-change : au moins un test par scénario", run.Iterations.Count > 0 ? $"{run.Iterations.Count} passage(s)" : "", finished || signing || run.Stage == Stage.Review || checking ? "done" : approved ? "now" : "todo"),
-            new("Contrôles", "L'usine", cfg is null ? "Commandes de factory.json, fichiers verrouillés" : string.Join(", ", cfg.Sensors.Select(s => s.Name)) + ", fichiers verrouillés", string.Join(", ", sensors.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}")), sensors.Count == 0 ? (checking ? "now" : "todo") : sensors.All(c => c.Ok) ? "done" : "red"),
-            new("Qualité des tests", "L'usine, puis la revue", "Critères de BMAD Test Architect : un test doit pouvoir échouer", quality is null ? "" : !quality.Ok ? "Un test ne respecte pas les critères" : quality.Name.Contains("no test file") ? "Aucun fichier de test trouvé" : "Rien trouvé dans les tests nouveaux ou cités", Of(quality, false)),
-            new("Sécurité", "L'usine", "Règles de sécurité du code, dépendances vulnérables, secrets", security is null ? "" : security.Ok ? security.Name.Contains("not verified") ? "Rien trouvé, mais une partie n'a pas pu être vérifiée" : "Rien trouvé dans les fichiers du ticket" : "Problème dans un fichier du ticket", Of(security, false)),
-            new("Traçabilité", "L'usine", "Chaque scénario relié à du code qui existe et à des tests passés", trace is null ? "" : trace.Ok ? "Matrice complète" : "Matrice incomplète", Of(trace, false)),
+                ? new("Framing", agent, "Lightweight BMAD, analyst method: need, scope, principles, risks", "brief.md, reviewed with the spec", run.Stage == Stage.Prepare ? "todo" : run.Stage == Stage.Spec ? "now" : "done")
+                : new("Zones", "The factory", "Green, yellow, red: what the agent may change", cfg is { Zones.Count: > 0 } ? $"{cfg.Zones.Count} zone(s) in factory.json, checked on every pass" : "No zone in factory.json: nothing is off limits to the agent except locked files", cfg is { Zones.Count: > 0 } ? Of(Found(c => c.Name == "zones"), checking) : "off"),
+            new("Spec", agent, "OpenSpec: requirements and When / Then scenarios", "openspec validate --strict" + (Provenance.Added(folder).Count is > 0 and var extra ? $", {extra} scenario(s) added by the agent" : ""), approved || run.Stage is Stage.Approve or Stage.SpecReview ? "done" : run.Stage == Stage.Spec ? "now" : "todo"),
+            new("Test plan", agent, "BMAD Test Architect: probability x impact, priority P0 to P3, test level", plan.Count > 0 ? $"{plan.Count} scenario(s) rated, {plan.Count(p => p.Score >= 6)} at high risk (6 or more out of 9)" : approved ? "Not done: spec approved before this step existed" : "", plan.Count > 0 && run.Stage != Stage.Spec ? "done" : approved ? "off" : run.Stage == Stage.Spec ? "now" : "todo"),
+            new("Spec review", "An agent without context", "EGM, the goldfish: it reads only the spec and says what is missing", run.SpecReview is { } sr ? $"{(Pipeline.Ready(sr) == true ? "VERDICT: READY" : "Gaps remain, for you to judge")}, {run.SpecReviews} pass(es)" : approved || run.Stage == Stage.Approve ? "Not done: repo prepared before this step existed" : "", run.SpecReview is not null && run.Stage != Stage.SpecReview ? "done" : run.Stage == Stage.SpecReview ? "now" : approved || run.Stage == Stage.Approve ? "off" : "todo"),
+            new("Your approval", "You", "You read it, then the spec is frozen in a commit", approval, approved ? "done" : run.Stage == Stage.Approve ? "now" : "todo"),
+            new("Code and tests", agent, "OpenSpec, openspec-apply-change skill: at least one test per scenario", run.Iterations.Count > 0 ? $"{run.Iterations.Count} pass(es)" : "", finished || signing || run.Stage == Stage.Review || checking ? "done" : approved ? "now" : "todo"),
+            new("Checks", "The factory", cfg is null ? "Commands from factory.json, locked files" : string.Join(", ", cfg.Sensors.Select(s => s.Name)) + ", locked files", string.Join(", ", sensors.Select(c => $"{c.Name} {(c.Ok ? "✔" : "✘")}")), sensors.Count == 0 ? (checking ? "now" : "todo") : sensors.All(c => c.Ok) ? "done" : "red"),
+            new("Test quality", "The factory, then the review", "BMAD Test Architect criteria: a test must be able to fail", quality is null ? "" : !quality.Ok ? "A test does not meet the criteria" : quality.Name.Contains("no test file") ? "No test file found" : "Nothing found in new or cited tests", Of(quality, false)),
+            new("Security", "The factory", "Code security rules, vulnerable dependencies, secrets", security is null ? "" : security.Ok ? security.Name.Contains("not verified") ? "Nothing found, but one part could not be verified" : "Nothing found in the files of the ticket" : "Problem in a file of the ticket", Of(security, false)),
+            new("Traceability", "The factory", "Each scenario linked to code that exists and tests that passed", trace is null ? "" : trace.Ok ? "Matrix complete" : "Matrix incomplete", Of(trace, false)),
             cfg?.Holdout is null && holdout is null
-                ? new("Golden Master (holdout)", "L'usine", "Cas de référence cachés à l'agent", "Non configuré dans factory.json : rien n'a été comparé", "off")
-                : new("Golden Master (holdout)", "L'usine", "Cas de référence cachés à l'agent, comparés à la sortie réelle", holdout is null ? "" : holdout.Name.Replace("holdout ", "") + " identiques", Of(holdout, false)),
-            new("Revue", chat ? "Un second agent du chat, contexte séparé" : "Une session séparée de l'agent, en lecture seule", "Relit le diff, la spec et les tests cités, les plus risqués d'abord (critères de BMAD Test Architect)" + (chat ? ". Réponse recopiée par l'agent principal" : ""), finished || signing ? "VERDICT: PASS" : "", finished || signing ? "done" : review is { Ok: false } ? "red" : run.Stage == Stage.Review ? "now" : "todo"),
-            new("Signature des preuves", "Toi", "Lecture du rapport, essai à la main, puis signature ou renvoi au code", (run.Signature is { } s ? $"Signé par {s.Name}" : "") + (run.Returns.Count > 0 ? $"{(run.Signature is null ? "" : ", ")}{run.Returns.Count} renvoi(s)" : ""), finished ? "done" : signing ? "now" : "todo"),
-            new("PR", "Toi", "Relecture du diff, puis fusion", run.PrUrl ?? "", run.Status == RunStatus.Published ? "done" : finished ? "now" : "todo"),
+                ? new("Golden Master (holdout)", "The factory", "Reference cases hidden from the agent", "Not configured in factory.json: nothing was compared", "off")
+                : new("Golden Master (holdout)", "The factory", "Reference cases hidden from the agent, compared with the real output", holdout is null ? "" : holdout.Name.Replace("holdout ", "") + " identical", Of(holdout, false)),
+            new("Review", chat ? "A second chat agent, separate context" : "A separate session of the agent, read-only", "Reads the diff, the spec and the cited tests, highest risks first (BMAD Test Architect criteria)" + (chat ? ". Answer copied by the main agent" : ""), finished || signing ? "VERDICT: PASS" : "", finished || signing ? "done" : review is { Ok: false } ? "red" : run.Stage == Stage.Review ? "now" : "todo"),
+            new("Evidence signature", "You", "You read the report and try the software by hand, then sign or send it back to the code", (run.Signature is { } s ? $"Signed by {s.Name}" : "") + (run.Returns.Count > 0 ? $"{(run.Signature is null ? "" : ", ")}{run.Returns.Count} time(s) sent back" : ""), finished ? "done" : signing ? "now" : "todo"),
+            new("PR", "You", "You read the diff, then merge", run.PrUrl ?? "", run.Status == RunStatus.Published ? "done" : finished ? "now" : "todo"),
         ];
     }
 }

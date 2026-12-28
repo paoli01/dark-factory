@@ -5,12 +5,12 @@ namespace DarkFactory;
 public record QualityReport(List<string> Files, List<Finding> Findings);
 
 /// <summary>
-/// Un test vert ne vaut que s'il peut devenir rouge. Critères et identifiants de BMAD Test Architect (bmad-tea-test-review,
-/// criteria-registry). L'usine contrôle ceux qui se lisent dans le texte ; les autres sont dans le prompt du relecteur.
+/// A green test is only worth something if it can turn red. Criteria and identifiers from BMAD Test Architect (bmad-tea-test-review,
+/// criteria-registry). The factory checks those that can be read in the text; the others are in the reviewer's prompt.
 /// </summary>
 public static class TestQuality
 {
-    /// <summary>Donné à l'agent avant qu'il n'écrive les tests.</summary>
+    /// <summary>Given to the agent before it writes the tests.</summary>
     public const string Rules = """
         Test quality (BMAD Test Architect). Read `test-plan.json` in the change folder: write each test at its level, and exercise its mitigation, highest risk first.
         The factory refuses in new test files: a skipped or focused test, an assertion that cannot fail, a test without a visible assertion, a swallowed exception, a wait on a timer (Thread.Sleep, Task.Delay), a file over 1000 lines.
@@ -20,11 +20,11 @@ public static class TestQuality
     const RegexOptions M = RegexOptions.Multiline;
     static readonly (string Rule, string What, Regex Pattern)[] Bad =
     [
-        ("C1", "test désactivé", new(@"\[(Fact|Theory)\([^)\n]*\bSkip\s*=|\[Ignore\b|\bAssert\.(Ignore|Inconclusive)\(|@(Ignore|Disabled)\b|\bmark\.(skip|xfail)\b|@(unittest\.)?skip\b|\b(it|test|describe)\.(skip|todo)\b|\b(xit|xdescribe)\(|\bt\.Skip(Now)?\(")),
-        ("C2", "test isolé : les autres du fichier ne tournent plus", new(@"\b(it|test|describe)\.only\b|\bfdescribe\(|(?<![.\w])fit\(\s*['""`]")),
-        ("C3", "assertion qui ne peut pas échouer", new(@"\bAssert\.(True|IsTrue)\(\s*true\s*[,)]|\bAssert\.(False|IsFalse)\(\s*false\s*[,)]|\bassert\s+True\b|\bassert(True|That)\(\s*[Tt]rue\s*[,)]|\bexpect\((?<v>true|false|\d+)\)\.(toBe|toEqual)\(\k<v>\)|\b(AreEqual|Equal|assertEquals?)\(\s*(?<x>[^,()\s][^,()]*?)\s*,\s*\k<x>\s*\)")),
-        ("H1", "attente sur un minuteur", new(@"(\bThread\.[Ss]leep|\bawait\s+Task\.Delay|\btime\.[Ss]leep|\basyncio\.sleep|\bwaitForTimeout)\s*\(|\bcy\.wait\(\s*\d")),
-        ("H3", "exception avalée", new(@"\bcatch\s*(\([^)]*\))?\s*\{\s*\}|\bexcept[^:\n]*:\s*pass\b")),
+        ("C1", "disabled test", new(@"\[(Fact|Theory)\([^)\n]*\bSkip\s*=|\[Ignore\b|\bAssert\.(Ignore|Inconclusive)\(|@(Ignore|Disabled)\b|\bmark\.(skip|xfail)\b|@(unittest\.)?skip\b|\b(it|test|describe)\.(skip|todo)\b|\b(xit|xdescribe)\(|\bt\.Skip(Now)?\(")),
+        ("C2", "focused test: the others in the file no longer run", new(@"\b(it|test|describe)\.only\b|\bfdescribe\(|(?<![.\w])fit\(\s*['""`]")),
+        ("C3", "assertion that cannot fail", new(@"\bAssert\.(True|IsTrue)\(\s*true\s*[,)]|\bAssert\.(False|IsFalse)\(\s*false\s*[,)]|\bassert\s+True\b|\bassert(True|That)\(\s*[Tt]rue\s*[,)]|\bexpect\((?<v>true|false|\d+)\)\.(toBe|toEqual)\(\k<v>\)|\b(AreEqual|Equal|assertEquals?)\(\s*(?<x>[^,()\s][^,()]*?)\s*,\s*\k<x>\s*\)")),
+        ("H1", "wait on a timer", new(@"(\bThread\.[Ss]leep|\bawait\s+Task\.Delay|\btime\.[Ss]leep|\basyncio\.sleep|\bwaitForTimeout)\s*\(|\bcy\.wait\(\s*\d")),
+        ("H3", "swallowed exception", new(@"\bcatch\s*(\([^)]*\))?\s*\{\s*\}|\bexcept[^:\n]*:\s*pass\b")),
     ];
     static readonly Regex Live = new(@"\bDateTime(Offset)?\.(Utc)?(Now|Today)\b|\bnew Random\(\s*\)|\bRandom\.Shared\b|\bMath\.random\(|\bDate\.now\(|\bnew Date\(\s*\)|\bdatetime\.(utc)?now\(|\brandom\.(random|randint|choice)\(");
 
@@ -37,7 +37,7 @@ public static class TestQuality
     {
         List<string> files = [];
         List<Finding> found = [];
-        // Un test d'avant le ticket compte aussi dès qu'il est cité comme preuve : vide, il ne prouve rien.
+        // A test older than the ticket counts too as soon as it is cited as evidence: empty, it proves nothing.
         var (trace, _) = await Trace.Load(Path.Combine(repo, ".factory", "trace.json"));
         var cited = (trace?.Scenarios ?? []).SelectMany(x => x.Tests ?? []).Select(t => Regex.Match(t.Split('(')[0].Split('[')[0].Trim(), @"\w+$").Value).Where(n => n != "").Distinct().ToList();
         var proof = cited.Count == 0 ? null : new Regex($@"\b({string.Join('|', cited)})\b");
@@ -50,9 +50,9 @@ public static class TestQuality
             if (!TestPath.IsMatch(f) && !Marker.IsMatch(raw)) continue;
             if (!changed.Contains(f) && !proof!.IsMatch(raw)) continue;
             files.Add(f);
-            // Ce qui était déjà dans un fichier d'avant est la dette du projet, pas celle du ticket.
+            // What was already in an older file is project debt, not the ticket's.
             var mine = !(await Shell.Git(repo, "cat-file", "-e", $"{run.BaseCommit}:{f}")).Ok;
-            // Les commentaires sont blanchis, sans décaler les lignes.
+            // Comments are blanked, without shifting the lines.
             var text = Regex.Replace(raw, @"^[ \t]*(//|#(?!\[)|\*|/\*).*$", "", M);
             var marks = Marker.Matches(text).Select(m => m.Index).ToList();
             bool Proves(int at)
@@ -64,14 +64,14 @@ public static class TestQuality
 
             foreach (var (rule, what, pattern) in Bad)
                 foreach (Match m in pattern.Matches(text)) Add(rule, m.Index, what);
-            foreach (Match m in Live.Matches(text)) Add("H2", m.Index, "horloge ou hasard réels : à vérifier, le résultat peut changer d'un jour à l'autre", false);
-            foreach (var at in WithoutAssertion(f, text)) Add("C4", at, "test sans assertion visible");
-            if (raw.AsSpan().Count('\n') > 1000) Add("H5", 0, "fichier de plus de 1000 lignes");
+            foreach (Match m in Live.Matches(text)) Add("H2", m.Index, "real clock or randomness: to be checked, the result may change from one day to the next", false);
+            foreach (var at in WithoutAssertion(f, text)) Add("C4", at, "test without a visible assertion");
+            if (raw.AsSpan().Count('\n') > 1000) Add("H5", 0, "file over 1000 lines");
         }
         return new(files, [.. found.Where(x => !cfg.TestQualityAccepted.Contains($"{x.Rule}:{x.File}"))]);
     }
 
-    /// <summary>La position des tests dont le corps ne vérifie rien. Dans le doute (aide appelée, code qui suit), le test passe : le relecteur tranche.</summary>
+    /// <summary>The position of tests whose body checks nothing. When in doubt (helper called, code that follows), the test passes: the reviewer decides.</summary>
     static IEnumerable<int> WithoutAssertion(string file, string text)
     {
         var marks = Marker.Matches(text).ToList();
@@ -79,7 +79,7 @@ public static class TestQuality
         {
             var start = marks[i].Index;
             var end = i + 1 < marks.Count ? marks[i + 1].Index : text.Length;
-            // Plusieurs attributs pour un même test : [TestCase(1)] [TestCase(2)].
+            // Several attributes for one test: [TestCase(1)] [TestCase(2)].
             if (file.EndsWith(".cs") && !Regex.IsMatch(text[start..end], @"\b(void|Task|ValueTask)\b")) continue;
             if (!Asserts.IsMatch(text[start..end])) yield return start + text[start..end].TakeWhile(char.IsWhiteSpace).Count();
         }

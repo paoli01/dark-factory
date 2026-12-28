@@ -16,8 +16,8 @@ if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
 builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection", LogLevel.Error);
 var app = builder.Build();
 
-// L'application lance des commandes : elle n'écoute qu'en local, refuse les autres Host (DNS rebinding)
-// et exige un en-tête qu'une page tierce ne peut pas poser sans CORS.
+// The application runs commands: it listens locally only, refuses any other Host (DNS rebinding)
+// and requires a header that a third-party page cannot set without CORS.
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Host.Host is not ("127.0.0.1" or "localhost")
@@ -45,7 +45,7 @@ var setup = app.Services.GetRequiredService<Setup>();
 IResult With(string id, Func<FactoryRun, object?> f) =>
     store.Get(id) is { } run ? Results.Json(f(run) ?? run, Json.Options) : Results.NotFound();
 
-void Known(string repo) { if (!store.Repos().Contains(repo)) throw new FactoryException("Ce repo n'a pas été préparé par l'usine."); }
+void Known(string repo) { if (!store.Repos().Contains(repo)) throw new FactoryException("This repo was not prepared by the factory."); }
 
 app.MapGet("/api/state", async () => Results.Json(new
 {
@@ -63,7 +63,7 @@ app.MapPost("/api/setup", (SetupRequest r) => { setup.Start(r); return Results.N
 app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Select(e => new { e.Id, e.Label, e.Note, chat = e.Chat is not null }), Json.Options));
 app.MapPost("/api/open", async (OpenRequest r) =>
 {
-    // Seulement un repo préparé par l'usine : cette route lance un programme.
+    // Only a repo prepared by the factory: this route launches a program.
     Known(r.Repo);
     return Results.Json(new { sent = await Editors.Open(r.Editor, r.Repo, r.Prompt) }, Json.Options);
 });
@@ -85,7 +85,7 @@ app.MapPost("/api/runs/{id}/stop", (string id) => With(id, r => { pipeline.Stop(
 app.MapPost("/api/runs/{id}/publish", async (string id) =>
     store.Get(id) is { } run ? Results.Json(await pipeline.Publish(run), Json.Options) : Results.NotFound());
 app.MapGet("/api/runs/{id}/spec", async (string id) => store.Get(id) is { } r ? Results.Text(await pipeline.SpecText(r)) : Results.NotFound());
-// La spec à relire, ticket de l'interface ou du chat. Ceux du chat sont écrits par un autre processus : on relit le disque.
+// The spec to review, for a ticket from the interface or from the chat. Chat tickets are written by another process: the disk is read again.
 (Store Store, FactoryRun Run)? Find(string id) =>
     store.Get(id) is { } r ? (store, r) : new Store("ide") is var chat && chat.Get(id) is { } c ? (chat, c) : null;
 IEnumerable<object> Origins(Store s, FactoryRun r)
@@ -107,24 +107,24 @@ app.MapGet("/api/project", async (string repo) => { Known(repo); return Results.
 app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ticket) =>
 {
     Known(repo);
-    if (Project.ReportOf(repo, ticket) is not { } file) return Results.NotFound(new { error = "Pas de rapport pour ce ticket." });
+    if (Project.ReportOf(repo, ticket) is not { } file) return Results.NotFound(new { error = "No report for this ticket." });
     ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
     return Results.Text(await File.ReadAllTextAsync(file), "text/html; charset=utf-8");
 });
-app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket introuvable." }));
+app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket not found." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
     ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
-    : Results.NotFound(new { error = "Ticket introuvable." }));
+    : Results.NotFound(new { error = "Ticket not found." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {
-    if (Find(id) is not { } f) return Results.NotFound(new { error = "Ticket introuvable." });
+    if (Find(id) is not { } f) return Results.NotFound(new { error = "Ticket not found." });
     await SpecReview.Save(f.Store, f.Run, e);
     return Results.NoContent();
 });
 app.MapGet("/api/report/{id}", async (HttpContext ctx, string id) =>
 {
-    if (Find(id) is not { } f || !File.Exists(Report.PathOf(f.Store, f.Run))) return Results.NotFound(new { error = "Pas encore de rapport." });
-    // Du texte écrit par l'agent s'y affiche : aucune page de cette origine, qui sait lancer des commandes, ne doit l'exécuter.
+    if (Find(id) is not { } f || !File.Exists(Report.PathOf(f.Store, f.Run))) return Results.NotFound(new { error = "No report yet." });
+    // Text written by the agent is displayed there: no page of this origin, which can run commands, may execute it.
     ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
     return Results.Text(await File.ReadAllTextAsync(Report.PathOf(f.Store, f.Run)), "text/html; charset=utf-8");
 });
@@ -163,7 +163,7 @@ app.MapGet("/api/events", async (HttpContext ctx) =>
     finally { store.Unsubscribe(key); }
 });
 
-Console.WriteLine($"Dark Factory : http://127.0.0.1:{port}");
-Console.WriteLine($"Données      : {store.Home}");
+Console.WriteLine($"Dark Factory: http://127.0.0.1:{port}");
+Console.WriteLine($"Data:         {store.Home}");
 app.Run();
 return 0;

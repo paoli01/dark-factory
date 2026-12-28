@@ -3,12 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace DarkFactory;
 
-/// <summary>Source : « ticket » (demandé, avec la phrase), « user » (corrigé sur la page), « chat » (dit dans le chat, invérifiable ici) ou « added » (choix de l'agent).</summary>
+/// <summary>Source: "ticket" (requested, with the sentence), "user" (corrected on the page), "chat" (said in the chat, cannot be verified here) or "added" (the agent's choice).</summary>
 public record Origin(string Requirement, string Scenario, string Source, string? Quote, string? Why);
 
 /// <summary>
-/// D'où vient chaque scénario. L'agent le déclare en écrivant la spec, l'usine vérifie que la phrase citée est bien dans le ticket.
-/// Ce qui vient de l'utilisateur prime ; ce que l'agent a ajouté est relu plus durement et accepté un par un.
+/// Where each scenario comes from. The agent declares it when writing the spec, the factory checks that the quoted sentence is in the ticket.
+/// What comes from the user prevails; what the agent added is reviewed more strictly and accepted one by one.
 /// </summary>
 public static class Provenance
 {
@@ -25,7 +25,7 @@ public static class Provenance
         Keep entries whose source is "user" as they are: the user wrote those scenarios. Never weaken what comes from the user to fit what you added.
         """;
 
-    /// <summary>Un modèle recopie rarement les guillemets, les espaces et le Markdown à l'identique : on compare les mots et la ponctuation.</summary>
+    /// <summary>A model rarely copies quotation marks, spaces and Markdown exactly: words and punctuation are compared.</summary>
     static string Norm(string s) => Regex.Replace(Regex.Replace(Regex.Replace(s.Replace('’', '\''), @"[*_`""«»“”]", " "), @"\s+", " "), @" (?=[,.;:!?)])", "").Trim().ToLowerInvariant();
     static bool Same(Origin o, SpecScenario s) => Norm(o.Scenario ?? "") == Norm(s.Name) && Norm(o.Requirement ?? "") == Norm(s.Requirement);
 
@@ -41,7 +41,7 @@ public static class Provenance
 
     static void Write(string folder, List<Origin> all) => File.WriteAllText(Path.Combine(folder, FileName), JsonSerializer.Serialize(all, Json.Options));
 
-    /// <summary>Ce qui manque ou ne tient pas, null si tout est en ordre. words : le ticket et les remarques de l'utilisateur.</summary>
+    /// <summary>What is missing or does not hold, null if all is well. words: the ticket and the user's comments.</summary>
     public static string? Problem(FactoryRun run, string folder)
     {
         var spec = Trace.Scenarios(folder);
@@ -71,14 +71,14 @@ public static class Provenance
 
     public static string Key(SpecScenario s) => Norm(s.Requirement) + " / " + Norm(s.Name);
 
-    /// <summary>Les scénarios que personne n'a demandés, à accepter un par un.</summary>
+    /// <summary>The scenarios nobody asked for, to accept one by one.</summary>
     public static List<(SpecScenario Scenario, Origin Origin)> Added(string? folder)
     {
         var all = Read(folder);
         return [.. Trace.Scenarios(folder).Select(s => (s, Of(all, s))).Where(x => x.Item2 is { Source: "added" }).Select(x => (x.s, x.Item2!))];
     }
 
-    /// <summary>L'utilisateur a corrigé la spec sur la page : les scénarios qu'il a changés deviennent les siens. La page n'en ajoute ni n'en retire, l'ordre suffit donc.</summary>
+    /// <summary>The user corrected the spec on the page: the scenarios they changed become theirs. The page neither adds nor removes any, so the order is enough.</summary>
     public static void MarkEdited(FactoryRun run, string folder, List<SpecScenario> before)
     {
         var after = Trace.Scenarios(folder);
@@ -87,12 +87,12 @@ public static class Provenance
         for (var i = 0; i < after.Count; i++)
         {
             var (was, now) = (before[i], after[i]);
-            // Corriger la règle ne rend pas siens des exemples qu'il n'a pas touchés.
+            // Correcting the rule does not make the untouched examples theirs.
             var changed = Norm(was.Name) != Norm(now.Name) || !was.Steps.SequenceEqual(now.Steps);
             if (!changed && Key(was) == Key(now)) continue;
             var old = Of(all, was);
             if (old is not null) all.Remove(old);
-            // Renommer l'exigence déplace ses scénarios sans en changer le sens.
+            // Renaming the requirement moves its scenarios without changing their meaning.
             if (changed) { all.Add(new(now.Requirement, now.Name, "user", null, null)); run.UserEdits.Remove(Key(was)); run.UserEdits.Add(Key(now)); }
             else if (old is not null) all.Add(old with { Requirement = now.Requirement, Scenario = now.Name });
         }

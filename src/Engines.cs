@@ -7,14 +7,14 @@ public record AgentCall(string Worktree, string Dir, string Name, string? Model,
     public string File(string suffix) => Path.Combine(Dir, Name + suffix);
 }
 
-/// <summary>Chaque moteur compte dans son unité : crédits (Copilot), dollars estimés (Claude), tokens hors cache (Codex, Gemini).</summary>
+/// <summary>Each engine counts in its own unit: credits (Copilot), estimated dollars (Claude), tokens excluding cache (Codex, Gemini).</summary>
 public record Usage(double Credits = 0, double PremiumRequests = 0, double Usd = 0, long Tokens = 0);
 
-/// <summary>Text = réponse finale de l'agent. Error est renseigné quand le CLI signale un échec.</summary>
+/// <summary>Text = the agent's final answer. Error is set when the CLI reports a failure.</summary>
 public record AgentResult(string Text, Usage Usage, string? Error = null);
 
 /// <summary>
-/// Un CLI d'agent. Ajouter un moteur = une classe ici, une ligne dans Engines.All, une entrée dans setup.ps1.
+/// An agent CLI. Adding an engine = one class here, one line in Engines.All, one entry in setup.ps1.
 /// </summary>
 public abstract class Engine
 {
@@ -25,11 +25,11 @@ public abstract class Engine
     public abstract string Id { get; }
     public abstract string Label { get; }
     public abstract string Package { get; }
-    /// <summary>Variable d'environnement qui porte la clé API. null : pas de clé, connexion par compte uniquement.</summary>
+    /// <summary>Environment variable that carries the API key. null: no key, account sign-in only.</summary>
     public virtual string? KeyVariable => null;
-    /// <summary>Début des clés de ce fournisseur, pour reconnaître une clé collée.</summary>
+    /// <summary>Start of this provider's keys, to recognize a pasted key.</summary>
     public virtual string[] KeyPrefixes => [];
-    /// <summary>Arguments qui ouvrent la connexion par compte.</summary>
+    /// <summary>Arguments that open the account sign-in.</summary>
     public virtual string[] LoginArgs => ["login"];
 
     public Tool? Find() => Shell.FindNpmTool(Id, Package);
@@ -37,11 +37,11 @@ public abstract class Engine
     public abstract IEnumerable<string> Args(AgentCall call);
     public virtual Dictionary<string, string> Environment(AgentCall call) => [];
     public virtual string? Stdin(AgentCall call) => null;
-    /// <summary>Traduit une ligne de sortie pour le journal. null = ne rien afficher.</summary>
+    /// <summary>Translates an output line for the log. null = show nothing.</summary>
     public virtual string? Render(string line) => line;
     public abstract AgentResult Parse(AgentCall call, string output);
 
-    /// <summary>allowTools s'écrit « shell(dotnet:*) » : on en extrait « dotnet ».</summary>
+    /// <summary>allowTools is written "shell(dotnet:*)": this extracts "dotnet".</summary>
     protected static IEnumerable<string> AllowedCommands(FactoryConfig cfg) =>
         cfg.AllowTools.Where(t => t.StartsWith("shell(") && t.EndsWith(')')).Select(t => t[6..^1].Replace(":*", "").Trim());
     protected static bool CanWrite(FactoryConfig cfg) => cfg.AllowTools.Contains("write");
@@ -134,7 +134,7 @@ public class ClaudeEngine : Engine
         }
         List<string> allow = ["Read", "Grep", "Glob", "Skill"];
         if (CanWrite(c.Config)) allow.AddRange(["Edit", "Write"]);
-        // Sous Windows, Claude Code passe par Bash (Git Bash) ou PowerShell selon le poste.
+        // On Windows, Claude Code goes through Bash (Git Bash) or PowerShell depending on the machine.
         allow.AddRange(AllowedCommands(c.Config).SelectMany(Rules));
         args.Add("--allowedTools"); args.AddRange(allow);
         args.Add("--disallowedTools"); args.AddRange(DeniedCommands.SelectMany(Rules));
@@ -146,7 +146,7 @@ public class ClaudeEngine : Engine
     public override string? Render(string line)
     {
         if (Event(line) is not { } e) return line;
-        if (Str(e, "type") == "system" && Str(e, "subtype") == "api_retry") return $"nouvel essai après une erreur API ({Str(e, "error")})";
+        if (Str(e, "type") == "system" && Str(e, "subtype") == "api_retry") return $"retrying after an API error ({Str(e, "error")})";
         if (Str(e, "type") != "assistant" || Get(e, "message", "content") is not { ValueKind: JsonValueKind.Array } blocks) return null;
         var lines = blocks.EnumerateArray().Select(b => Str(b, "type") switch
         {
@@ -159,9 +159,9 @@ public class ClaudeEngine : Engine
 
     public override AgentResult Parse(AgentCall c, string output)
     {
-        // Un travail en arrière-plan peut ouvrir un second tour : le dernier résultat porte le coût cumulé.
+        // Background work can open a second turn: the last result carries the cumulative cost.
         var results = Events(output).Where(e => Str(e, "type") == "result").ToList();
-        if (results.Count == 0) return new("", new(), "aucun résultat rendu");
+        if (results.Count == 0) return new("", new(), "no result returned");
         var last = results[^1];
         var text = string.Join('\n', results.Select(r => Str(r, "result")).Where(t => t is not null));
         var error = Get(last, "is_error") is { ValueKind: JsonValueKind.True } ? $"{Str(last, "subtype")} {Str(last, "result")}".Trim() : null;
@@ -177,9 +177,9 @@ public partial class CodexEngine : Engine
     public override string? KeyVariable => "CODEX_API_KEY";
     public override string[] KeyPrefixes => ["sk-"];
 
-    // Codex ne filtre pas par commande : c'est son bac à sable qui protège. Le dossier .git du worktree est hors
-    // de la zone inscriptible, donc commit et reset échouent. Push et gh n'écrivent rien en local et le réseau est
-    // ouvert : on leur retire l'adresse et l'authentification.
+    // Codex does not filter by command: its sandbox is what protects. The worktree's .git folder is outside
+    // the writable area, so commit and reset fail. Push and gh write nothing locally and the network is
+    // open: their address and authentication are taken away.
     public override Dictionary<string, string> Environment(AgentCall c)
     {
         var gh = Path.Combine(c.Dir, "gh-empty");
@@ -194,7 +194,7 @@ public partial class CodexEngine : Engine
         if (c.Model is not null) args.AddRange(["--model", c.Model]);
         if (!c.ReadOnly && !c.Config.Sandbox)
         {
-            // Sans réseau ni cache NuGet inscriptible, dotnet restore échoue. "sandbox": true les referme.
+            // Without network or a writable NuGet cache, dotnet restore fails. "sandbox": true closes both again.
             args.AddRange(["-c", "sandbox_workspace_write.network_access=true"]);
             var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
             foreach (var dir in new[] { ".nuget", ".dotnet" }.Select(d => Path.Combine(home, d)).Where(Directory.Exists)) args.AddRange(["--add-dir", dir]);
@@ -210,7 +210,7 @@ public partial class CodexEngine : Engine
             ("item.completed", "agent_message") => Str(e, "item", "text"),
             ("item.started", "command_execution") => $"→ {Short(Str(e, "item", "command"))}",
             ("item.completed", "file_change") => "→ " + Short(Get(e, "item", "changes") is { ValueKind: JsonValueKind.Array } ch
-                ? string.Join(", ", ch.EnumerateArray().Select(x => Str(x, "path"))) : "fichiers modifiés"),
+                ? string.Join(", ", ch.EnumerateArray().Select(x => Str(x, "path"))) : "files changed"),
             ("error", _) => Str(e, "message"),
             _ => null,
         };
@@ -222,12 +222,12 @@ public partial class CodexEngine : Engine
         var tokens = events.Where(e => Str(e, "type") == "turn.completed")
             .Sum(e => Num(e, "usage", "input_tokens") - Num(e, "usage", "cached_input_tokens") + Num(e, "usage", "output_tokens"));
         var failed = events.LastOrDefault(e => Str(e, "type") == "turn.failed");
-        var error = failed.ValueKind == JsonValueKind.Object ? Str(failed, "error", "message") ?? "tour en échec" : null;
+        var error = failed.ValueKind == JsonValueKind.Object ? Str(failed, "error", "message") ?? "turn failed" : null;
         var answer = c.File(".answer.md");
         return new(File.Exists(answer) ? File.ReadAllText(answer) : "", new(Tokens: (long)tokens), error);
     }
 
-    /// <summary>Journaux internes de Codex sur stderr, sans intérêt pour l'utilisateur.</summary>
+    /// <summary>Internal Codex logs on stderr, of no interest to the user.</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"^\d{4}-\d\d-\d\dT\S+\s+(ERROR|WARN|INFO)\s")]
     private static partial System.Text.RegularExpressions.Regex InternalLog();
 }
@@ -239,7 +239,7 @@ public class GeminiEngine : Engine
     public override string Package => "@google/gemini-cli";
     public override string? KeyVariable => "GEMINI_API_KEY";
     public override string[] KeyPrefixes => ["AIza", "AQ."];
-    // Pas de sous-commande : la connexion se fait au premier lancement interactif.
+    // No subcommand: sign-in happens on the first interactive launch.
     public override string[] LoginArgs => [];
 
     public override IEnumerable<string> Args(AgentCall c)
@@ -252,7 +252,7 @@ public class GeminiEngine : Engine
         return args;
     }
 
-    // Gemini CLI refuse de lire .factory/, exclu de git : le prompt et le diff passent par l'entrée standard.
+    // Gemini CLI refuses to read .factory/, excluded from git: the prompt and the diff go through standard input.
     public override string? Stdin(AgentCall c)
     {
         var factory = Path.Combine(c.Worktree, ".factory");
@@ -261,7 +261,7 @@ public class GeminiEngine : Engine
         return c.ReadOnly && File.Exists(diff) ? $"{prompt}\n\nContent of .factory/diff.patch:\n<diff>\n{File.ReadAllText(diff)}\n</diff>\n" : prompt;
     }
 
-    /// <summary>En mode non interactif, ce qui n'est pas autorisé explicitement est refusé.</summary>
+    /// <summary>In non-interactive mode, whatever is not explicitly allowed is denied.</summary>
     static string Policy(AgentCall c)
     {
         static string Rule(string body, string decision, int priority) => $"[[rule]]\n{body}\ndecision = \"{decision}\"\npriority = {priority}\n\n";
@@ -288,12 +288,12 @@ public class GeminiEngine : Engine
     public override AgentResult Parse(AgentCall c, string output)
     {
         var events = Events(output).ToList();
-        // Les messages arrivent par fragments : on les recolle tels quels.
+        // Messages arrive in fragments: they are joined back as they are.
         var text = string.Concat(events.Where(e => Str(e, "type") == "message" && Str(e, "role") == "assistant").Select(e => Str(e, "content")));
         var last = events.LastOrDefault(e => Str(e, "type") == "result");
-        if (last.ValueKind != JsonValueKind.Object) return new(text, new(), "aucun résultat rendu");
+        if (last.ValueKind != JsonValueKind.Object) return new(text, new(), "no result returned");
         var tokens = Num(last, "stats", "total_tokens") - Num(last, "stats", "cached");
-        return new(text, new(Tokens: (long)tokens), Str(last, "status") == "error" ? Str(last, "error", "message") ?? "échec" : null);
+        return new(text, new(Tokens: (long)tokens), Str(last, "status") == "error" ? Str(last, "error", "message") ?? "failure" : null);
     }
 }
 
@@ -301,16 +301,16 @@ public class Engines(Settings settings)
 {
     public static readonly Engine[] All = [new CopilotEngine(), new ClaudeEngine(), new CodexEngine(), new GeminiEngine()];
 
-    /// <summary>Les tickets créés avant le choix du moteur tournaient sous Copilot.</summary>
-    public static Engine Get(string? id) => All.FirstOrDefault(e => e.Id == (id ?? "copilot")) ?? throw new FactoryException($"Moteur inconnu : {id}");
+    /// <summary>Tickets created before engines could be chosen ran on Copilot.</summary>
+    public static Engine Get(string? id) => All.FirstOrDefault(e => e.Id == (id ?? "copilot")) ?? throw new FactoryException($"Unknown engine: {id}");
 
-    /// <summary>Pas un moteur que l'usine lance : le chat de l'IDE vient la consulter (voir Ide.cs).</summary>
+    /// <summary>Not an engine that the factory launches: the IDE chat comes and consults it (see Ide.cs).</summary>
     public const string Ide = "ide";
-    public const string IdeLabel = "Copilot dans l'IDE";
+    public const string IdeLabel = "Copilot in the IDE";
     public static string LabelOf(string? id) => id == Ide ? IdeLabel : Get(id).Label;
     public bool IdeMode => settings.Engine == Ide;
 
-    /// <summary>Le moteur choisi à l'installation, sinon le premier CLI présent.</summary>
+    /// <summary>The engine chosen at installation, otherwise the first CLI found.</summary>
     public Engine? Current() => settings.Engine is { } id && id != Ide ? Get(id)
         : IdeMode ? null
         : All.FirstOrDefault(e => e.Find() is not null);

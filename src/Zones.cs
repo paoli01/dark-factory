@@ -2,7 +2,7 @@ using System.IO.Enumeration;
 
 namespace DarkFactory;
 
-/// <summary>Color : « green » (libre), « yellow » (seulement avec un golden master), « red » (interdit à l'agent). La première règle qui correspond l'emporte.</summary>
+/// <summary>Color: "green" (free), "yellow" (only with a golden master), "red" (off limits to the agent). The first matching rule wins.</summary>
 public record Zone(string Path, string Color, string? Golden = null);
 
 public static class Zones

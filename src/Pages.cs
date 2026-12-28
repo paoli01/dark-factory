@@ -1,14 +1,14 @@
 namespace DarkFactory;
 
-/// <summary>Les pages de l'interface, vues depuis la commande `factory` qui tourne à côté.</summary>
+/// <summary>The pages of the interface, seen from the `factory` command that runs alongside.</summary>
 public static class Pages
 {
     public static string Port => Environment.GetEnvironmentVariable("DARK_FACTORY_PORT") ?? "5199";
 
-    /// <summary>L'adresse du ticket, null si l'interface n'est pas ouverte : un lien mort serait pire que pas de lien.</summary>
+    /// <summary>The address of the ticket, null if the interface is not open: a dead link would be worse than no link.</summary>
     public static async Task<string?> Ticket(string id)
     {
-        // Sans proxy : celui de l'entreprise n'a rien à faire d'une adresse locale.
+        // No proxy: the company's has no business with a local address.
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };
         try
         {

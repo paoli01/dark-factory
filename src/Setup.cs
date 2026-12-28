@@ -2,10 +2,10 @@ using System.Diagnostics;
 
 namespace DarkFactory;
 
-/// <summary>Repo : null = outils seulement.</summary>
+/// <summary>Repo: null = tools only.</summary>
 public record SetupRequest(string? Engine, string? Key, string? Repo, string? GitName, string? GitEmail, bool New = false, string? Proxy = null, string? NoProxy = null, string? Template = null, TicketRequest? Ticket = null);
 
-/// <summary>L'installation depuis l'interface. Tout le travail est dans setup.ps1 : un seul chemin à maintenir.</summary>
+/// <summary>Installation from the interface. All the work is in setup.ps1: a single path to maintain.</summary>
 public class Setup(Store store, Settings settings, Engines engines, Pipeline pipeline)
 {
     readonly Lock _gate = new();
@@ -26,19 +26,19 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         var ide = r.Engine == Engines.Ide;
         if (ide) key = null;
         var engine = ide ? null : r.Engine is { Length: > 0 } id ? Engines.Get(id)
-            : key is null ? throw new FactoryException("Choisis un moteur ou colle une clé API.")
-            : Engines.FromKey(key) ?? throw new FactoryException("Clé non reconnue. Choisis le moteur auquel elle correspond.");
-        if (r.Repo is not null && !Path.IsPathFullyQualified(r.Repo)) throw new FactoryException("Donne le chemin complet du dossier.");
-        // Un dossier existant est jugé par setup.ps1, qui reprend une installation interrompue.
-        if (r.New && r.Repo is null) throw new FactoryException("Donne le dossier du projet à créer.");
-        if (!r.New && r.Repo is not null && !Directory.Exists(r.Repo)) throw new FactoryException($"Dossier introuvable : {r.Repo}");
+            : key is null ? throw new FactoryException("Choose an engine or paste an API key.")
+            : Engines.FromKey(key) ?? throw new FactoryException("Key not recognized. Choose the engine it belongs to.");
+        if (r.Repo is not null && !Path.IsPathFullyQualified(r.Repo)) throw new FactoryException("Give the full path of the folder.");
+        // An existing folder is judged by setup.ps1, which resumes an interrupted installation.
+        if (r.New && r.Repo is null) throw new FactoryException("Give the folder of the project to create.");
+        if (!r.New && r.Repo is not null && !Directory.Exists(r.Repo)) throw new FactoryException($"Folder not found: {r.Repo}");
         var script = Path.Combine(Environment.GetEnvironmentVariable("DARK_FACTORY_ROOT") ?? "", "setup.ps1");
-        if (!File.Exists(script)) throw new FactoryException("setup.ps1 introuvable. Lance l'application par « Dark Factory.cmd » ou start.ps1.");
+        if (!File.Exists(script)) throw new FactoryException("setup.ps1 not found. Start the application with 'Dark Factory.cmd' or start.ps1.");
 
         r = r with { Proxy = CleanProxy(r.Proxy) };
         lock (_gate)
         {
-            if (_running) throw new FactoryException("Une installation est déjà en cours.");
+            if (_running) throw new FactoryException("An installation is already running.");
             _running = true; _ok = null; _engine = engine?.Id ?? Engines.Ide; _repo = r.Repo is not null; _log.Clear();
             _asked = r.Ticket;
             _ready = null;
@@ -89,29 +89,29 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         });
     }
 
-    // ---------- un ticket, et le projet qui va avec ----------
+    // ---------- a ticket, and the project that goes with it ----------
 
     static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-    /// <summary>Où créer un nouveau logiciel : à côté du dernier repo préparé.</summary>
+    /// <summary>Where to create new software: next to the last prepared repo.</summary>
     public string Workspace => store.Repos().FirstOrDefault() is { } last
         ? Path.GetDirectoryName(Path.GetFullPath(last))! : Path.Combine(Profile, "source", "repos");
 
-    /// <summary>Repo prêt : le ticket est posé tout de suite. Sinon le projet est créé ou équipé d'abord, et null est renvoyé : la suite est dans State.</summary>
+    /// <summary>Repo ready: the ticket is written right away. Otherwise the project is created or equipped first, and null is returned: the rest is in State.</summary>
     public async Task<TicketReady?> Ask(TicketRequest t)
     {
-        if (!engines.IdeMode && engines.Current() is null) throw new FactoryException("Aucun agent installé. Ouvre Installation.");
-        if (t.Intent == "new" && string.IsNullOrWhiteSpace(t.Title)) t = t with { Title = $"Première version de {t.Name?.Trim()}" };
-        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("Il faut un titre et une description.");
-        var repo = t.Intent switch { "new" => NewRepo(t), "change" or "safety" => Existing(t.Repo), _ => throw new FactoryException("Choisis ce que tu veux faire.") };
+        if (!engines.IdeMode && engines.Current() is null) throw new FactoryException("No agent installed. Open Installation.");
+        if (t.Intent == "new" && string.IsNullOrWhiteSpace(t.Title)) t = t with { Title = $"First version of {t.Name?.Trim()}" };
+        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("A title and a description are required.");
+        var repo = t.Intent switch { "new" => NewRepo(t), "change" or "safety" => Existing(t.Repo), _ => throw new FactoryException("Choose what you want to do.") };
 
         if (Directory.Exists(repo)) await Pipeline.LeaveSetupBranch(repo);
         if (await Prepared(repo))
         {
-            if (t.Intent == "new") throw new FactoryException($"{repo} existe déjà. Change le nom, ou choisis « Logiciel existant ».");
+            if (t.Intent == "new") throw new FactoryException($"{repo} already exists. Change the name, or choose 'Existing software'.");
             var (exe, docker, ci) = await Outputs(repo);
             if ((exe || !t.Exe) && (docker || !t.Docker) && (ci || !t.Ci)) return await Write(t, repo);
-            // Les sorties demandées s'ajoutent sur la branche de départ, pas sur celle d'un ticket fini.
+            // The requested outputs are added on the starting branch, not on the branch of a finished ticket.
             if (engines.IdeMode) await Ide.Free(repo, t.SetAside);
         }
         if (t.Intent == "new") Directory.CreateDirectory(Path.GetDirectoryName(repo)!);
@@ -122,12 +122,12 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     async Task<TicketReady> Write(TicketRequest t, string repo)
     {
         var kind = t.Intent switch { "new" => TicketKind.NewSoftware, "safety" => TicketKind.SafetyNet, _ => TicketKind.Feature };
-        if (t.Exe) t = t with { Description = t.Description!.Trim() + "\n\nLivraison : un exécutable autonome, produit dans dist/, qui marche sans rien installer à côté." };
-        if (t.Docker) t = t with { Description = t.Description!.Trim() + "\n\nLivraison : un Dockerfile. Placé à la racine, il construit et démarre le logiciel, avec ses dépendances et sans aucun secret. Une application web écoute sur le port 8080." };
+        if (t.Exe) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a self-contained executable, produced in dist/, that runs without installing anything alongside." };
+        if (t.Docker) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a Dockerfile. Placed at the root, it builds and starts the software, with its dependencies and without any secret. A web application listens on port 8080." };
         var done = t.Merge ? await Finished(repo) : null;
         if (engines.IdeMode)
         {
-            // WriteTicket remet le repo sur sa branche de départ : la fusion vient après.
+            // WriteTicket puts the repo back on its starting branch: the merge comes after.
             var prompt = await Ide.WriteTicket(new(repo, t.Title!, t.Description!, kind, t.AllowTestChanges, t.SetAside));
             if (done is not null) await Pipeline.Merge(done, repo);
             return new(repo, t.Title!, prompt, null);
@@ -136,20 +136,20 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         return new(repo, t.Title!, null, pipeline.Create(new(repo, t.Title!, t.Description!, kind, t.AllowTestChanges)).Id);
     }
 
-    /// <summary>Les sorties que ce repo produit déjà.</summary>
+    /// <summary>The outputs this repo already produces.</summary>
     public async Task<(bool Exe, bool Docker, bool Ci)> Outputs(string repo)
     {
         var config = (await Shell.Git(repo, "show", "HEAD:factory.json")).Output.Replace(" ", "");
         return (config.Contains("\"name\":\"executable\""), config.Contains("\"requires\":\"docker\""), (await Shell.Git(repo, "cat-file", "-e", "HEAD:.github/workflows/dark-factory.yml")).Ok);
     }
 
-    /// <summary>Regardé une fois : sans Docker, le Dockerfile est livré mais pas vérifié ici.</summary>
+    /// <summary>Checked once: without Docker, the Dockerfile is delivered but not verified here.</summary>
     public Task<bool> DockerRuns { get; } = Task.Run(async () => { try { return (await Shell.Exec(new("docker", []), ["info"], Path.GetTempPath(), null, new CancellationTokenSource(8000).Token)).Ok; } catch (OperationCanceledException) { return false; } });
 
-    /// <summary>Un ticket fini dont le travail manquerait au suivant.</summary>
+    /// <summary>A finished ticket whose work would be missing from the next one.</summary>
     public Task<FactoryRun?> Finished(string repo) => Pipeline.Unmerged(engines.IdeMode ? new Store("ide").Runs : store.Runs, repo);
 
-    /// <summary>Tout ce dont l'usine a besoin est commité. Elle part du dernier commit, pas des fichiers du disque.</summary>
+    /// <summary>Everything the factory needs is committed. It starts from the last commit, not from the files on disk.</summary>
     public async Task<bool> Prepared(string repo)
     {
         if (!Directory.Exists(repo)) return false;
@@ -162,19 +162,19 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     static string NewRepo(TicketRequest t)
     {
         var name = t.Name?.Trim() ?? "";
-        if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[A-Za-z][A-Za-z0-9_.-]*$") || name.EndsWith('.')) throw new FactoryException("Nom du logiciel : des lettres sans accent, des chiffres, « . », « - » ou « _ », sans espace, en commençant par une lettre.");
-        if (!Path.IsPathFullyQualified(t.Parent?.Trim() ?? "")) throw new FactoryException("Donne le chemin complet du dossier où créer le logiciel.");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[A-Za-z][A-Za-z0-9_.-]*$") || name.EndsWith('.')) throw new FactoryException("Software name: unaccented letters, digits, '.', '-' or '_', no spaces, starting with a letter.");
+        if (!Path.IsPathFullyQualified(t.Parent?.Trim() ?? "")) throw new FactoryException("Give the full path of the folder where the software will be created.");
         return Path.GetFullPath(Path.Combine(t.Parent!.Trim(), name));
     }
 
     static string Existing(string? repo)
     {
         repo = repo?.Trim().Trim('"') ?? "";
-        if (!Path.IsPathFullyQualified(repo)) throw new FactoryException("Donne le chemin complet du dossier du logiciel.");
-        return Directory.Exists(repo) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)) : throw new FactoryException($"Dossier introuvable : {repo}");
+        if (!Path.IsPathFullyQualified(repo)) throw new FactoryException("Give the full path of the software's folder.");
+        return Directory.Exists(repo) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)) : throw new FactoryException($"Folder not found: {repo}");
     }
 
-    /// <summary>null : ne rien changer. « none » : retirer le proxy.</summary>
+    /// <summary>null: change nothing. "none": remove the proxy.</summary>
     static string? CleanProxy(string? proxy)
     {
         proxy = proxy?.Trim();
@@ -182,10 +182,10 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (proxy == "") return "none";
         if (!proxy.Contains("://")) proxy = "http://" + proxy;
         return Uri.TryCreate(proxy, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.Host != "" ? proxy
-            : throw new FactoryException("Proxy illisible. Forme attendue : http://hote:port");
+            : throw new FactoryException("Unreadable proxy. Expected form: http://host:port");
     }
 
-    /// <summary>setup.ps1 pose les variables de l'utilisateur. Ce processus, lancé avant, les prend pour les agents qu'il démarre.</summary>
+    /// <summary>setup.ps1 sets the user's variables. This process, started before, takes them for the agents it starts.</summary>
     static void UseProxy(string proxy, string? except)
     {
         var on = proxy != "none";
@@ -201,7 +201,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         store.Publish(new("", "setup", line));
     }
 
-    /// <summary>Un outil fraîchement installé n'est pas dans le PATH de ce processus, lancé avant lui.</summary>
+    /// <summary>A freshly installed tool is not in the PATH of this process, which started before it.</summary>
     static void RefreshPath()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -211,12 +211,12 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
                 .SelectMany(p => (p ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)).Distinct(StringComparer.OrdinalIgnoreCase)));
     }
 
-    /// <summary>La connexion par compte a besoin d'une vraie console : on en ouvre une, elle se ferme à la fin.</summary>
+    /// <summary>Account sign-in needs a real console: one is opened, it closes at the end.</summary>
     public static void Login(Engine engine)
     {
-        var tool = engine.Find() ?? throw new FactoryException($"{engine.Label} n'est pas encore installé. Lance l'installation d'abord.");
+        var tool = engine.Find() ?? throw new FactoryException($"{engine.Label} is not installed yet. Run the installation first.");
         if (!OperatingSystem.IsWindows())
-            throw new FactoryException($"Ouvre un terminal et lance : {string.Join(' ', [engine.Id, .. engine.LoginArgs])}");
+            throw new FactoryException($"Open a terminal and run: {string.Join(' ', [engine.Id, .. engine.LoginArgs])}");
         var psi = new ProcessStartInfo { FileName = tool.File, UseShellExecute = true, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
         foreach (var a in tool.Head.Concat(engine.LoginArgs)) psi.ArgumentList.Add(a);
         Process.Start(psi);

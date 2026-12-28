@@ -1,224 +1,231 @@
 # Dark Factory
 
-Une usine logicielle locale pilotée par l'agent que tu as déjà : GitHub Copilot, Claude Code, Codex ou Gemini. Sans agent installé, une clé API suffit. Et si ton entreprise n'autorise que Copilot dans l'IDE, l'usine fonctionne depuis le chat de VS Code ou Visual Studio. Tu écris un ticket, tu valides la spec, la boucle code jusqu'au vert, tu relis la PR.
+A local software factory driven by the agent you already have: GitHub Copilot, Claude Code, Codex or Gemini. With no agent installed, an API key is enough. And if your company only allows Copilot in the IDE, the factory runs from the VS Code or Visual Studio chat. You write a ticket, you approve the spec, the loop codes until green, you review the PR.
 
-> **État : expérimental.** Flux complet validé sous Linux avec les vrais CLI Claude Code, Codex et Gemini branchés sur un faux modèle, et en simulation pour Copilot. Le mode IDE est validé pour sa commande de contrôle et ses hooks, pas encore dans un vrai chat Copilot. Rien n'a encore été éprouvé avec de vrais modèles. Sous Windows, l'installation passe ; le reste du parcours n'y a pas encore été joué.
+> **Status: experimental.** Full flow validated on Linux with the real Claude Code, Codex and Gemini CLIs wired to a fake model, and in simulation for Copilot. IDE mode is validated for its checking command and its hooks; a first run in a real Copilot chat reached the spec step. The rest has not been tested against real models yet. On Windows, the installation passes; the rest of the flow has not been fully played there.
 
 ```mermaid
 flowchart LR
-    T[Ticket] --> E{Code existant ?}
-    E -->|neuf| B[Cadrage<br/>BMAD léger]
-    E -->|existant| Z[Base verte<br/>zones]
-    B --> S[Spec OpenSpec]
+    T[Ticket] --> E{Existing code?}
+    E -->|new| B[Framing<br/>lightweight BMAD]
+    E -->|existing| Z[Green baseline<br/>zones]
+    B --> S[OpenSpec spec]
     Z --> S
-    S --> G[Relecture sans<br/>contexte, EGM]
-    G -->|manques| S
-    G --> H1{Tu valides<br/>la spec}
+    S --> G[Review without<br/>context, EGM]
+    G -->|gaps| S
+    G --> H1{You approve<br/>the spec}
     H1 -->|correction| S
-    H1 -->|gelée| C[Code et tests]
-    C --> K[Portes : zones, tests, sécurité,<br/>traçabilité, golden master]
-    K -->|rouge| C
-    K --> R[Revue par une<br/>session séparée]
+    H1 -->|frozen| C[Code and tests]
+    C --> K[Gates: zones, tests, test quality,<br/>security, traceability, golden master]
+    K -->|red| C
+    K --> R[Review by a<br/>separate session]
     R -->|FAIL| C
-    R -->|PASS| P{Tu signes<br/>les preuves}
-    P -->|copie renvoyée| C
-    P -->|signées| O[Ta PR, puis<br/>la recette]
+    R -->|PASS| P{You sign<br/>the evidence}
+    P -->|sent back| C
+    P -->|signed| O[Your PR, then<br/>acceptance testing]
 ```
 
-## Démarrer sans terminal
+## Getting started without a terminal
 
-1. Télécharge le dossier (Code, puis Download ZIP) et décompresse-le.
-2. Double-clique sur `Dark Factory.cmd`. S'il manque le SDK .NET 10, il propose de l'installer.
-3. La page Installation s'ouvre dans le navigateur. Choisis ton agent ou colle une clé API, puis « Installer et tester ».
-4. Écris ton ticket : **nouveau logiciel** (l'usine crée le projet) ou **logiciel existant** (elle s'y ajoute sur une branche à part, `dark-factory/setup`). Un logiciel neuf naît avec son repo Git. Un logiciel existant garde le sien ; s'il n'en a pas, l'usine le crée et commite d'abord l'existant tel quel sur `main`. Ensuite, la branche principale ne bouge plus : chaque ticket a sa branche, et c'est toi qui pousses et ouvres la PR. Tous les langages conviennent, tant qu'une commande sait compiler ou tester le code. Pour un nouveau logiciel, seuls les langages installés sur le poste sont proposés.
+1. Download the folder (Code, then Download ZIP) and unzip it.
+2. Double-click `Dark Factory.cmd`. If the .NET 10 SDK is missing, it offers to install it.
+3. The Installation page opens in your browser. Choose your agent or paste an API key, then "Install and test".
+4. Write your ticket: **new software** (the factory creates the project) or **existing software** (it adds itself on a separate branch, `dark-factory/setup`). New software is born with its Git repo. Existing software keeps its own; if it has none, the factory creates it and first commits the existing code as it is on `main`. After that, the main branch no longer moves: each ticket has its branch, and you are the one who pushes and opens the PR. Any language works, as long as a command can build or test the code. For new software, only the languages installed on the machine are offered.
 
-Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un avertissement, c'est que le fichier vient d'Internet et n'est pas signé. Le lanceur propose alors de retirer cette marque, dans ce dossier seulement. Si une GPO impose des scripts signés, il faut passer par l'IT.
+Keep the black window open: it is the application. If Windows shows a warning, it is because the file comes from the Internet and is not signed. The launcher then offers to remove that mark, in this folder only. If a GPO enforces signed scripts, you need to go through IT.
 
-## Démarrer en ligne de commande
+## Getting started from the command line
 
 ```powershell
-.\setup.ps1 -CheckOnly            # diagnostic, ne modifie rien
-.\setup.ps1 -Engine claude        # copilot, claude, codex, gemini, ou ide (Copilot dans VS Code ou Visual Studio)
-.\start.ps1                       # l'interface
-.\setup.ps1 -RepoPath C:\src\Neuf -New -Template python   # nouveau projet
-.\setup.ps1 -RepoPath C:\src\App -Commit                  # logiciel existant
-.\setup.ps1 -RepoPath C:\src\App -Commit -Build 'make' -Test 'make test'   # tout autre langage
+.\setup.ps1 -CheckOnly            # diagnostics, changes nothing
+.\setup.ps1 -Engine claude        # copilot, claude, codex, gemini, or ide (Copilot in VS Code or Visual Studio)
+.\start.ps1                       # the interface
+.\setup.ps1 -RepoPath C:\src\New -New -Template python    # new project
+.\setup.ps1 -RepoPath C:\src\App -Commit                  # existing software
+.\setup.ps1 -RepoPath C:\src\App -Commit -Build 'make' -Test 'make test'   # any other language
 ```
 
-Si PowerShell refuse les scripts : `powershell -ExecutionPolicy Bypass -File .\setup.ps1 -CheckOnly`. Si une GPO l'interdit, il faut passer par l'IT.
+If PowerShell refuses to run scripts: `powershell -ExecutionPolicy Bypass -File .\setup.ps1 -CheckOnly`. If a GPO forbids it, you need to go through IT.
 
-`-Template` : `web`, `blazor`, `console`, `classlib` (.NET), `node`, `python`, `java`, `go`, `rust`, `other`. Sur un logiciel existant, les commandes sont reconnues pour .NET, Node, Python, Java, Go et Rust. Sans `-Commit`, relis `factory.json` et commite toi-même.
+`-Template`: `web`, `blazor`, `console`, `classlib` (.NET), `node`, `python`, `java`, `go`, `rust`, `other`. On existing software, the commands are recognized for .NET, Node, Python, Java, Go and Rust. Without `-Commit`, review `factory.json` and commit yourself.
 
-Derrière un proxy : renseigne « Proxy d'entreprise » sur la page Installation, ou `-Proxy http://hote:port -NoProxy .interne.exemple.com`. L'adresse va dans tes variables d'environnement `HTTP_PROXY`, `HTTPS_PROXY` et `NO_PROXY`, que lisent git, npm, NuGet et les agents. winget les ignore et garde le proxy de Windows. `-Proxy none` les retire.
+Behind a proxy: fill in "Company proxy" on the Installation page, or use `-Proxy http://host:port -NoProxy .internal.example.com`. The address goes into your environment variables `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, which git, npm, NuGet and the agents read. winget ignores them and keeps the Windows proxy. `-Proxy none` removes them.
 
-Prérequis : git, Node 22+, SDK .NET 10. `gh` sert à ouvrir la PR, `uv` à exécuter les skills BMAD. `-InstallMissing` les installe par winget.
+Prerequisites: git, Node 22+, .NET 10 SDK. `gh` is used to open the PR, `uv` to run the BMAD skills. `-InstallMissing` installs them through winget.
 
-## Choisir l'agent
+## Choosing the agent
 
-| Agent | Sans clé | Avec une clé | Plafond de coût |
+| Agent | Without a key | With a key | Cost cap |
 |---|---|---|---|
-| Copilot CLI | licence Copilot | non | crédits, par session et par ticket |
-| Claude Code | abonnement Claude | `sk-ant-…` | dollars estimés, par session et par ticket |
-| Codex CLI | compte ChatGPT | `sk-…` | tokens, par ticket seulement |
-| Gemini CLI | compte Google | `AIza…` | tokens, par ticket seulement |
+| Copilot CLI | Copilot license | no | credits, per session and per ticket |
+| Claude Code | Claude subscription | `sk-ant-…` | estimated dollars, per session and per ticket |
+| Codex CLI | ChatGPT account | `sk-…` | tokens, per ticket only |
+| Gemini CLI | Google account | `AIza…` | tokens, per ticket only |
 
-Une clé seule ne sait pas lire un repo ni lancer des tests : l'installation ajoute donc le CLI du fournisseur, et la clé l'alimente. Elle est chiffrée dans `~/.dark-factory/keys`, lisible par ton seul compte Windows, et ne sert qu'aux agents lancés par l'usine. En ligne de commande, définis plutôt `ANTHROPIC_API_KEY`, `CODEX_API_KEY` ou `GEMINI_API_KEY`.
+A key alone cannot read a repo or run tests: the installation therefore adds the provider's CLI, and the key powers it. The key is encrypted in `~/.dark-factory/keys`, readable only by your Windows account, and is used only by agents launched by the factory. From the command line, set `ANTHROPIC_API_KEY`, `CODEX_API_KEY` or `GEMINI_API_KEY` instead.
 
-Le choix est propre à chaque poste. Le repo préparé est le même pour tous : un collègue sous Copilot et un autre sous Claude travaillent sur le même `factory.json`. Un ticket garde l'agent avec lequel il a été créé.
+The choice is specific to each machine. The prepared repo is the same for everyone: one colleague on Copilot and another on Claude work against the same `factory.json`. A ticket keeps the agent it was created with.
 
-## Copilot dans l'IDE
+## Copilot in the IDE
 
-Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est installé. L'usine ajoute au repo :
+Choose "Copilot in the IDE" during installation. No agent CLI is installed. The factory adds to the repo:
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `.github/agents/dark-factory.agent.md` | L'agent coordinateur : spec, validation, code, contrôle, revue |
-| `.github/agents/dark-factory-goldfish.agent.md` | Le relecteur de la spec, sans contexte |
-| `.github/agents/dark-factory-review.agent.md` | Le relecteur, en lecture seule, avec son propre contexte |
-| `.github/prompts/dark-factory.prompt.md` | La commande `/dark-factory`, qui envoie le ticket au bon agent |
-| `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
-| `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape, et l'historique du projet dans `history/` |
+| `.github/agents/dark-factory.agent.md` | The coordinator agent: spec, approval, code, checks, review |
+| `.github/agents/dark-factory-goldfish.agent.md` | The spec reviewer, without context |
+| `.github/agents/dark-factory-review.agent.md` | The code reviewer, read-only, with its own context |
+| `.github/prompts/dark-factory.prompt.md` | The `/dark-factory` command, which sends the ticket to the right agent |
+| `.github/hooks/dark-factory.json` | Prevents the agent from finishing without a green check, from pushing and from committing |
+| `.dark-factory/` | The `factory` command the agent calls at each step, and the project history in `history/` |
 
-**Relire la spec.** Quand elle est prête, le chat donne un lien vers une page lisible sans connaître le Markdown, tant que Dark Factory est ouvert. Tu y corriges un texte, tu laisses des remarques à l'agent ou tu valides. Tu peux faire la même chose dans le chat : les deux travaillent sur les mêmes fichiers `spec.md`. Après une validation sur la page, « Continuer dans mon IDE » relance l'agent. À chaque arrêt, un encadré « À toi de jouer » dit quoi faire ensuite.
+**Reviewing the spec.** When it is ready, the chat gives a link to a page anyone can read without knowing Markdown, as long as Dark Factory is open. There you correct a text, leave comments for the agent or approve. You can do the same in the chat: both work on the same `spec.md` files. After an approval on the page, "Continue in my IDE" restarts the agent. At every stop, a "Your turn" box says what to do next.
 
-« Nouveau ticket » pose ton ticket dans le repo, puis propose les IDE trouvés sur le poste. Avec VS Code, le projet s'ouvre et le premier message part tout seul dans le chat, à l'agent « Dark Factory » (commande `code chat`). Ailleurs, le message est à coller. Tu peux aussi écrire le ticket directement dans le chat. Tout se passe sur une branche `factory/…` de ton repo, et rien n'est poussé.
+"New ticket" writes your ticket in the repo, then offers the IDEs found on the machine. With VS Code, the project opens and the first message goes to the chat by itself, to the "Dark Factory" agent (`code chat` command). Elsewhere, you paste the message. You can also write the ticket directly in the chat. Everything happens on a `factory/…` branch of your repo, and nothing is pushed.
+
+The factory and its reports are in English. The spec follows the language of your ticket.
 
 ```mermaid
 sequenceDiagram
-    participant H as Toi
-    participant C as Chat Copilot
-    participant F as Commande factory
+    participant H as You
+    participant C as Copilot chat
+    participant F as factory command
     H->>C: ticket
     C->>F: start, spec
-    F-->>C: spec valide
-    C->>H: résumé de la spec
+    F-->>C: valid spec
+    C->>H: spec summary
     H->>F: approve
-    loop jusqu'au vert
+    loop until green
         C->>F: check
-        F-->>C: build, tests, verrous, holdout
+        F-->>C: build, tests, locks, holdout
     end
-    C->>C: revue par un sous-agent
+    C->>C: review by a sub-agent
     C->>F: finish
-    F-->>H: branche commitée en local
+    F-->>H: evidence to sign
+    H->>F: sign
+    F-->>H: branch committed locally
 ```
 
-Ce que tu perds par rapport à un CLI : pas de plafond de coût, un seul contexte de la spec au code, et la revue est recopiée par l'agent, donc l'usine vérifie qu'elle existe, pas qu'elle est sincère. Relis le diff.
+What you lose compared to a CLI: no cost cap, a single context from spec to code, and the review is copied over by the agent, so the factory checks that it exists, not that it is honest. Read the diff.
 
-- **VS Code** : agents et hooks. Accepte de faire confiance au dossier, sinon les hooks ne tournent pas.
-- **Visual Studio 2026** (18.5 ou plus) : agents et skills. Microsoft ne documente pas les hooks : `factory finish` refuse toujours un code non contrôlé, mais rien n'empêche l'agent de s'arrêter avant ou de lancer `approve` sans toi. Lis ce qu'il te demande d'autoriser.
-- Chaque collègue lance l'installation une fois sur son poste, pour avoir la commande `factory`.
+- **VS Code**: agents and hooks. Accept to trust the folder, otherwise the hooks do not run.
+- **Visual Studio 2026** (18.5 or later): agents and skills. Microsoft does not document hooks: `factory finish` still refuses unchecked code, but nothing stops the agent from stopping early or running `approve` without you. Read what it asks you to authorize.
+- Each colleague runs the installation once on their machine, to get the `factory` command.
 
-## Ce que fait chaque brique
+## What each building block does
 
-| Brique | Rôle |
+| Block | Role |
 |---|---|
-| Le CLI choisi | L'agent. Une session neuve par étape. |
-| OpenSpec | Le contrat : spec, scénarios, tâches. Utilisé par la boucle. |
-| BMAD | Le cadrage d'un logiciel neuf : l'agent applique la méthode de l'analyste pour écrire `brief.md`. Ses autres skills restent disponibles dans le chat. |
-| BMAD Test Architect | Le plan de test par le risque, écrit avec la spec, puis les critères de qualité des tests, contrôlés par l'usine et par le relecteur. |
-| EGM | La relecture de la spec par un agent sans contexte, avant ta validation. Un seul aller-retour, pour limiter le coût. |
-| Cette appli | L'orchestrateur : capteurs, verrous, holdout, budget, PR. |
+| The chosen CLI | The agent. A fresh session per step. |
+| OpenSpec | The contract: spec, scenarios, tasks. Used by the loop. |
+| BMAD | The framing of new software: the agent applies the analyst method to write `brief.md`. Its other skills remain available in the chat. |
+| BMAD Test Architect | The risk-based test plan, written with the spec, then the test quality criteria, checked by the factory and by the reviewer. |
+| EGM | The review of the spec by an agent without context, before your approval. A single round trip, to limit the cost. |
+| This app | The orchestrator: sensors, locks, holdout, budget, PR. |
 
-BMAD et OpenSpec savent tous les deux écrire des specs. BMAD s'arrête donc au cadrage, et OpenSpec porte le contrat. BMAD ajoute aussi ses skills au contexte de chaque session : `-SkipBmad` si tu ne t'en sers pas.
+BMAD and OpenSpec can both write specs. BMAD therefore stops at the framing, and OpenSpec carries the contract. BMAD also adds its skills to the context of every session: use `-SkipBmad` if you do not need it.
 
-EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) ne charge ses skills que si tu les appelles. Google ne le prend pas officiellement en charge dans VS Code avec Copilot, et sa version 0.2.0 ne connaît pas OpenSpec 2 : réponds « classic » quand il demande le format, il écrit alors dans `docs/designs/`. `-SkipEgm` pour t'en passer.
+EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) loads its skills only if you call them. Google does not officially support it in VS Code with Copilot, and its version 0.2.0 does not know OpenSpec 2: answer "classic" when it asks for the format, it then writes in `docs/designs/`. Use `-SkipEgm` to do without it.
 
-## Les tests
+## The tests
 
-La méthode est celle de [BMAD Test Architect](https://github.com/bmad-code-org/bmad-method-test-architecture-enterprise), appliquée à trois moments :
+The method is that of [BMAD Test Architect](https://github.com/bmad-code-org/bmad-method-test-architecture-enterprise), applied at three moments:
 
-1. **Avant ta validation.** L'agent écrit `test-plan.json` avec la spec : pour chaque scénario, probabilité et impact de 1 à 3, priorité P0 à P3, niveau de test (unitaire, intégration, bout en bout) et ce que les tests doivent couvrir. L'usine calcule le risque et refuse un plan incomplet ou incohérent, par exemple un risque de 9 classé P2. Tu lis ces notes sur la page de la spec.
-2. **À chaque contrôle.** L'usine lit les nouveaux tests, et les anciens dès qu'ils sont cités comme preuve, puis passe au rouge si l'un d'eux est désactivé, isolé, sans assertion, impossible à faire échouer, avale une exception, attend sur un minuteur ou si son fichier dépasse 1000 lignes. Une exception se déclare dans `factory.json` : `"testQualityAccepted": ["H1:tests/MonTest.cs"]`.
-3. **À la revue.** Le relecteur commence par les risques les plus élevés et cherche ce qu'un texte ne montre pas : un mock vérifié contre lui-même, une assertion jamais atteinte, une valeur attendue calculée par le code testé.
+1. **Before your approval.** The agent writes `test-plan.json` with the spec: for each scenario, probability and impact from 1 to 3, priority P0 to P3, test level (unit, integration, end to end) and what the tests must cover. The factory computes the risk and rejects an incomplete or inconsistent plan, for example a risk of 9 ranked P2. You read these scores on the spec page.
+2. **On every check.** The factory reads the new tests, and the older ones as soon as they are cited as evidence. It turns red if one of them is disabled, focused, without an assertion, unable to fail, swallows an exception, waits on a timer, or if its file exceeds 1000 lines. An exception is declared in `factory.json`: `"testQualityAccepted": ["H1:tests/MyTest.cs"]`.
+3. **At review.** The reviewer starts with the highest risks and looks for what a text does not show: a mock asserted against itself, an assertion never reached, an expected value computed by the code under test.
 
-Le tout figure dans le rapport : plan de test, scénarios prouvés par priorité, résultat de chaque test, qualité des tests. Le contrôle de l'usine lit du texte, il ne remplace pas la revue. Les exigences non fonctionnelles (`bmad-tea-nfr`) restent à la recette.
+All of it is in the report: test plan, scenarios proven by priority, result of each test, test quality. The factory's check reads text, it does not replace the review. Non-functional requirements (`bmad-tea-nfr`) are left to acceptance testing.
 
-Les skills complets de Test Architect sont aussi installés pour le chat. Lancés directement, ils demandent d'abord `bmad setup tea`, et `uv`. La boucle de l'usine n'en a pas besoin.
+The full Test Architect skills are also installed for the chat. Run directly, they first ask for `bmad setup tea`, and `uv`. The factory loop does not need it.
 
-## D'où vient chaque exemple
+## Where each example comes from
 
-L'agent note l'origine de chaque scénario dans `provenance.json`, à côté de la spec : une phrase du ticket, le chat, ou son propre ajout. L'usine refuse une phrase qui n'est pas dans le ticket. Un exemple que tu corriges sur la page devient le tien.
+The agent records the origin of each scenario in `provenance.json`, next to the spec: a sentence of the ticket, the chat, or its own addition. The factory refuses a sentence that is not in the ticket. An example you correct on the page becomes yours.
 
-Ce qui vient de toi prime. Les ajouts de l'agent sont relus plus durement par le relecteur EGM, surlignés sur la page et acceptés un par un avant de valider. L'origine figure dans la matrice du rapport. Ce que l'agent dit tenir du chat n'est pas vérifiable par l'usine, et c'est écrit.
+What comes from you prevails. The agent's additions are reviewed more strictly by the EGM reviewer, highlighted on the page and accepted one by one before approval. The origin appears in the matrix of the report. What the agent says it got from the chat cannot be verified by the factory, and the report says so.
 
-**L'historique suit le projet.** `.dark-factory/history/<ticket>/` garde le rapport signé, les preuves et l'origine de chaque scénario. L'agent peut lire ce dossier, pas le modifier. Les specs restent dans `openspec/`, où OpenSpec les attend. À l'ouverture d'un ticket, l'agent reçoit la liste des exigences en vigueur, avec le ticket d'où elles viennent, et sait où lire le détail.
+**The history follows the project.** `.dark-factory/history/<ticket>/` keeps the signed report, the evidence, the test plan and the origin of each scenario. The agent can read this folder, not change it. The specs stay in `openspec/`, where OpenSpec expects them. When a ticket opens, the agent receives the list of requirements in force, with the ticket they come from, and knows where to read the detail.
 
-## Les portes
+## The gates
 
-Elles tournent dans l'ordre à chaque contrôle. Un rouge renvoie l'agent au code.
+They run in order on every check. A red sends the agent back to the code.
 
-| Porte | Ce qu'elle bloque |
+| Gate | What it blocks |
 |---|---|
-| Zones | Un fichier rouge modifié, ou un jaune sans golden master. Inactive sans `zones` dans `factory.json`. |
-| Build et tests | Les commandes de `sensors`. |
-| Sécurité | Un secret, une règle de sécurité ou une dépendance à faille grave, dans un fichier que le ticket touche. |
-| Traçabilité | Un scénario sans code ou sans test qui passe. |
-| Golden Master | Un cas caché dont la sortie change. Inactive sans `holdout`. |
+| Zones | A red file changed, or a yellow one without a golden master. Inactive without `zones` in `factory.json`. |
+| Build and tests | The commands in `sensors`. |
+| Test quality | A new or cited test that cannot fail, is disabled or checks nothing. |
+| Security | A secret, a security rule or a dependency with a severe flaw, in a file the ticket touches. |
+| Traceability | A scenario without code or without a passing test. |
+| Golden Master | A hidden case whose output changes. Inactive without `holdout`. |
 
-**Sécurité.** Pour .NET : les règles de sécurité de Roslyn, celles de Sonar si le projet référence `SonarAnalyzer.CSharp`, et `dotnet list package --vulnerable`. Pour npm : `npm audit`. Pour les autres langages : Semgrep, s'il est installé et que le repo a un `.semgrep.yml`. Les secrets sont cherchés partout. Ce qui n'a pas pu être vérifié est écrit « non vérifié » dans le rapport : c'est le cas d'une source de paquets d'entreprise qui ne publie pas les failles connues. La dette d'avant le ticket est montrée sans bloquer. Cela ne remplace pas le Quality Gate de SonarQube en CI/CD.
+**Security.** For .NET: the Roslyn security rules, Sonar's if the project references `SonarAnalyzer.CSharp`, and `dotnet list package --vulnerable`. For npm: `npm audit`. For other languages: Semgrep, if it is installed and the repo has a `.semgrep.yml`. Secrets are searched everywhere. What could not be verified is written "not verified" in the report: this is the case of a corporate package source that does not publish known vulnerabilities. Debt older than the ticket is shown without blocking. This does not replace the SonarQube Quality Gate in CI/CD.
 
-## La vue projet
+## The project view
 
-Le bouton « Projet » montre tout le projet en onglets : exigences et leurs preuves, impact du ticket ouvert, tests métier et techniques, sécurité et zones, tickets signés. Elle lit le repo : `openspec/specs` et `.dark-factory/history`.
+The "Project" button shows the whole project in tabs: requirements and their evidence, impact of the open ticket, business and technical tests, security and zones, signed tickets. It reads the repo: `openspec/specs` and `.dark-factory/history`.
 
-Quand une spec modifie ou retire une exigence existante, la page de validation et le chat le disent en premier, avec les tests métier touchés.
+When a spec changes or removes an existing requirement, the approval page and the chat say so first, with the business tests affected.
 
-## Le rapport de test
+## The test report
 
-À chaque contrôle, l'usine écrit un rapport HTML, imprimable en A4 paysage :
+On every check, the factory writes an HTML report, printable in A4 landscape:
 
-- **Matrice de traçabilité** : exigence, scénario, design, code, tests, statut.
-- **Preuves** : les tests métier de chaque exigence, puis les tests techniques, avec la cause de chaque échec.
-- **Comment ça a été fait** : chaque étape, par qui, avec quelle méthode. Une étape non utilisée, comme le Golden Master sans `holdout`, est affichée comme telle.
-- **Tester à la main** : les commandes et chaque cas à rejouer, avec le résultat attendu.
+- **Traceability matrix**: requirement, scenario, origin, risk, design, code, tests, status.
+- **Test plan**: risk, priority and level of each scenario, with what the tests must cover.
+- **Evidence**: the business tests of each requirement, then the technical tests, with the cause of each failure.
+- **How it was done**: each step, by whom, with which method. A step that was not used, such as the Golden Master without `holdout`, is shown as such.
+- **Test by hand**: the commands and each case to replay, with the expected result.
 
-Les résultats sont relevés par l'usine : TRX pour .NET, JUnit pour pytest, Maven et Gradle, sortie texte pour Go, Rust, Node et unittest. Le lien entre un scénario et ses tests est écrit par l'agent dans `.factory/trace.json`. Le contrôle est rouge si un scénario n'a pas de test, ou si un test cité n'existe pas ou ne passe pas.
+The results are collected by the factory: TRX for .NET, JUnit for pytest, Maven and Gradle, text output for Go, Rust, Node and unittest. The link between a scenario and its tests is written by the agent in `.factory/trace.json`. The check is red if a scenario has no test, or if a cited test does not exist or does not pass.
 
-Quand tout est vert, tu signes les preuves ou tu renvoies la copie avec une remarque, et l'agent repart du code. Le rapport signé est commité avec le code, dans `.dark-factory/history/<ticket>/`. C'est une déclaration tracée, pas une signature électronique certifiée.
+When everything is green, you sign the evidence or send it back with a remark, and the agent starts again from the code. The signed report is committed with the code, in `.dark-factory/history/<ticket>/`. It is a tracked statement, not a certified electronic signature.
 
-## Ce qui sort de l'usine
+## What comes out of the factory
 
-Toujours : une branche avec le code, ses tests et sa spec. Le reste se coche dans le ticket, ou s'ajoute avec `-Exe`, `-Docker` et `-Ci` :
+Always: a branch with the code, its tests and its spec. The rest is ticked in the ticket, or added with `-Exe`, `-Docker` and `-Ci`:
 
-| Sortie | Ce que tu obtiens |
+| Output | What you get |
 |---|---|
-| Un exécutable | Dans `dist/`, pour le système du poste (`.exe` sous Windows). .NET, Go et Rust seulement. Il n'est pas signé : un poste d'entreprise peut le bloquer. |
-| Un Dockerfile | L'usine construit l'image à chaque contrôle si Docker tourne sur le poste. Sinon il est livré sans être essayé, et le contrôle le dit. |
-| Une CI/CD GitHub Actions | `.github/workflows/dark-factory.yml` rejoue les contrôles à chaque PR. Après la fusion, elle publie l'exécutable (Windows et Linux) et l'image dans le registre du repo. Le déploiement reste à ta charge. |
+| An executable | In `dist/`, for the system of the machine (`.exe` on Windows). .NET, Go and Rust only. It is not signed: a company machine may block it. |
+| A Dockerfile | The factory builds the image on every check if Docker runs on the machine. Otherwise it is delivered without being tried, and the check says so. |
+| A GitHub Actions CI/CD | `.github/workflows/dark-factory.yml` replays the checks on every PR. After the merge, it publishes the executable (Windows and Linux) and the image in the repo's registry. Deployment is up to you. |
 
-Pour essayer l'image devant quelqu'un : `docker build -t monapp .` puis `docker run --rm -p 8080:8080 monapp`.
+To try the image in front of someone: `docker build -t myapp .` then `docker run --rm -p 8080:8080 myapp`.
 
 ## factory.json
 
-- `sensors` : commandes exécutées dans l'ordre, arrêt au premier rouge. Elles doivent déjà être vertes, sauf pour un logiciel qui n'existe pas encore. Les fichiers qu'elles laissent sont ignorés localement.
-  `"requires": "docker"` saute le capteur, en le disant, quand Docker ne tourne pas.
-- `holdout` : cas entrée/sortie stockés **hors du repo**. `{args}` est remplacé, `stdin` est possible. L'agent n'apprend que le nombre d'échecs, le détail est dans `~/.dark-factory/runs/<ticket>/holdout.log`.
-- `zones` : `[{ "path": "src/Paiement/**", "color": "red" }, { "path": "src/Regles/**", "color": "yellow", "golden": "tests/golden/regles" }]`. La première règle qui correspond l'emporte. `defaultZone` vaut `red` : dès que tu écris une zone, tout le reste est interdit à l'agent.
-- `securityAccepted` : exceptions acceptées par un humain, au format `"règle:fichier"`.
-- `locked` : fichiers existants que l'agent ne peut pas modifier. Ils sont restaurés s'il le fait. Il peut en ajouter.
-- `maxIterations` : le nombre d'allers-retours avant abandon.
-- `maxCreditsPerSession` (30 minimum), `maxCreditsPerRun` : Copilot. Le plafond de session est souple, une réponse peut le dépasser.
-- `maxUsdPerSession`, `maxUsdPerRun` : Claude Code. Avec un abonnement, c'est l'équivalent au tarif API, pas une facture.
-- `maxTokensPerRun` : Codex et Gemini, hors cache. Vérifié entre deux sessions : seule la durée (`agentTimeoutMinutes`) borne une session.
-- `models` : un modèle par rôle. Le nom dépend de l'agent, laisse `null` si l'équipe en utilise plusieurs.
-- `allowTools` : ce que l'agent peut faire, au format Copilot (`write`, `shell(dotnet:*)`), traduit pour Claude et Gemini. Codex l'ignore, il se fie à son bac à sable.
-- `sandbox` : `true` active le bac à sable du CLI. Codex est toujours isolé ; `true` lui coupe en plus le réseau et le cache NuGet.
+- `sensors`: commands run in order, stopping at the first red. They must already be green, except for software that does not exist yet. The files they leave behind are ignored locally.
+  `"requires": "docker"` skips the sensor, and says so, when Docker is not running.
+- `holdout`: input/output cases stored **outside the repo**. `{args}` is substituted, `stdin` is supported. The agent only learns the number of failures; the detail is in `~/.dark-factory/runs/<ticket>/holdout.log`.
+- `zones`: `[{ "path": "src/Payment/**", "color": "red" }, { "path": "src/Rules/**", "color": "yellow", "golden": "tests/golden/rules" }]`. The first matching rule wins. `defaultZone` is `red`: as soon as you write one zone, everything else is off limits to the agent.
+- `securityAccepted`: exceptions accepted by a human, as `"rule:file"`.
+- `testQualityAccepted`: test quality criteria waived by a human, as `"criterion:file"`.
+- `locked`: existing files the agent cannot change. They are restored if it does. It can add new ones.
+- `maxIterations`: the number of round trips before giving up.
+- `maxCreditsPerSession` (minimum 30), `maxCreditsPerRun`: Copilot. The session cap is soft, a single response can exceed it.
+- `maxUsdPerSession`, `maxUsdPerRun`: Claude Code. With a subscription, this is the equivalent at API pricing, not a bill.
+- `maxTokensPerRun`: Codex and Gemini, excluding cache. Checked between two sessions: only the duration (`agentTimeoutMinutes`) bounds a session.
+- `models`: one model per role. The name depends on the agent; leave `null` if the team uses several.
+- `allowTools`: what the agent may do, in Copilot format (`write`, `shell(dotnet:*)`), translated for Claude and Gemini. Codex ignores it and relies on its sandbox.
+- `sandbox`: `true` enables the CLI's sandbox. Codex is always isolated; `true` additionally cuts off its network and the NuGet cache.
 
-## Code existant
+## Existing code
 
-Commence par un ticket « Sécuriser l'existant ». L'agent ajoute des tests qui figent le comportement actuel, bugs compris, et toute modification d'un fichier existant est annulée. Les évolutions viennent après.
+Start with a "Safety net" ticket. The agent adds tests that freeze the current behaviour, bugs included, and any change to an existing file is reverted. Changes come afterwards.
 
-## Limites
+## Limitations
 
-- **L'agent exécute du code sur ton poste.** Les outils de build et de tests sont autorisés, donc un test qu'il écrit peut faire tout ce que ton compte peut faire. Push, commit et `gh` lui sont refusés, mais ce sont des garde-fous, pas une isolation. Même chose pour le holdout, caché mais pas chiffré. Active `sandbox` si ton poste le supporte.
-- Le code du repo part chez le fournisseur de l'agent choisi. Reste dans le périmètre autorisé par ton entreprise.
-- Une clé API est visible de l'agent qui l'utilise. Prends une clé dédiée, avec un plafond de dépense chez le fournisseur.
-- Un ticket à la fois.
-- Le merge n'est jamais automatique. Quand un ticket fini n'est pas encore dans la branche de départ, le ticket suivant propose de le fusionner en local.
-- L'état vit dans `~/.dark-factory`. Pour nettoyer un ticket : `git worktree remove --force <chemin>`, puis supprimer son dossier dans `runs`.
+- **The agent runs code on your machine.** The build and test tools are allowed, so a test it writes can do anything your account can do. Push, commit and `gh` are denied to it, but these are guardrails, not isolation. The same goes for the holdout, hidden but not encrypted. Enable `sandbox` if your machine supports it.
+- The repo's code is sent to the provider of the chosen agent. Stay within what your company allows.
+- An API key is visible to the agent that uses it. Use a dedicated key, with a spending limit set at the provider.
+- One ticket at a time.
+- Merging is never automatic. When a finished ticket is not yet in the starting branch, the next ticket offers to merge it locally.
+- State lives in `~/.dark-factory`. To clean up a ticket: `git worktree remove --force <path>`, then delete its folder in `runs`.
 
-Prompts à régler : `src/Prompts.cs`, et `ide/.github/agents` pour le mode IDE. Ajouter un agent : `src/Engines.cs` et la table `$Engines` de `setup.ps1`.
+Prompts to tune: `src/Prompts.cs`, and `ide/.github/agents` for IDE mode. Adding an agent: `src/Engines.cs` and the `$Engines` table in `setup.ps1`.
 
-## Licence
+## License
 
-[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD. OpenSpec est installé séparément. `bmad/` contient une copie des skills de [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) 7.3.0 (commit 2047f07), sous sa [licence MIT](bmad/LICENSE), et ceux de [BMAD Test Architect](https://github.com/bmad-code-org/bmad-method-test-architecture-enterprise) 4.10.3 (commit bd8a25f), sous [licence MIT](bmad/LICENSE-TEA) : l'installation n'a pas besoin de cloner GitHub. `egm/` contient de même une copie partielle d'EGM 0.2.0 (commit b60338c), sous [licence Apache 2.0](egm/LICENSE).
+[MIT](LICENSE). Independent project, not affiliated with GitHub, OpenSpec or BMAD. OpenSpec is installed separately. `bmad/` contains a copy of the skills of [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) 7.3.0 (commit 2047f07), under its [MIT license](bmad/LICENSE), and those of [BMAD Test Architect](https://github.com/bmad-code-org/bmad-method-test-architecture-enterprise) 4.10.3 (commit bd8a25f), under the [MIT license](bmad/LICENSE-TEA): the installation does not need to clone GitHub. `egm/` likewise contains a partial copy of EGM 0.2.0 (commit b60338c), under the [Apache 2.0 license](egm/LICENSE).
