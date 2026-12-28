@@ -22,6 +22,7 @@ param(
     [switch]$CheckOnly,
     [switch]$InstallMissing,
     [switch]$SkipBmad,
+    [switch]$SkipEgm,
     # http://hote:port, posé dans les variables d'environnement de l'utilisateur. 'none' les retire.
     [string]$Proxy,
     # Adresses à joindre sans proxy, séparées par des virgules : registre npm interne, GitHub Enterprise...
@@ -290,8 +291,19 @@ try {
         # Copie embarquée dans bmad/ : l'installeur officiel clone github.com, ce que beaucoup de réseaux d'entreprise bloquent.
         New-Item -ItemType Directory -Force '.agents/skills' | Out-Null
         Copy-Item (Join-Path $PSScriptRoot 'bmad/skills/*') '.agents/skills' -Recurse -Force
+        Copy-Item (Join-Path $PSScriptRoot 'bmad/LICENSE') '.agents/LICENSE-bmad'
         if (-not (Test-Path 'skills-lock.json')) { Copy-Item (Join-Path $PSScriptRoot 'bmad/skills-lock.json') . }
         Ok 'BMAD installé'
+    }
+
+    if ($SkipEgm) { Warn 'EGM sauté' }
+    elseif (Test-Path '.agents/skills/egm') { Ok 'EGM déjà installé' }
+    else {
+        # Ses skills lisent ../../resources et ../../agents : .agents est leur racine, les fichiers restent ceux de Google.
+        New-Item -ItemType Directory -Force '.agents' | Out-Null
+        Copy-Item (Join-Path $PSScriptRoot 'egm/agents-root/*') '.agents' -Recurse -Force
+        Copy-Item (Join-Path $PSScriptRoot 'egm/LICENSE') '.agents/LICENSE-egm'
+        Ok 'EGM installé (/egm dans le chat)'
     }
 
     if (Test-Path 'factory.json') { Ok 'factory.json présent' }

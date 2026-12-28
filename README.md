@@ -106,9 +106,12 @@ Ce que tu perds par rapport à un CLI : pas de plafond de coût, un seul context
 | Le CLI choisi | L'agent. Une session neuve par étape. |
 | OpenSpec | Le contrat : spec, scénarios, tâches. Utilisé par la boucle. |
 | BMAD | Le cadrage en amont, dans VS Code : PRD, architecture, découpage. **La boucle ne l'appelle pas.** |
+| EGM | Conception et relecture d'un document par des agents sans contexte, avec `/egm` dans le chat. **La boucle ne l'appelle pas.** |
 | Cette appli | L'orchestrateur : capteurs, verrous, holdout, budget, PR. |
 
 BMAD et OpenSpec savent tous les deux écrire des specs. Les empiler dans la boucle paierait deux fois le même travail. BMAD ajoute aussi ses skills au contexte de chaque session : `-SkipBmad` si tu ne t'en sers pas.
+
+EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) ne charge ses skills que si tu les appelles. Google ne le prend pas officiellement en charge dans VS Code avec Copilot, et sa version 0.2.0 ne connaît pas OpenSpec 2 : réponds « classic » quand il demande le format, il écrit alors dans `docs/designs/`. `-SkipEgm` pour t'en passer.
 
 ## factory.json
 
@@ -140,4 +143,4 @@ Prompts à régler : `src/Prompts.cs`, et `ide/.github/agents` pour le mode IDE.
 
 ## Licence
 
-[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD. OpenSpec est installé séparément. `bmad/` contient une copie des skills de [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) 7.3.0 (commit 2047f07), sous sa [licence MIT](bmad/LICENSE) : l'installation n'a pas besoin de cloner GitHub.
+[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD. OpenSpec est installé séparément. `bmad/` contient une copie des skills de [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) 7.3.0 (commit 2047f07), sous sa [licence MIT](bmad/LICENSE) : l'installation n'a pas besoin de cloner GitHub. `egm/` contient de même une copie partielle d'EGM 0.2.0 (commit b60338c), sous [licence Apache 2.0](egm/LICENSE).
