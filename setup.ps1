@@ -202,11 +202,16 @@ New-Item -ItemType Directory -Force $FactoryHome, (Join-Path $FactoryHome 'holdo
 if ($Demo) {
     if (-not $RepoPath) { $RepoPath = Join-Path $HOME 'dark-factory-demo' }
     Step "4. Repo de démo : $RepoPath"
-    if (Test-Path $RepoPath) { throw "$RepoPath existe déjà. Supprime-le ou passe -RepoPath." }
-    Copy-Item (Join-Path $PSScriptRoot 'demo') $RepoPath -Recurse
-    Move-Item (Join-Path $RepoPath 'gitignore.txt') (Join-Path $RepoPath '.gitignore')
-    Copy-Item (Join-Path $PSScriptRoot 'demo-holdout/demo.json') (Join-Path $FactoryHome 'holdouts/demo.json') -Force
-    Native 'git init' { git -C $RepoPath init -q -b main }
+    # Un dossier de démo sans aucun commit vient d'une installation interrompue : on la reprend.
+    $resume = (Test-Path (Join-Path $RepoPath '.git')) -and (Test-Path (Join-Path $RepoPath 'TICKET.md')) -and -not (git -C $RepoPath rev-list -n 1 --all)
+    if ($resume) { Ok 'installation interrompue, reprise' }
+    elseif (Test-Path $RepoPath) { throw "$RepoPath existe déjà. Supprime-le ou passe -RepoPath." }
+    else {
+        Copy-Item (Join-Path $PSScriptRoot 'demo') $RepoPath -Recurse
+        Move-Item (Join-Path $RepoPath 'gitignore.txt') (Join-Path $RepoPath '.gitignore')
+        Copy-Item (Join-Path $PSScriptRoot 'demo-holdout/demo.json') (Join-Path $FactoryHome 'holdouts/demo.json') -Force
+        Native 'git init' { git -C $RepoPath init -q -b main }
+    }
 }
 elseif ($New) {
     Step "4. Nouveau projet : $RepoPath"
@@ -237,7 +242,7 @@ try {
     if (Test-Path 'openspec/config.yaml') { Ok 'OpenSpec déjà initialisé' }
     else {
         # Les skills vont dans .agents/skills, lu par les quatre moteurs : le repo ne dépend pas du choix de chacun.
-        Native 'openspec init' { openspec init --tools github-copilot,claude,codex,gemini --scope project --no-copilot-cloud --no-animation --force | Out-Null }
+        Native 'openspec init' { openspec init --tools 'github-copilot,claude,codex,gemini' --scope project --no-copilot-cloud --no-animation --force | Out-Null }
         Ok 'OpenSpec initialisé'
     }
 
