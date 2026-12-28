@@ -19,7 +19,7 @@ taken from the ticket.
    already written there, leave the file as it is. Ask only if the request cannot be specified at all. Run `factory start`.
    Add `--new` if the software does not exist yet, `--safety-net` if they want characterization tests on existing code, and `--allow-test-changes` only if they
    say existing tests may change.
-2. **Spec.** Use the `openspec-propose` skill to write the change with the exact name that `start` printed. Write only
+2. **Spec.** On existing code, read the parts the ticket touches first: structure, conventions, tests. Use the `openspec-propose` skill to write the change with the exact name that `start` printed. Write only
    under `openspec/changes/<name>/`. Every observable behaviour is a requirement with at least one
    `#### Scenario:` in WHEN / THEN form, with concrete values for bounds, rounding and invalid input. Record
    assumptions in proposal.md under "Assumptions". Run `factory spec`.

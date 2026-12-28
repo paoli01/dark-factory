@@ -49,7 +49,7 @@ void Known(string repo) { if (!store.Repos().Contains(repo)) throw new FactoryEx
 
 app.MapGet("/api/state", async () => Results.Json(new
 {
-    runs = store.Runs, repos = store.Repos(), simulated = Shell.Simulated,
+    runs = store.Runs, repos = store.Repos(),
     engine = engines.IdeMode ? Engines.Ide : engines.Current()?.Id,
     engines = Engines.All.Select(e => new { e.Id, e.Label, installed = e.Find() is not null, takesKey = e.KeyVariable is not null, hasKey = settings.HasKey(e), e.KeyPrefixes }),
     openspec = Shell.OpenSpec() is not null,
@@ -70,7 +70,7 @@ app.MapPost("/api/tickets", async (TicketRequest t) => Results.Json(new { ready 
 app.MapPost("/api/repo", async (RepoPath r) =>
 {
     var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo);
-    return Results.Json(new { prepared, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null }, Json.Options);
+    return Results.Json(new { prepared, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
 });
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
@@ -104,7 +104,7 @@ app.MapGet("/api/events", async (HttpContext ctx) =>
     finally { store.Unsubscribe(key); }
 });
 
-Console.WriteLine($"Dark Factory : http://127.0.0.1:{port}{(Shell.Simulated ? "   [SIMULATION, aucun appel à un modèle]" : "")}");
+Console.WriteLine($"Dark Factory : http://127.0.0.1:{port}");
 Console.WriteLine($"Données      : {store.Home}");
 app.Run();
 return 0;

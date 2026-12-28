@@ -73,7 +73,6 @@ public class FactoryRun
     public required string Description { get; init; }
     public TicketKind Kind { get; init; }
     public bool AllowTestChanges { get; init; }
-    public bool Simulated { get; init; }
     public string? Engine { get; init; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset? FinishedAt { get; set; }
@@ -100,8 +99,8 @@ public class FactoryRun
 public record NewTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges);
 /// <summary>Ticket écrit dans l'interface pour le chat de l'IDE. SetAside : mettre de côté le ticket ouvert dans ce repo.</summary>
 public record IdeTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges, bool SetAside);
-/// <summary>Ce que demande l'utilisateur. Intent : « new » (Name, Parent, Template), « change » ou « safety » (Repo), « demo ».</summary>
-public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null);
+/// <summary>Ce que demande l'utilisateur. Intent : « new » (Name, Parent, Template), « change » ou « safety » (Repo).</summary>
+public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false);
 /// <summary>Le ticket est posé. Prompt : à coller dans le chat de l'IDE. RunId : ticket lancé par l'interface.</summary>
 public record TicketReady(string Repo, string Title, string? Prompt, string? RunId);
 public record RepoPath(string Repo);

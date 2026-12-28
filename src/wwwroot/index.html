@@ -89,7 +89,7 @@ dialog button[data-close]{background:none;text-align:center}
 </style>
 </head>
 <body>
-<header><b>Dark Factory</b><span id="notice"></span><button id="engine"></button><button id="new">Nouveau ticket</button></header>
+<header><b>Dark Factory</b><button id="engine"></button><button id="new">Nouveau ticket</button></header>
 <nav id="runs" aria-label="Tickets"></nav>
 <main id="main"></main>
 <dialog id="editors"></dialog>
@@ -165,11 +165,11 @@ function install(){
     :s.ok===false&&!s.asked?'<div class="box err"><p>'+esc(cause()||'L’installation s’est arrêtée. La cause est à la fin du journal.')+'</p></div>':'';
 }
 
-const INTENTS=[['new','Nouveau logiciel','À partir de zéro : l’usine crée le projet'],['change','Logiciel existant','Une évolution ou une correction'],['safety','Sécuriser l’existant','Des tests sur du code qui n’en a pas, sans y toucher'],['demo','Exemple','Un petit projet et son ticket, pour essayer']];
+const INTENTS=[['new','Nouveau logiciel','À partir de zéro : l’usine crée le projet'],['change','Logiciel existant','Une évolution ou une correction'],['safety','Sécuriser l’existant','Des tests sur du code qui n’en a pas, sans y toucher']];
 const TEMPLATES=[['.NET',[['web','Site ou API web'],['blazor','Application web avec écrans (Blazor)'],['console','Outil en ligne de commande'],['classlib','Bibliothèque']]],['Autres langages',[['node','TypeScript (Node)'],['python','Python'],['java','Java (Maven)'],['go','Go'],['rust','Rust'],['other','Un autre langage']]]];
 
 function form(){
-  const ide=state.engine==='ide',e=engine(state.engine),missing=!state.simulated&&!e?.installed||!state.openspec;
+  const ide=state.engine==='ide',e=engine(state.engine),missing=!e?.installed||!state.openspec;
   if(missing)return install();
   const failed=state.setup.ok===false&&state.setup.asked,was=failed||{};
   $('#main').innerHTML=`<h1>Nouveau ticket</h1><p class="meta">Dis ce que tu veux. L'usine prépare le projet, rédige la spec, attend ton accord, code et vérifie.</p>
@@ -184,17 +184,17 @@ function form(){
   <div data-for="change"><label class="check"><input type="checkbox" name="tests" ${was.allowTestChanges?'checked':''}><span>Autoriser la modification des tests existants<small>Seulement si le ticket change un comportement déjà testé.</small></span></label></div>
   <details id="cmds" ${failed?'open':''} style="margin-bottom:14px"><summary style="cursor:pointer;margin-bottom:10px">Commandes de build et de tests</summary><p class="meta" id="cmdhelp"></p>
   <label><span>Build</span><input type="text" name="build" spellcheck="false" placeholder="make" value="${esc(was.build)}"></label><label><span>Tests</span><input type="text" name="test" spellcheck="false" placeholder="make test" value="${esc(was.test)}"></label></details>
-  <p class="meta" data-for="demo">Une remise sur volume dans un petit calculateur de prix. Le projet et le ticket sont déjà écrits.</p>
   <div id="open" class="box ask" hidden><p><b>Un ticket est encore ouvert dans ce logiciel : <span id="opentitle"></span></b></p><label class="check" style="margin:0"><input type="checkbox" name="aside"><span>Le mettre de côté<small>Son travail est commité sur sa branche, puis le repo revient sur sa branche de départ.</small></span></label></div>
+  <div id="undone" class="box ask" hidden><p><b>Le dernier ticket, « <span id="donetitle"></span> », est terminé mais pas encore dans <code id="donebase"></code>.</b></p><label class="check" style="margin:0"><input type="checkbox" name="merge"><span>Le fusionner d'abord<small>Fusion locale, rien n'est poussé. Relis son diff avant. Sinon ce ticket repart sans son travail.</small></span></label></div>
   <button class="go">Lancer</button></form>${failed?'<h2>Journal</h2><pre id="setuplog" tabindex="0" style="border-radius:8px"></pre>':''}`;
   if(failed)fillLog();
   const f=$('form').elements;let asked=0;
   const check=async()=>{const n=++asked,k=f.intent.value,repo=f.repo.value.trim();let r={prepared:true};
     if(repo&&(k==='change'||k==='safety'))r=await api('repo',{repo}).catch(()=>r);
-    if(n!==asked||!$('#open'))return;$('#open').hidden=!r.open;$('#opentitle').textContent=r.open||'';f.aside.checked=false;
+    if(n!==asked||!$('#open'))return;$('#open').hidden=!r.open;$('#opentitle').textContent=r.open||'';f.aside.checked=false;$('#undone').hidden=!r.done;$('#donetitle').textContent=r.done?.title||'';$('#donebase').textContent=r.done?.baseBranch||'';f.merge.checked=false;
     $('#repohelp').textContent=r.prepared?'':'Première fois sur ce logiciel : l’usine y ajoute ses fichiers dans un commit local. Rien n’est poussé.'};
   const sync=()=>{const k=f.intent.value;document.querySelectorAll('[data-for]').forEach(d=>{d.hidden=!d.dataset.for.split(' ').includes(k);d.querySelectorAll('input[type=text],textarea').forEach(i=>i.required=!d.hidden)});
-    const other=k==='new'&&f.template.value==='other',c=$('#cmds');c.hidden=k==='demo'||k==='new'&&!other;if(other)c.open=true;f.test.required=other;
+    const other=k==='new'&&f.template.value==='other',c=$('#cmds');c.hidden=k==='new'&&!other;if(other)c.open=true;f.test.required=other;
     $('#cmdhelp').textContent=other?'L’usine s’en sert pour juger le code. Précise aussi le langage dans la description.':'Reconnues toutes seules pour .NET, Node, Python, Java, Go et Rust. À remplir pour un autre langage, ou une commande particulière, la première fois seulement.';
     $('#desclabel').textContent=k==='new'?'Ce que le logiciel doit faire':k==='safety'?'Partie du code à couvrir':'Comportement attendu';
     $('#deschelp').textContent=k==='new'?'Pour qui, et ce qu’on doit pouvoir faire avec. L’usine commence par la plus petite version utilisable, le reste devient des tickets suivants.'
@@ -202,7 +202,7 @@ function form(){
   document.querySelectorAll('[name=intent]').forEach(i=>i.onchange=()=>{sync();check()});f.template.onchange=sync;f.repo.onchange=check;sync();check();
   $('form').onsubmit=ev=>{ev.preventDefault();act($('form .go'),async()=>{
     const v=k=>f[k].value.trim();
-    const {ready}=await api('tickets',{intent:f.intent.value,name:v('name'),parent:v('parent'),template:f.template.value,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked});
+    const {ready}=await api('tickets',{intent:f.intent.value,name:v('name'),parent:v('parent'),template:f.template.value,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked,merge:f.merge.checked});
     if(ready)return done(ready);
     await load();state.setup.running?waiting():after()})};
 }
@@ -246,7 +246,7 @@ function detail(){
   if(r.error)ask+=`<div class="box err"><p>${esc(r.error)}</p></div>`;
   const its=r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">L’agent travaille</span>'}</td></tr>`).join('');
   const cost=r.agentCalls+' session'+(r.agentCalls>1?'s':'')+(r.credits?`, ${r.credits.toLocaleString('fr-FR',{maximumFractionDigits:1})} crédits IA`:'')+(r.premiumRequests?`, ${r.premiumRequests} requêtes premium`:'')+(r.usd?`, ${r.usd.toLocaleString('fr-FR',{maximumFractionDigits:2})} $ estimés`:'')+(r.tokens?`, ${r.tokens.toLocaleString('fr-FR')} tokens`:'');
-  $('#top').innerHTML=`<div class="head"><div><h1>${esc(r.title)}</h1><div class="meta">${esc(r.repo)}${r.baseBranch?', depuis '+esc(r.baseBranch):''}. ${r.simulated?'Simulation':esc(engine(r.engine||'copilot')?.label||r.engine)+', '+cost}</div></div>${live?'<button id="stop">Arrêter</button>':''}</div>
+  $('#top').innerHTML=`<div class="head"><div><h1>${esc(r.title)}</h1><div class="meta">${esc(r.repo)}${r.baseBranch?', depuis '+esc(r.baseBranch):''}. ${esc(engine(r.engine||'copilot')?.label||r.engine)+', '+cost}</div></div>${live?'<button id="stop">Arrêter</button>':''}</div>
     <ol class="track">${track}</ol>${ask}${its?`<h2>Itérations</h2><table>${its}</table>`:''}`;
   if($('#fix')&&draft){$('#fix').value=draft;if(focused)$('#fix').focus()}
   const on=(id,fn)=>{const b=$('#'+id);if(b)b.onclick=()=>act(b,fn)};
@@ -265,8 +265,7 @@ async function view(){
 }
 async function load(){
   state=await api('state');
-  $('#notice').textContent=state.simulated?'Simulation : aucun appel à un modèle':'';
-  $('#engine').textContent=!state.simulated&&engine(state.engine)?.installed?'Agent : '+engine(state.engine).label:'Installation';nav();
+  $('#engine').textContent=engine(state.engine)?.installed?'Agent : '+engine(state.engine).label:'Installation';nav();
 }
 function listen(){
   const es=new EventSource('/api/events');let first=true;
@@ -281,7 +280,7 @@ function listen(){
       v.insertAdjacentHTML('beforeend',line(e.data,'log')+'\n');if(end)v.scrollTop=1e9}};
 }
 load().then(()=>{
-  const ready=state.simulated||engine(state.engine)?.installed&&state.openspec,s=state.setup;
+  const ready=engine(state.engine)?.installed&&state.openspec,s=state.setup;
   s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready?done(s.ready):state.runs.length?open(state.runs[0].id):form();listen()}).catch(e=>toast(e.message));
 </script>
 </body>

@@ -24,7 +24,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         {
             Id = NewId(t.Title),
             Repo = Path.GetFullPath(t.Repo), Title = t.Title.Trim(), Description = t.Description.Trim(),
-            Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Simulated = Shell.Simulated, Engine = engine.Id,
+            Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Engine = engine.Id,
         };
         store.Save(run);
         Start(run, async ct => { await Prepare(run, ct); await WriteSpec(run, null, ct); });
@@ -135,6 +135,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
         // Une base rouge ferait réparer à l'agent des pannes sans rapport avec le ticket.
         var failed = (await RunSensors(run, FactoryConfig.Load(run.Repo), ct)).FirstOrDefault(c => !c.Ok);
+        await IgnoreLeftovers(wt);
         // Un logiciel qui n'existe pas encore n'a rien à casser.
         if (failed is not null && run.Kind != TicketKind.NewSoftware) throw new FactoryException($"La base est déjà rouge avant toute modification (capteur « {failed.Name} »). Répare-la d'abord.\n{failed.Detail}");
     }
@@ -144,6 +145,40 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         var exclude = await Shell.GitOk(dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
         Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
         if (!File.Exists(exclude) || !File.ReadLines(exclude).Contains(".factory/")) await File.AppendAllTextAsync(exclude, "\n.factory/\n");
+    }
+
+    /// <summary>
+    /// Les contrôles viennent de tourner sur un arbre propre : les fichiers nouveaux sont leurs restes (binaires, caches).
+    /// On les ignore localement, sans toucher au .gitignore du repo, sinon ils passeraient pour le travail de l'agent.
+    /// </summary>
+    public static async Task IgnoreLeftovers(string dir)
+    {
+        var status = (await Shell.GitOk(dir, "-c", "core.quotePath=false", "status", "--porcelain", "-z")).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var left = status.Where(l => l.StartsWith("?? ")).Select(l => l[3..]).ToList();
+        if (left.Count == 0) return;
+        string[] anywhere = ["__pycache__", ".pytest_cache", "node_modules", "obj"];
+        var patterns = left.Select(f => f.Split('/').FirstOrDefault(anywhere.Contains) is { } name ? name + "/" : "/" + f).Distinct();
+        var exclude = await Shell.GitOk(dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
+        await File.AppendAllTextAsync(exclude, string.Join('\n', patterns) + "\n");
+    }
+
+    /// <summary>Le dernier ticket fini de ce repo, si son travail n'est pas encore dans la branche d'où partira le suivant.</summary>
+    public static async Task<FactoryRun?> Unmerged(IEnumerable<FactoryRun> runs, string repo)
+    {
+        var same = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var last = runs.Where(r => r.Status == RunStatus.Ready && string.Equals(Path.GetFullPath(r.Repo), Path.GetFullPath(repo), same)).MaxBy(r => r.CreatedAt);
+        if (last is null || !(await Shell.Git(repo, "rev-parse", "--verify", "-q", last.Branch)).Ok) return null;
+        return (await Shell.Git(repo, "merge-base", "--is-ancestor", last.Branch, last.BaseBranch)).Ok ? null : last;
+    }
+
+    /// <summary>À la demande de l'utilisateur seulement, en local. Un conflit annule tout.</summary>
+    public static async Task Merge(FactoryRun run, string repo)
+    {
+        if ((await Shell.GitOk(repo, "rev-parse", "--abbrev-ref", "HEAD")) != run.BaseBranch) throw new FactoryException($"Passe d'abord le repo sur {run.BaseBranch}, puis recommence.");
+        var merge = await Shell.Git(repo, "merge", "--no-ff", "-m", $"merge: {run.Title}", run.Branch);
+        if (merge.Ok) return;
+        await Shell.Git(repo, "merge", "--abort");
+        throw new FactoryException($"La fusion de « {run.Title} » a échoué, rien n'a changé. Fais-la à la main.\n{merge.Output.Trim()}");
     }
 
     async Task WriteSpec(FactoryRun run, string? comment, CancellationToken ct)
@@ -372,6 +407,9 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
 
     static string Slug(string s)
     {
+        // Sans données de culture (InvariantGlobalization), Normalize ne sépare pas les accents.
+        const string accents = "àâäáãåçèéêëìíîïñòóôöõùúûüýÿ", plain = "aaaaaaceeeeiiiinooooouuuuyy";
+        s = string.Concat(s.ToLowerInvariant().Select(c => accents.IndexOf(c) is >= 0 and var i ? plain[i] : c));
         var ascii = new string([.. s.Normalize(System.Text.NormalizationForm.FormD).Where(c => c < 128)]).ToLowerInvariant();
         var slug = SlugRegex().Replace(ascii, "-").Trim('-');
         // OpenSpec exige un nom qui commence par une lettre ; court pour rester sous MAX_PATH.

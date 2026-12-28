@@ -308,11 +308,10 @@ public class Engines(Settings settings)
     public const string Ide = "ide";
     public const string IdeLabel = "Copilot dans l'IDE";
     public static string LabelOf(string? id) => id == Ide ? IdeLabel : Get(id).Label;
-    public bool IdeMode => !Shell.Simulated && settings.Engine == Ide;
+    public bool IdeMode => settings.Engine == Ide;
 
-    /// <summary>Le moteur choisi à l'installation, sinon le premier CLI présent. La simulation imite Copilot.</summary>
-    public Engine? Current() => Shell.Simulated ? Get("copilot")
-        : settings.Engine is { } id && id != Ide ? Get(id)
+    /// <summary>Le moteur choisi à l'installation, sinon le premier CLI présent.</summary>
+    public Engine? Current() => settings.Engine is { } id && id != Ide ? Get(id)
         : IdeMode ? null
         : All.FirstOrDefault(e => e.Find() is not null);
 

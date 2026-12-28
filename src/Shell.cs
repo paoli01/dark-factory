@@ -117,10 +117,7 @@ public static class Shell
         return null;
     }
 
-    /// <summary>Mode simulation : DARK_FACTORY_AGENT pointe vers un script node qui imite Copilot CLI.</summary>
-    public static Tool? FakeAgent() => Simulated ? new("node", [Environment.GetEnvironmentVariable("DARK_FACTORY_AGENT")!]) : null;
 
-    public static bool Simulated => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DARK_FACTORY_AGENT"));
 
     public static Tool? OpenSpec() => FindNpmTool("openspec", "@fission-ai/openspec");
 }

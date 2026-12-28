@@ -119,6 +119,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         };
         store.Save(run);
         var red = (await pipeline.RunSensors(run, await Config(run), default)).FirstOrDefault(c => !c.Ok);
+        await Pipeline.IgnoreLeftovers(repo);
         // Un logiciel qui n'existe pas encore n'a rien à casser : sa base peut être rouge.
         if (red is not null && kind != TicketKind.NewSoftware)
         {

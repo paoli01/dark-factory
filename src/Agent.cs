@@ -7,7 +7,7 @@ public class Agent(Store store, Settings settings)
     {
         CheckBudget(run, cfg);
         var engine = Engines.Get(run.Engine);
-        var tool = Shell.FakeAgent() ?? engine.Find() ?? throw new FactoryException($"{engine.Label} introuvable dans le PATH. Lance l'installation.");
+        var tool = engine.Find() ?? throw new FactoryException($"{engine.Label} introuvable dans le PATH. Lance l'installation.");
 
         var wt = store.Worktree(run);
         run.AgentCalls++;

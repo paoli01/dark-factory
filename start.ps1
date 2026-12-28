@@ -1,13 +1,11 @@
 ﻿<#
 .SYNOPSIS
-  Démarre l'interface Dark Factory. -DryRun joue le ticket de démo sans appeler de modèle.
+  Démarre l'interface Dark Factory.
 #>
-param([switch]$DryRun, [int]$Port = 5199, [switch]$NoBrowser)
+param([int]$Port = 5199, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $env:DARK_FACTORY_PORT = "$Port"
 $env:DARK_FACTORY_ROOT = $PSScriptRoot
-$env:DARK_FACTORY_AGENT = if ($DryRun) { Join-Path $PSScriptRoot 'tools/fake-copilot.mjs' } else { '' }
-if ($DryRun) { $env:FAKE_TAMPER = '1' }
 
 function HasSdk { (Get-Command dotnet -ErrorAction SilentlyContinue) -and (@(dotnet --list-sdks) -match '^1\d\.') }
 if (-not (HasSdk)) {

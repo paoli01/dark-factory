@@ -2,7 +2,7 @@
 
 Une usine logicielle locale pilotée par l'agent que tu as déjà : GitHub Copilot, Claude Code, Codex ou Gemini. Sans agent installé, une clé API suffit. Et si ton entreprise n'autorise que Copilot dans l'IDE, l'usine fonctionne depuis le chat de VS Code ou Visual Studio. Tu écris un ticket, tu valides la spec, la boucle code jusqu'au vert, tu relis la PR.
 
-> **État : expérimental.** Flux complet validé sous Linux avec les vrais CLI Claude Code, Codex et Gemini branchés sur un faux modèle, et en simulation pour Copilot. Le mode IDE est validé pour sa commande de contrôle et ses hooks, pas encore dans un vrai chat Copilot. Rien n'a encore été éprouvé avec de vrais modèles, et sous Windows seule la page Installation a été ouverte.
+> **État : expérimental.** Flux complet validé sous Linux avec les vrais CLI Claude Code, Codex et Gemini branchés sur un faux modèle, et en simulation pour Copilot. Le mode IDE est validé pour sa commande de contrôle et ses hooks, pas encore dans un vrai chat Copilot. Rien n'a encore été éprouvé avec de vrais modèles. Sous Windows, l'installation passe ; le reste du parcours n'y a pas encore été joué.
 
 ```mermaid
 flowchart LR
@@ -25,6 +25,7 @@ flowchart LR
 1. Télécharge le dossier (Code, puis Download ZIP) et décompresse-le.
 2. Double-clique sur `Dark Factory.cmd`. S'il manque le SDK .NET 10, il propose de l'installer.
 3. La page Installation s'ouvre dans le navigateur. Choisis ton agent ou colle une clé API, puis « Installer et tester ».
+4. Écris ton ticket : **nouveau logiciel** (l'usine crée le projet) ou **logiciel existant** (elle s'y ajoute dans un commit local). Tous les langages conviennent, tant qu'une commande sait compiler ou tester le code.
 
 Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un avertissement, c'est que le fichier vient d'Internet et n'est pas signé. Le lanceur propose alors de retirer cette marque, dans ce dossier seulement. Si une GPO impose des scripts signés, il faut passer par l'IT.
 
@@ -32,17 +33,16 @@ Garde la fenêtre noire ouverte : c'est l'application. Si Windows affiche un ave
 
 ```powershell
 .\setup.ps1 -CheckOnly            # diagnostic, ne modifie rien
-.\setup.ps1 -Demo                 # outils + repo de démo dans ~\dark-factory-demo
-.\setup.ps1 -Demo -Engine claude  # copilot, claude, codex ou gemini
-.\setup.ps1 -Demo -Engine ide     # Copilot dans VS Code ou Visual Studio, sans CLI
-.\setup.ps1 -RepoPath C:\src\Neuf -New   # nouveau projet .NET prêt pour l'usine
-.\start.ps1 -DryRun               # joue le ticket de démo, sans appeler de modèle
-.\start.ps1                       # le vrai flux
+.\setup.ps1 -Engine claude        # copilot, claude, codex, gemini, ou ide (Copilot dans VS Code ou Visual Studio)
+.\start.ps1                       # l'interface
+.\setup.ps1 -RepoPath C:\src\Neuf -New -Template python   # nouveau projet
+.\setup.ps1 -RepoPath C:\src\App -Commit                  # logiciel existant
+.\setup.ps1 -RepoPath C:\src\App -Commit -Build 'make' -Test 'make test'   # tout autre langage
 ```
 
 Si PowerShell refuse les scripts : `powershell -ExecutionPolicy Bypass -File .\setup.ps1 -CheckOnly`. Si une GPO l'interdit, il faut passer par l'IT.
 
-Le ticket à saisir est dans `demo\TICKET.md`. Pour un repo existant : `.\setup.ps1 -RepoPath C:\src\MonApp`, relire `factory.json`, commiter, puis lancer.
+`-Template` : `web`, `blazor`, `console`, `classlib` (.NET), `node`, `python`, `java`, `go`, `rust`, `other`. Sur un logiciel existant, les commandes sont reconnues pour .NET, Node, Python, Java, Go et Rust. Sans `-Commit`, relis `factory.json` et commite toi-même.
 
 Derrière un proxy : renseigne « Proxy d'entreprise » sur la page Installation, ou `-Proxy http://hote:port -NoProxy .interne.exemple.com`. L'adresse va dans tes variables d'environnement `HTTP_PROXY`, `HTTPS_PROXY` et `NO_PROXY`, que lisent git, npm, NuGet et les agents. winget les ignore et garde le proxy de Windows. `-Proxy none` les retire.
 
@@ -72,7 +72,7 @@ Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est inst
 | `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
 | `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape |
 
-Une fois le repo prêt, une fenêtre propose de l'ouvrir dans un des IDE trouvés sur le poste, ou de ne rien ouvrir. « Nouveau ticket » pose ton ticket dans le repo et te donne le message à coller dans le chat Copilot, avec l'agent « Dark Factory ». Tu peux aussi écrire le ticket directement dans le chat. Tout se passe sur une branche `factory/…` de ton repo, et rien n'est poussé.
+« Nouveau ticket » pose ton ticket dans le repo, puis propose les IDE trouvés sur le poste. Avec VS Code, le projet s'ouvre et le premier message part tout seul dans le chat, à l'agent « Dark Factory » (commande `code chat`). Ailleurs, le message est à coller. Tu peux aussi écrire le ticket directement dans le chat. Tout se passe sur une branche `factory/…` de ton repo, et rien n'est poussé.
 
 ```mermaid
 sequenceDiagram
@@ -115,7 +115,7 @@ EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model
 
 ## factory.json
 
-- `sensors` : commandes exécutées dans l'ordre, arrêt au premier rouge. Elles doivent déjà être vertes.
+- `sensors` : commandes exécutées dans l'ordre, arrêt au premier rouge. Elles doivent déjà être vertes, sauf pour un logiciel qui n'existe pas encore. Les fichiers qu'elles laissent sont ignorés localement.
 - `holdout` : cas entrée/sortie stockés **hors du repo**. `{args}` est remplacé, `stdin` est possible. L'agent n'apprend que le nombre d'échecs, le détail est dans `~/.dark-factory/runs/<ticket>/holdout.log`.
 - `locked` : fichiers existants que l'agent ne peut pas modifier. Ils sont restaurés s'il le fait. Il peut en ajouter.
 - `maxIterations` : le nombre d'allers-retours avant abandon.
@@ -128,15 +128,15 @@ EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model
 
 ## Code existant
 
-Commence par un ticket de type « Filet de sécurité ». L'agent ajoute des tests qui figent le comportement actuel, bugs compris, et toute modification d'un fichier existant est annulée. Les évolutions viennent après.
+Commence par un ticket « Sécuriser l'existant ». L'agent ajoute des tests qui figent le comportement actuel, bugs compris, et toute modification d'un fichier existant est annulée. Les évolutions viennent après.
 
 ## Limites
 
-- **L'agent exécute du code sur ton poste.** `dotnet` est autorisé, donc un test qu'il écrit peut faire tout ce que ton compte peut faire. Push, commit et `gh` lui sont refusés, mais ce sont des garde-fous, pas une isolation. Même chose pour le holdout, caché mais pas chiffré. Active `sandbox` si ton poste le supporte.
+- **L'agent exécute du code sur ton poste.** Les outils de build et de tests sont autorisés, donc un test qu'il écrit peut faire tout ce que ton compte peut faire. Push, commit et `gh` lui sont refusés, mais ce sont des garde-fous, pas une isolation. Même chose pour le holdout, caché mais pas chiffré. Active `sandbox` si ton poste le supporte.
 - Le code du repo part chez le fournisseur de l'agent choisi. Reste dans le périmètre autorisé par ton entreprise.
 - Une clé API est visible de l'agent qui l'utilise. Prends une clé dédiée, avec un plafond de dépense chez le fournisseur.
 - Un ticket à la fois.
-- Le merge n'est jamais automatique.
+- Le merge n'est jamais automatique. Quand un ticket fini n'est pas encore dans la branche de départ, le ticket suivant propose de le fusionner en local.
 - L'état vit dans `~/.dark-factory`. Pour nettoyer un ticket : `git worktree remove --force <chemin>`, puis supprimer son dossier dans `runs`.
 
 Prompts à régler : `src/Prompts.cs`, et `ide/.github/agents` pour le mode IDE. Ajouter un agent : `src/Engines.cs` et la table `$Engines` de `setup.ps1`.

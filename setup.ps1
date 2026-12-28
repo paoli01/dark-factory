@@ -4,21 +4,19 @@
   L'interface appelle ce même script depuis la page Installation.
 .EXAMPLE
   .\setup.ps1 -CheckOnly                      # diagnostic, ne modifie rien
-  .\setup.ps1 -Demo                           # crée un repo de démo prêt à l'emploi
   .\setup.ps1 -RepoPath C:\src\MonApp         # équipe un repo existant
-  .\setup.ps1 -Demo -Engine claude            # copilot, claude, codex ou gemini
-  .\setup.ps1 -Demo -Engine ide               # Copilot dans VS Code ou Visual Studio, sans aucun CLI
+  .\setup.ps1 -Engine claude            # copilot, claude, codex ou gemini
+  .\setup.ps1 -Engine ide               # Copilot dans VS Code ou Visual Studio, sans aucun CLI
   .\setup.ps1 -RepoPath C:\src\Neuf -New -Template python   # crée un projet vide, prêt pour l'usine
   .\setup.ps1 -RepoPath C:\src\App -Build 'make' -Test 'make test'   # tout autre langage
-  .\setup.ps1 -Demo -InstallMissing           # installe aussi git, Node, .NET... via winget
-  .\setup.ps1 -Demo -Proxy http://proxy:8080 -NoProxy .interne.exemple.com   # derrière un proxy, -Proxy none pour le retirer
+  .\setup.ps1 -InstallMissing           # installe aussi git, Node, .NET... via winget
+  .\setup.ps1 -Proxy http://proxy:8080 -NoProxy .interne.exemple.com   # derrière un proxy, -Proxy none pour le retirer
 #>
 [CmdletBinding()]
 param(
     [string]$RepoPath,
     # auto : le choix précédent, sinon le premier CLI présent, sinon celui dont la clé API est dans l'environnement, sinon Copilot.
     [ValidateSet('auto', 'copilot', 'claude', 'codex', 'gemini', 'ide')][string]$Engine = 'auto',
-    [switch]$Demo,
     [switch]$New,
     # Type du nouveau logiciel.
     [ValidateSet('classlib', 'console', 'web', 'blazor', 'node', 'python', 'java', 'go', 'rust', 'other')][string]$Template = 'classlib',
@@ -225,7 +223,6 @@ else {
         Write-Host "        1. pas connecté : bouton « Se connecter » de l'interface, ou $($E.Login)$(if ($E.Key) { ", ou une clé API (page Installation, ou variable $($E.Key))" })"
         Write-Host "        2. $($E.Hint)"
         Write-Host '        3. proxy ou certificat d''entreprise'
-        Write-Host '      Pour voir l''interface en attendant : .\setup.ps1 -Demo -SkipAgentTest puis .\start.ps1 -DryRun'
         exit 1
     }
 }
@@ -234,27 +231,13 @@ WriteUtf8 $SettingsFile (@{ engine = $Engine } | ConvertTo-Json)
 
 # ---------------------------------------------------------------- 4. repo cible
 if ($New -and -not $RepoPath) { throw '-New demande -RepoPath : le dossier du projet à créer.' }
-if (-not $Demo -and -not $RepoPath) {
+if (-not $RepoPath) {
     Step 'Poste prêt.'
-    Write-Host '  Équipe maintenant un repo : .\setup.ps1 -Demo   ou   .\setup.ps1 -RepoPath <dossier>'
+    Write-Host '  Équipe maintenant un repo : .\start.ps1, puis « Nouveau ticket ».   Ou : .\setup.ps1 -RepoPath <dossier>'
     exit 0
 }
 New-Item -ItemType Directory -Force $FactoryHome, (Join-Path $FactoryHome 'holdouts') | Out-Null
-if ($Demo) {
-    if (-not $RepoPath) { $RepoPath = Join-Path $HOME 'dark-factory-demo' }
-    Step "4. Repo de démo : $RepoPath"
-    # Un dossier de démo sans aucun commit vient d'une installation interrompue : on la reprend.
-    $resume = (Test-Path (Join-Path $RepoPath '.git')) -and (Test-Path (Join-Path $RepoPath 'TICKET.md')) -and -not (git -C $RepoPath rev-list -n 1 --all)
-    if ($resume) { Ok 'installation interrompue, reprise' }
-    elseif (Test-Path $RepoPath) { throw "$RepoPath existe déjà. Supprime-le ou passe -RepoPath." }
-    else {
-        Copy-Item (Join-Path $PSScriptRoot 'demo') $RepoPath -Recurse
-        Move-Item (Join-Path $RepoPath 'gitignore.txt') (Join-Path $RepoPath '.gitignore')
-        Copy-Item (Join-Path $PSScriptRoot 'demo-holdout/demo.json') (Join-Path $FactoryHome 'holdouts/demo.json') -Force
-        Native 'git init' { git -C $RepoPath init -q -b main }
-    }
-}
-elseif ($New) {
+if ($New) {
     Step "4. Nouveau projet : $RepoPath"
     $name = (Split-Path $RepoPath -Leaf) -replace '[^A-Za-z0-9_.]', '_' -replace '^(?=\d)', '_'
     # L'outil du langage, vérifié avant de créer quoi que ce soit.
@@ -298,6 +281,7 @@ elseif ($New) {
             'rust' {
                 Put '.gitignore' "target/`n.env`n"
                 Put 'Cargo.toml' "[package]`nname = `"$pkg`"`nversion = `"0.1.0`"`nedition = `"2021`"`n"
+                Put 'Cargo.lock' "version = 3`n`n[[package]]`nname = `"$pkg`"`nversion = `"0.1.0`"`n"
                 Put 'src/lib.rs' "pub const NAME: &str = `"$name`";`n"
                 Put 'src/main.rs' "fn main() {`n    println!(`"{}`", $pkg::NAME);`n}`n"
                 Put 'tests/project.rs' "#[test]`nfn project_loads() {`n    assert_eq!($pkg::NAME, `"$name`");`n}`n"
@@ -330,7 +314,7 @@ $RepoPath = (Resolve-Path $RepoPath).Path
 if (-not (Test-Path (Join-Path $RepoPath '.git'))) { throw "$RepoPath n'est pas la racine d'un repo git." }
 Push-Location $RepoPath
 try {
-    if (-not $Demo -and -not $New -and (git status --porcelain)) { throw 'Le repo a des modifications en cours. Commite ou remise-les avant.' }
+    if (-not $New -and (git status --porcelain)) { throw 'Le repo a des modifications en cours. Commite ou remise-les avant.' }
 
     # Avant de toucher au repo : sans commande de build ou de tests, l'usine n'a aucun moyen de juger le code.
     $sensors = @()
@@ -353,7 +337,7 @@ try {
             if ($scripts.test -and $scripts.test -notmatch 'no test specified') { $sensors += , @('tests', 'npm test') }
         }
         elseif (Test-Path 'Cargo.toml') { $sensors = @(@('build', 'cargo build'), @('tests', 'cargo test')) }
-        elseif (Test-Path 'go.mod') { $sensors = @(@('build', 'go build ./...'), @('tests', 'go test ./...')) }
+        elseif (Test-Path 'go.mod') { $sensors = @(@('build', 'go vet ./...'), @('tests', 'go test ./...')) }
         elseif (Test-Path 'pom.xml') { $sensors += , @('tests', "$(Wrapper 'mvnw' 'mvn') -q -B verify") }
         elseif ((Test-Path 'build.gradle') -or (Test-Path 'build.gradle.kts')) { $sensors += , @('tests', "$(Wrapper 'gradlew' 'gradle') build --console=plain") }
         elseif (First '\.py$') {
@@ -427,7 +411,7 @@ $lines
         Ok 'factory.json créé, relis les commandes des capteurs'
     }
 
-    if ($Demo -or $New -or $Commit) {
+    if ($New -or $Commit) {
         Native 'git add' { git -c core.safecrlf=false add -A }
         git diff --cached --quiet
         if ($LASTEXITCODE -ne 0) { Native 'git commit' { git commit -q -m 'chore: mise en place de Dark Factory' }; Ok 'repo commité, rien n''est poussé' }
@@ -440,7 +424,7 @@ $known = @($RepoPath) + @(if (Test-Path $repos) { Get-Content $repos -Encoding U
 WriteUtf8 $repos (($known -join "`n") + "`n")
 
 Step 'Terminé.'
-if (-not $Demo -and -not $New -and -not $Commit) { Write-Host '  Relis puis commite factory.json, openspec/, .agents/, skills-lock.json, et .github/ et .dark-factory/ s''ils ont été ajoutés : l''usine part du dernier commit.' }
+if (-not $New -and -not $Commit) { Write-Host '  Relis puis commite factory.json, openspec/, .agents/, skills-lock.json, et .github/ et .dark-factory/ s''ils ont été ajoutés : l''usine part du dernier commit.' }
 if ($Ide) {
     Write-Host "  1. Ouvre $RepoPath dans VS Code (accepte de faire confiance au dossier) ou Visual Studio 2026."
     Write-Host '  2. Dans le chat Copilot, choisis l''agent « Dark Factory » et écris ton ticket.'
