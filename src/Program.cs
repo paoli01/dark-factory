@@ -95,6 +95,13 @@ IEnumerable<object> Origins(Store s, FactoryRun r)
     return Trace.Scenarios(folder).Select(x => (x, o: Provenance.Of(all, x))).Where(x => x.o is not null)
         .Select(x => new { key = Provenance.Key(x.x), x.x.Requirement, scenario = x.x.Name, x.o!.Source, x.o.Quote, x.o.Why });
 }
+IEnumerable<object> Plans(Store s, FactoryRun r)
+{
+    var folder = new Pipeline(s, null!, null!).SpecFolder(r);
+    var all = TestPlan.Read(folder);
+    return Trace.Scenarios(folder).Select(x => (x, p: TestPlan.Of(all, x))).Where(x => x.p is not null)
+        .Select(x => new { x.x.Requirement, scenario = x.x.Name, x.p!.Score, x.p.Priority, x.p.Level, x.p.Why });
+}
 app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => Directory.Exists(r.Repo)).Take(8).Select(r => new { r.Id, r.Title, r.Repo, r.Status }), Json.Options));
 app.MapGet("/api/project", async (string repo) => { Known(repo); return Results.Json(await Project.Read(repo, store, new Store("ide")), Json.Options); });
 app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ticket) =>
@@ -106,7 +113,7 @@ app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ti
 });
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket introuvable." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {

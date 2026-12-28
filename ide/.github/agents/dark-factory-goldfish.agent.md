@@ -15,6 +15,8 @@ and `.agents/agents/implementation_readiness.md` exist, read them first and appl
    `provenance.json` weighs each scenario: "ticket", "user" and "chat" come from the user and win over the rest; "added" was
    invented by the author. Be hardest on "added": is it needed, does it contradict or narrow what the user asked? Report a
    user scenario only if it is unclear or cannot be tested.
+   `test-plan.json` gives the risk of each scenario (probability x impact), its priority and its test level. Report a risk
+   that is clearly too low, or a requirement on money, data or security with no scenario for the failure case.
    One line each: `[Blocker|Major|Nit] file, heading: what is missing`. At most 12 lines. Do not propose features.
 
 Finish with exactly one line:

@@ -455,14 +455,28 @@ try {
     }
 
     if ($SkipBmad) { Warn 'BMAD sauté' }
-    elseif (Test-Path '.agents/skills/bmad') { Ok 'BMAD déjà installé' }
+    elseif ((Test-Path '.agents/skills/bmad') -and (Test-Path '.agents/skills/bmad-tea')) { Ok 'BMAD déjà installé, avec Test Architect' }
+    elseif (Test-Path '.agents/skills/bmad') {
+        # Repo équipé avant l'arrivée de Test Architect : seul ce module est ajouté, le reste de BMAD n'est pas touché.
+        $tea = @(Get-ChildItem (Join-Path $PSScriptRoot 'bmad/skills') -Directory | Where-Object { $_.Name -like 'bmad-tea*' -or $_.Name -eq 'bmod-tea' })
+        foreach ($s in $tea) { if (-not (Test-Path ".agents/skills/$($s.Name)")) { Copy-Item $s.FullName '.agents/skills' -Recurse -Force } }
+        Copy-Item (Join-Path $PSScriptRoot 'bmad/LICENSE-TEA') '.agents/LICENSE-bmad-tea'
+        if (Test-Path 'skills-lock.json') {
+            $lock = Get-Content 'skills-lock.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+            $ours = Get-Content (Join-Path $PSScriptRoot 'bmad/skills-lock.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($s in $tea) { if ($lock.skills -and -not $lock.skills.($s.Name)) { $lock.skills | Add-Member -NotePropertyName $s.Name -NotePropertyValue $ours.skills.($s.Name) } }
+            [IO.File]::WriteAllText((Join-Path (Get-Location).Path 'skills-lock.json'), ($lock | ConvertTo-Json -Depth 10) + "`n")
+        }
+        Ok 'BMAD Test Architect ajouté'
+    }
     else {
         # Copie embarquée dans bmad/ : l'installeur officiel clone github.com, ce que beaucoup de réseaux d'entreprise bloquent.
         New-Item -ItemType Directory -Force '.agents/skills' | Out-Null
         Copy-Item (Join-Path $PSScriptRoot 'bmad/skills/*') '.agents/skills' -Recurse -Force
         Copy-Item (Join-Path $PSScriptRoot 'bmad/LICENSE') '.agents/LICENSE-bmad'
+        Copy-Item (Join-Path $PSScriptRoot 'bmad/LICENSE-TEA') '.agents/LICENSE-bmad-tea'
         if (-not (Test-Path 'skills-lock.json')) { Copy-Item (Join-Path $PSScriptRoot 'bmad/skills-lock.json') . }
-        Ok 'BMAD installé'
+        Ok 'BMAD installé, avec Test Architect'
     }
 
     if ($SkipEgm) { Warn 'EGM sauté' }

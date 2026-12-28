@@ -25,6 +25,7 @@ public static class Report
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
         File.Delete(TestsOf(store, run));
         File.Delete(SecurityOf(store, run));
+        File.Delete(QualityOf(store, run));
         return Directory.CreateDirectory(dir).FullName;
     }
 
@@ -37,6 +38,11 @@ public static class Report
     public static Task SaveSecurity(Store store, FactoryRun run, SecurityReport r) => File.WriteAllTextAsync(SecurityOf(store, run), JsonSerializer.Serialize(r, Json.Options));
     public static async Task<SecurityReport?> LoadSecurity(Store store, FactoryRun run) =>
         File.Exists(SecurityOf(store, run)) ? JsonSerializer.Deserialize<SecurityReport>(await File.ReadAllTextAsync(SecurityOf(store, run)), Json.Options) : null;
+
+    static string QualityOf(Store store, FactoryRun run) => Path.Combine(store.Dir(run), "test-quality.json");
+    public static Task SaveQuality(Store store, FactoryRun run, QualityReport r) => File.WriteAllTextAsync(QualityOf(store, run), JsonSerializer.Serialize(r, Json.Options));
+    static async Task<QualityReport?> LoadQuality(Store store, FactoryRun run) =>
+        File.Exists(QualityOf(store, run)) ? JsonSerializer.Deserialize<QualityReport>(await File.ReadAllTextAsync(QualityOf(store, run)), Json.Options) : null;
 
     /// <summary>Le contrôle de traçabilité. La version contrôlée est mise de côté : c'est elle que le rapport montre, même si l'agent change le fichier après.</summary>
     public static async Task<Check> Trace(Store store, Pipeline pipeline, FactoryRun run)
@@ -104,6 +110,9 @@ public static class Report
             { } o => $"<b>Ajouté par l'agent</b><br>{E(o.Why)}{(run.AcceptedAdditions.Contains(Provenance.Key(s)) ? "<br>Accepté sur la page" : run.SpecCommit != "" ? "<br>Accepté avec la spec" : "")}", _ => "",
         };
 
+        var plan = TestPlan.Read(pipeline.SpecFolder(run));
+        string Risk(SpecScenario s) => TestPlan.Of(plan, s) is { } p ? $"<b class='{(p.Score >= 6 ? "hot" : "")}'>{p.Score}/9</b> {E(p.Priority)}<br>{LevelOf(p)}" : "";
+
         var business = rows.SelectMany(r => r.Cited.SelectMany(c => c.Runs)).Distinct().ToList();
         var technical = tests.Except(business).ToList();
         var proved = rows.Count(r => r.Status == "passed");
@@ -128,13 +137,26 @@ public static class Report
         Fact("Rapport généré le", DateTimeOffset.Now.ToString("dd/MM/yyyy à HH:mm", CultureInfo.InvariantCulture));
         h.Append("</table>");
 
-        h.Append("<h2>1. Matrice de traçabilité</h2><div class=scroll><table class=grid><thead><tr><th>Réf.</th><th>Exigence</th><th>Scénario</th><th>Origine</th><th>Design</th><th>Code</th><th>Tests</th><th>Statut</th></tr></thead><tbody>");
+        h.Append("<h2>1. Matrice de traçabilité</h2><div class=scroll><table class=grid><thead><tr><th>Réf.</th><th>Exigence</th><th>Scénario</th><th>Origine</th><th>Risque</th><th>Design</th><th>Code</th><th>Tests</th><th>Statut</th></tr></thead><tbody>");
         foreach (var r in rows)
-            h.Append($"<tr><td><a href='#{r.Id}'>{r.Id}</a></td><td>{Md(r.Spec.Requirement)}</td><td>{Md(r.Spec.Name)}</td><td>{From(r.Spec)}</td><td>{Md(r.Item?.Design)}</td><td>{string.Join("<br>", (r.Item?.Code ?? []).Select(c => $"<code>{E(c)}</code>"))}</td>"
+            h.Append($"<tr><td><a href='#{r.Id}'>{r.Id}</a></td><td>{Md(r.Spec.Requirement)}</td><td>{Md(r.Spec.Name)}</td><td>{From(r.Spec)}</td><td>{Risk(r.Spec)}</td><td>{Md(r.Item?.Design)}</td><td>{string.Join("<br>", (r.Item?.Code ?? []).Select(c => $"<code>{E(c)}</code>"))}</td>"
                 + $"<td>{string.Join("<br>", r.Cited.Select(c => $"<code>{E(Short(c.Name))}</code>{(c.Runs.Count > 1 ? $" ({c.Runs.Count} cas)" : "")}"))}</td><td>{Badge(r.Status)}</td></tr>");
         h.Append("</tbody></table></div>");
 
-        h.Append("<h2>2. Preuves par exigence (tests métier)</h2>");
+        h.Append("<h2>2. Plan de test par le risque</h2>");
+        if (plan.Count == 0) h.Append("<p>Pas de plan : cette spec a été écrite avant cette étape.</p>");
+        else
+        {
+            h.Append("<p>Méthode BMAD Test Architect. Risque = probabilité (1 à 3) x impact (1 à 3). À partir de 6, le risque est élevé et doit être réduit par les tests. Les notes sont proposées par l'agent et validées avec la spec.</p>");
+            h.Append("<table class='facts cover'><tr><th>Priorité</th><th>Scénarios prouvés</th></tr>" + string.Concat(rows.GroupBy(r => TestPlan.Of(plan, r.Spec)?.Priority ?? "Sans priorité").OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"<tr><td>{E(g.Key)}</td><td>{g.Count(r => r.Status == "passed")} sur {g.Count()}</td></tr>")) + "</table>");
+            h.Append("<div class=scroll><table class=grid><thead><tr><th>Réf.</th><th>Scénario</th><th>Prob.</th><th>Impact</th><th>Risque</th><th>Niveau</th><th>Ce qui se passe si ça casse</th><th>Ce que les tests doivent couvrir</th><th>Statut</th></tr></thead><tbody>");
+            foreach (var r in rows.OrderByDescending(r => TestPlan.Of(plan, r.Spec)?.Score ?? 0))
+                if (TestPlan.Of(plan, r.Spec) is { } p)
+                    h.Append($"<tr><td><a href='#{r.Id}'>{r.Id}</a></td><td>{Md(r.Spec.Name)}</td><td>{p.Probability}</td><td>{p.Impact}</td><td><b class='{(p.Score >= 6 ? "hot" : "")}'>{p.Score}/9</b> {E(p.Priority)}</td><td>{LevelOf(p)}</td><td>{Md(p.Why)}</td><td>{Md(p.Mitigation)}</td><td>{Badge(r.Status)}</td></tr>");
+            h.Append("</tbody></table></div>");
+        }
+
+        h.Append("<h2>3. Preuves par exigence (tests métier)</h2>");
         foreach (var r in rows)
         {
             h.Append($"<section id='{r.Id}'><h3>{r.Id} {Md(r.Spec.Requirement)} : {Md(r.Spec.Name)} {Badge(r.Status)}</h3><p class=rule>{Md(r.Spec.Rule)}</p><div class=steps>{Steps(r.Spec.Steps)}</div>");
@@ -143,11 +165,23 @@ public static class Report
             h.Append("</section>");
         }
 
-        h.Append("<h2>3. Tests techniques</h2><p>Ils vérifient le code sans prouver directement une exigence.</p>");
+        h.Append("<h2>4. Tests techniques</h2><p>Ils vérifient le code sans prouver directement une exigence.</p>");
         h.Append(technical.Count == 0 ? "<p>Aucun.</p>" : Table(technical));
 
+        h.Append("<h2>5. Qualité des tests</h2>");
+        if (await LoadQuality(store, run) is not { } quality) h.Append("<p>Pas encore contrôlée.</p>");
+        else if (quality.Files.Count == 0) h.Append("<p>Aucun fichier de test trouvé, ni nouveau ni cité comme preuve.</p>");
+        else
+        {
+            h.Append($"<p>Un test vert ne prouve quelque chose que s'il peut échouer. Critères de BMAD Test Architect, contrôlés par l'usine dans {quality.Files.Count} fichier(s) : {string.Join(", ", quality.Files.Select(f => $"<code>{E(f)}</code>"))}.</p>");
+            void Weak(string title, List<Finding> f) { if (f.Count > 0) h.Append($"<h3>{title} ({f.Count})</h3><table class=grid><thead><tr><th>Critère</th><th>Où</th><th>Problème</th></tr></thead><tbody>" + string.Concat(f.Take(200).Select(x => $"<tr><td>{E(x.Rule)}</td><td><code>{E(x.File)}:{x.Line}</code></td><td>{E(x.Message)}</td></tr>")) + "</tbody></table>"); }
+            Weak("Dans les tests nouveaux ou cités comme preuve : bloquant", [.. quality.Findings.Where(f => f.InTicket)]);
+            Weak("À vérifier, non bloquant", [.. quality.Findings.Where(f => !f.InTicket)]);
+            if (quality.Findings.Count == 0) h.Append("<p>Aucun test désactivé, isolé, sans assertion, impossible à faire échouer, qui avale une exception ou qui attend sur un minuteur.</p>");
+        }
+
         var impact = await Impact.Of(store, pipeline, run);
-        h.Append("<h2>4. Impact sur l'existant</h2>");
+        h.Append("<h2>6. Impact sur l'existant</h2>");
         if (run.Kind == TicketKind.NewSoftware) h.Append("<p>Logiciel neuf : rien n'existait avant.</p>");
         else
         {
@@ -161,7 +195,7 @@ public static class Report
             h.Append(impact.Compared ? $"<p>{impact.Added.Count} test(s) ajouté(s). {(impact.Gone.Count + impact.Broken.Count == 0 ? "Tous les tests d'avant passent encore." : "")}</p>" : "<p>Comparaison des tests avant et après impossible : l'outil de test ne les nomme pas, ou n'a pas tourné.</p>");
         }
 
-        h.Append("<h2>5. Sécurité</h2>");
+        h.Append("<h2>7. Sécurité</h2>");
         if (await LoadSecurity(store, run) is not { } sec) h.Append("<p>Pas encore exécuté.</p>");
         else
         {
@@ -172,20 +206,20 @@ public static class Report
             if (sec.Findings.Count == 0) h.Append("<p>Aucun problème trouvé par les contrôles exécutés.</p>");
         }
 
-        h.Append("<h2>6. Comment ça a été fait</h2><table class=grid><thead><tr><th>Étape</th><th>Par qui</th><th>Méthode</th><th>Preuve</th><th>État</th></tr></thead><tbody>");
+        h.Append("<h2>8. Comment ça a été fait</h2><table class=grid><thead><tr><th>Étape</th><th>Par qui</th><th>Méthode</th><th>Preuve</th><th>État</th></tr></thead><tbody>");
         foreach (var s in await Method.Steps(store, run))
             h.Append($"<tr><td>{E(s.Name)}</td><td>{E(s.Who)}</td><td>{E(s.How)}</td><td>{E(s.Proof)}</td><td>{(s.State switch { "done" => "✔ fait", "now" => "en cours", "red" => "✘ rouge", "off" => "non utilisé", _ => "à faire" })}</td></tr>");
         h.Append("</tbody></table>");
         if (run.SpecReview is { Length: > 0 } goldfish) h.Append($"<h3>Relecture de la spec sans contexte (EGM)</h3><pre>{E(goldfish)}</pre>");
 
-        h.Append("<h2>7. Passages de contrôle</h2><table class=grid><thead><tr><th>Passage</th><th>Heure</th><th>Contrôles</th></tr></thead><tbody>");
+        h.Append("<h2>9. Passages de contrôle</h2><table class=grid><thead><tr><th>Passage</th><th>Heure</th><th>Contrôles</th></tr></thead><tbody>");
         foreach (var i in run.Iterations)
             h.Append($"<tr><td>{i.Number}</td><td>{i.StartedAt.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture)}</td><td>{string.Join("<br>", i.Checks.Select(c => $"{(c.Ok ? "✔" : "✘")} {E(c.Name)}{(c.Seconds > 0 ? $" <small>{Sec(c.Seconds)}</small>" : "")}"))}</td></tr>");
         h.Append("</tbody></table>");
         if (last is not null && !last.Green && Pipeline.Red(last) is { } red) h.Append($"<h3>Dernier échec</h3><pre>{E(red)}</pre>");
         if (run.Stage is Stage.Sign or Stage.Publish && run.ReviewSummary is { Length: > 0 } review) h.Append($"<h3>Revue indépendante</h3><pre>{E(review)}</pre>");
 
-        h.Append("<h2>8. Tester à la main</h2><ol>");
+        h.Append("<h2>10. Tester à la main</h2><ol>");
         h.Append($"<li>Récupère le code : <pre>git switch {E(run.Branch)}</pre></li>");
         if (trace?.Setup is { Count: > 0 } setup) h.Append($"<li>Prépare le logiciel : <pre>{E(string.Join('\n', setup))}</pre></li>");
         if (!string.IsNullOrWhiteSpace(trace?.Start)) h.Append($"<li>Lance-le : <pre>{E(trace.Start)}</pre></li>");
@@ -195,7 +229,7 @@ public static class Report
             h.Append($"<tr><td>{r.Id}</td><td>{(string.IsNullOrWhiteSpace(r.Item?.Manual) ? Steps(r.Spec.Steps.TakeWhile(x => Step(x).Word != "THEN")) : $"<code class=cmd>{E(r.Item.Manual)}</code>")}</td><td>{Steps(Expected(r.Spec))}</td><td></td><td></td></tr>");
         h.Append("</tbody></table></div><p class=sign>Testeur : ____________________ &nbsp; Date : ______________</p>");
 
-        h.Append("<h2>9. Signature des preuves</h2>");
+        h.Append("<h2>11. Signature des preuves</h2>");
         if (run.Returns.Count > 0) h.Append("<p>Copies renvoyées avant la signature :</p><ul>" + string.Concat(run.Returns.Select(x => $"<li>{When(x.At)} : {E(x.Reason)}</li>")) + "</ul>");
         h.Append(run.Signature is { } sig
             ? $"<div class='verdict ok'><b>Preuves acceptées par {E(sig.Name)}</b><span>Le {When(sig.At)}, depuis {E(sig.Via)}. Spec <code>{E(run.SpecCommit[..10])}</code>, code <code>{E(run.GreenTree?[..10])}</code>.</span></div>"
@@ -203,6 +237,7 @@ public static class Report
         h.Append("<h2>Ce que ce rapport prouve</h2><ul><li>Les résultats des tests sont relevés par l'usine dans la sortie de l'outil de test, pas recopiés par l'agent.</li>"
             + "<li>Le lien entre un scénario et ses tests est déclaré par l'agent. L'usine vérifie que chaque test cité existe et passe. Qu'il prouve bien le scénario relève de la revue, puis de toi.</li>"
             + "<li>L'origine de chaque scénario est déclarée par l'agent. Une phrase attribuée au ticket y a été retrouvée par l'usine ; qu'elle justifie bien le scénario relève de la revue et de toi. Ce qui est dit venir du chat n'est pas vérifié.</li>"
+            + "<li>Le contrôle de qualité lit le texte des tests : il repère un test vide ou désactivé, pas un test mal pensé. Ce jugement relève de la revue, puis de toi.</li>"
             + "<li>Les textes « Design » et les commandes de test manuel viennent de l'agent et ne sont pas vérifiés.</li>"
             + "<li>La signature est une déclaration enregistrée par l'usine puis figée dans le commit. Ce n'est pas une signature électronique certifiée.</li>"
             + "<li>Seules les exigences de ce ticket sont couvertes.</li></ul></body></html>");
@@ -213,13 +248,16 @@ public static class Report
         {
             Directory.CreateDirectory(copyTo);
             await File.WriteAllTextAsync(Path.Combine(copyTo, FileName), html);
-            if (pipeline.SpecFolder(run) is { } from && File.Exists(Path.Combine(from, Provenance.FileName))) File.Copy(Path.Combine(from, Provenance.FileName), Path.Combine(copyTo, Provenance.FileName), true);
+            foreach (var name in new[] { Provenance.FileName, TestPlan.FileName })
+                if (pipeline.SpecFolder(run) is { } from && File.Exists(Path.Combine(from, name))) File.Copy(Path.Combine(from, name), Path.Combine(copyTo, name), true);
             var evidence = new Evidence(run.Id, run.Title, DateTimeOffset.Now, run.Signature?.Name, [.. rows.Select(r => new EvidenceItem(r.Spec.Requirement, r.Spec.Name, [.. r.Cited.SelectMany(c => c.Runs.Count > 0 ? c.Runs.Select(t => t.Name) : [c.Name]).Distinct()], Provenance.Of(origins, r.Spec)?.Source, Provenance.Of(origins, r.Spec)?.Quote))]);
             await File.WriteAllTextAsync(Path.Combine(copyTo, Impact.EvidenceFile), JsonSerializer.Serialize(evidence, Json.Options));
         }
 
         string Count(List<TestResult> t) => tests.Count == 0 ? "" : $"{t.Count(x => x.Outcome == "passed")} verts sur {t.Count}";
     }
+
+    static string LevelOf(PlanItem p) => p.Level switch { "unit" => "unitaire", "integration" => "intégration", "e2e" => "bout en bout", _ => E(p.Level) };
 
     static string Short(string name) => name.Split('(')[0] is var n && n.Split('.') is { Length: > 2 } p ? string.Join('.', p[^2..]) : name;
 
@@ -234,7 +272,7 @@ public static class Report
         .grid th,.grid td{border:1px solid #cfd3d6;padding:7px 9px;text-align:left;vertical-align:top}.grid th{background:#f1f3f4;font-weight:600}.scroll{overflow-x:auto}
         code,pre{font-family:"Cascadia Code",Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere}pre{background:#f5f6f7;padding:9px 11px;white-space:pre-wrap;margin:6px 0}
         section{border-top:1px solid #cfd3d6;padding:14px 0}.rule{color:#555;margin:0 0 6px}.steps{margin-bottom:10px}.w{color:#8a5a00}
-        .b{white-space:nowrap;font-weight:600;font-size:13px}.ok.b{color:#1f7a3d}.ko.b{color:#b3261e}.na.b{color:#6b7075}.hand td:nth-child(4){min-width:130px}.hand td:nth-child(5){min-width:70px}.sign{margin-top:22px}
+        .hot{color:#b3261e}.cover{margin-bottom:12px}.b{white-space:nowrap;font-weight:600;font-size:13px}.ok.b{color:#1f7a3d}.ko.b{color:#b3261e}.na.b{color:#6b7075}.hand td:nth-child(4){min-width:130px}.hand td:nth-child(5){min-width:70px}.sign{margin-top:22px}
         @media print{@page{size:A4 landscape;margin:12mm}body{padding:0;max-width:none;font-size:11.5px}section,tr{break-inside:avoid}h2{break-after:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
         """;
 }

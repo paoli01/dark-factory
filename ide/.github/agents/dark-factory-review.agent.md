@@ -10,7 +10,11 @@ only directory under `openspec/changes/` other than `archive`.
 
 Reject only for one of these reasons:
 1. a spec scenario is not implemented, or is implemented differently;
-2. a test is weakened, tautological, special-cased, or does not prove the scenario that trace.json links it to;
+2. a test is weakened, tautological, special-cased, or does not prove the scenario that trace.json links it to. Apply the
+   BMAD Test Architect criteria, starting with the highest risks of `test-plan.json` in the change folder: a mock asserted
+   against itself, an assertion that never runs or is guarded by a condition, only types or presence checked instead of
+   values, expected values computed by the code under test, state shared between tests, a mitigation of the plan that no
+   test exercises;
 3. a bug you can demonstrate with a concrete input;
 4. a change unrelated to the spec.
 Style preferences are not a reason to reject.

@@ -89,7 +89,7 @@ dialog button small{display:block;color:var(--dim)}
 dialog button[data-close]{background:none;text-align:center}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--bad);color:#210905;padding:10px 16px;border-radius:6px;max-width:min(700px,90vw);white-space:pre-wrap}
 .hit{border-color:var(--lamp)}.hitbox h2{margin:0 0 8px}.hitbox section{margin-bottom:10px;overflow-wrap:anywhere}.panel{background:var(--panel);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px 18px}.panel .box{background:var(--bg)}ul.plain{list-style:none;padding:0;margin:0 0 10px}ul.plain li{margin-bottom:3px}.zone{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}.zone.green{background:var(--ok)}.zone.yellow{background:var(--lamp)}.zone.red{background:var(--bad)}
-.from{font-size:13.5px;color:var(--dim);margin:0 0 8px!important}.from.added b{color:var(--lamp)}.from.user b,.from.ticket b{color:var(--ok)}.card section.extra{background:#f2b13414;border:1px solid #f2b13466;border-radius:6px;padding:12px 14px}.card .check{margin-bottom:10px}
+.from{font-size:13.5px;color:var(--dim);margin:0 0 8px!important}.from.risk.high b{color:var(--bad)}.from.added b{color:var(--lamp)}.from.user b,.from.ticket b{color:var(--ok)}.card section.extra{background:#f2b13414;border:1px solid #f2b13466;border-radius:6px;padding:12px 14px}.card .check{margin-bottom:10px}
 .turn{border:2px solid var(--lamp);background:#f2b13412}
 .turn-t{font-size:18px;font-weight:600;color:var(--lamp)}.turn-t span{color:var(--text)}.turn-t span::before{content:"· ";color:var(--dim)}
 .turn ol{margin:0 0 14px;padding-left:22px;max-width:75ch}.turn li{margin-bottom:4px}
@@ -296,12 +296,14 @@ function markdown(t){
     else{end();html+=`<p>${inline(l)}</p>`}}
   end();return html+(fence?'</pre>':'');
 }
+const LEVEL={unit:'unitaire',integration:'d’intégration',e2e:'de bout en bout'};
 const FROM={ticket:'Demandé dans le ticket',user:'Corrigé par toi',chat:'Dit dans le chat',added:'Ajouté par l’agent'};
 const same=(a,b)=>[a,b].map(s=>s.replace(/[*_`"«»“”]/g,'').replace(/’/g,"'").replace(/\s+/g,' ').trim().toLowerCase()).reduce((x,y)=>x===y);
 const accepted=()=>[...document.querySelectorAll('[data-accept]:checked')].map(c=>c.dataset.accept);
 /* un ajout accepté le reste si la page se redessine, pas si l'agent change son texte */
 const oks=new Map();
 function specCards(el,rv,saved){
+  const risk=(q,s)=>{const p=(rv.plans||[]).find(p=>same(p.requirement,q.name.text)&&same(p.scenario,s.name.text));return p?`<p class="from risk ${p.score>=6?'high':''}"><b>Risque ${p.score}/9, ${esc(p.priority)}, test ${LEVEL[p.level]||esc(p.level)}</b> : ${esc(p.why)}</p>`:''};
   const origin=(q,s,wait)=>{const o=(rv.origins||[]).find(o=>same(o.requirement,q.name.text)&&same(o.scenario,s.name.text));if(!o)return '';
     return `<p class="from ${esc(o.source)}"><b>${FROM[o.source]||esc(o.source)}</b>${o.quote?` : « ${esc(o.quote)} »`:o.why?` : ${esc(o.why)}`:''}</p>${o.source==='added'&&wait?`<label class="check"><input type="checkbox" data-accept="${esc(o.key)}" data-text="${esc(s.steps.map(t=>t.text).join('|'))}" ${oks.get(rv.id+o.key)===s.steps.map(t=>t.text).join('|')?'checked':''}><span>J’accepte cet ajout</span></label>`:''}`};
   const wait=rv.status==='AwaitingSpec',cards=[];
@@ -314,7 +316,7 @@ function specCards(el,rv,saved){
     +other.filter(f=>f.path!=='proposal.md').map(extra).join(''):'<p class="meta">Pas encore de spec.</p>';
   const show=(a,{f,q})=>a.innerHTML=`<div class="head"><h2>${inline(q.name.text)}${q.delta?` <span class="tag">${q.delta}</span>`:''}</h2>${wait&&f.editable?'<div class="row"><button data-edit>Modifier</button><button data-note>Commenter</button></div>':''}</div>
     ${q.body.map(p=>`<p>${inline(p.text).replace(/\n/g,'<br>')}</p>`).join('')}
-    ${q.scenarios.map(s=>`<section class="${(rv.origins||[]).some(o=>o.source==='added'&&same(o.requirement,q.name.text)&&same(o.scenario,s.name.text))?'extra':''}"><h3>${inline(s.name.text)}</h3>${origin(q,s,wait)}<dl>${s.steps.map(t=>`<dt>${t.word}</dt><dd>${inline(t.text).replace(/\n/g,'<br>')}</dd>`).join('')}</dl></section>`).join('')}`;
+    ${q.scenarios.map(s=>`<section class="${(rv.origins||[]).some(o=>o.source==='added'&&same(o.requirement,q.name.text)&&same(o.scenario,s.name.text))?'extra':''}"><h3>${inline(s.name.text)}</h3>${origin(q,s,wait)}${risk(q,s)}<dl>${s.steps.map(t=>`<dt>${t.word}</dt><dd>${inline(t.text).replace(/\n/g,'<br>')}</dd>`).join('')}</dl></section>`).join('')}`;
   const edit=(a,{q})=>{const parts=[];const field=(p,l)=>`<label><span>${l}</span><textarea data-part="${parts.push(p)-1}" rows="${Math.max(1,Math.ceil(p.text.length/80),p.text.split('\n').length)}">${esc(p.text)}</textarea></label>`;
     a.innerHTML=`<form>${field(q.name,'Exigence')}${q.body.map(p=>field(p,'Règle')).join('')}${q.scenarios.map(s=>`<section>${field(s.name,'Exemple')}${s.steps.map(t=>field(t,t.word||'Détail')).join('')}</section>`).join('')}
       <p class="meta">Pour ajouter ou retirer un exemple, utilise plutôt « Commenter ».</p><div class="row"><button class="go">Enregistrer</button><button type="button" data-cancel>Annuler</button></div></form>`;
@@ -347,7 +349,7 @@ const proof=(id,signed,returned)=>{if(!$('#sign'))return;
 
 /* la spec d'un ticket mené dans le chat de l'IDE */
 let reviewing=null;
-const stamp=rv=>rv.files.map(f=>f.hash).join()+JSON.stringify(rv.origins)+rv.status+rv.stage+rv.iterations.length;
+const stamp=rv=>rv.files.map(f=>f.hash).join()+JSON.stringify([rv.origins,rv.plans])+rv.status+rv.stage+rv.iterations.length;
 async function review(id){
   current=null;reviewing=id;const rv=await api('review/'+id);nav();
   if(reviewing!==id)return;

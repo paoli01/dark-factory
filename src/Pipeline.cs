@@ -236,6 +236,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             if (v.Ok && run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(wt, "openspec", "changes", run.Id, "brief.md")))
                 v = new(1, Prompts.Framing(run.Id));
             if (v.Ok && Provenance.Problem(run, Path.Combine(wt, "openspec", "changes", run.Id)) is { } origin) v = new(1, origin);
+            if (v.Ok && TestPlan.Problem(run.Id, Path.Combine(wt, "openspec", "changes", run.Id)) is { } plan) v = new(1, plan);
             if (v.Ok)
             {
                 Enter(run, Stage.SpecReview);
@@ -337,6 +338,9 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         if (Zones.Verify(cfg, repo, touched) is { } zones) { checks.Add(zones); if (!zones.Ok) return checks; }
         checks.AddRange(await RunSensors(run, cfg, ct));
         if (checks.Any(c => !c.Ok)) return checks;
+        var quality = await TestQuality.Audit(repo, run, cfg, touched);
+        await Report.SaveQuality(store, run, quality);
+        checks.Add(TestQuality.Judge(quality));
         var sw = Stopwatch.StartNew();
         var audit = await Security.Audit(repo, cfg, touched, l => store.Log(run, l), ct);
         await Report.SaveSecurity(store, run, audit);

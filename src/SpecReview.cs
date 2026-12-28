@@ -60,6 +60,7 @@ public static class SpecReview
         if (v.Ok)
         {
             Provenance.MarkEdited(run, dir, scenarios);
+            TestPlan.Rename(dir, scenarios);
             store.Save(run);
             return;
         }

@@ -30,6 +30,8 @@ public record FactoryConfig
     public string DefaultZone { get; init; } = "red";
     /// <summary>Exceptions de sécurité acceptées par un humain, au format « règle:fichier ».</summary>
     public List<string> SecurityAccepted { get; init; } = [];
+    /// <summary>Critères de qualité des tests acceptés par l'utilisateur, « H1:chemin/du/fichier ».</summary>
+    public List<string> TestQualityAccepted { get; init; } = [];
     public int MaxIterations { get; init; } = 5;
     public int MaxCreditsPerSession { get; init; } = 100;
     public int MaxCreditsPerRun { get; init; } = 500;

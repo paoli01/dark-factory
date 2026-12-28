@@ -19,6 +19,7 @@ public static class Prompts
         - State concrete values for boundaries, rounding, and invalid input. No scenario may be open to interpretation.
         - Smallest change that satisfies the ticket.
         - {Provenance.Format(r.Id).Replace("\n", "\n  ")}
+        - {TestPlan.Format(r.Id).Replace("\n", "\n  ")}
         {(r.Kind == TicketKind.SafetyNet ? SafetyNet : r.Kind == TicketKind.NewSoftware ? "- " + NewSoftware + Framing(r.Id) : "")}
         {Ticket(r)}
         {(comment is null ? "" : $"\nThe change already exists. The human reviewer asks for this correction:\n<correction>\n{comment}\n</correction>\n")}
@@ -44,6 +45,7 @@ public static class Prompts
         invalid input, contradictions, scenarios that cannot be tested, side effects on existing behaviour.
         `provenance.json` weighs each scenario: "ticket", "user" and "chat" come from the user and win over the rest; "added" was invented by the author.
         Be hardest on "added": is it needed, does it contradict or narrow what the user asked? Report a user scenario only if it is unclear or cannot be tested.
+        `test-plan.json` gives the risk of each scenario (probability x impact), its priority and its test level. Report a risk that is clearly too low, or a requirement on money, data or security with no scenario for the failure case.
         One line each: `[Blocker|Major|Nit] file, heading: what is missing`. At most 12 lines. Do not propose features.
         Finish with exactly one line: `VERDICT: READY`, or `VERDICT: GAPS` if there is at least one Blocker or Major.
         """;
@@ -69,6 +71,7 @@ public static class Prompts
         - Never weaken, skip or special-case a test to make it pass.
         - Do not commit or push. Do not archive the change.
         - Run the build and the tests before you finish.
+        - {TestQuality.Rules.Replace("\n", "\n  ")}
         - {Trace.Format.Replace("\n", "\n  ")}
         {(r.Kind == TicketKind.SafetyNet ? "- Only ADD test files. Any edit to an existing file is reverted. Tests must pass against the current code." : "")}
         {(feedback is null ? "" : $"\nThis is a retry. Your previous work is already in the working tree. The last checks failed:\n<failures>\n{feedback}\n</failures>\nFix the cause, not the symptom.\n")}
@@ -81,7 +84,9 @@ public static class Prompts
 
         Reject only for one of these reasons:
         1. a spec scenario is not implemented, or is implemented differently;
-        2. a test is weakened, tautological, special-cased, or does not prove the scenario that trace.json links it to;
+        2. a test is weakened, tautological, special-cased, or does not prove the scenario that trace.json links it to. Apply the BMAD Test Architect criteria, starting with the
+           highest risks of `test-plan.json`: a mock asserted against itself, an assertion that never runs or is guarded by a condition, only types or presence
+           checked instead of values, expected values computed by the code under test, state shared between tests, a mitigation of the plan that no test exercises;
         3. a bug you can demonstrate with a concrete input;
         4. a change unrelated to the spec.
         Style preferences are not a reason to reject.

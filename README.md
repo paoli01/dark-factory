@@ -115,12 +115,25 @@ Ce que tu perds par rapport à un CLI : pas de plafond de coût, un seul context
 | Le CLI choisi | L'agent. Une session neuve par étape. |
 | OpenSpec | Le contrat : spec, scénarios, tâches. Utilisé par la boucle. |
 | BMAD | Le cadrage d'un logiciel neuf : l'agent applique la méthode de l'analyste pour écrire `brief.md`. Ses autres skills restent disponibles dans le chat. |
+| BMAD Test Architect | Le plan de test par le risque, écrit avec la spec, puis les critères de qualité des tests, contrôlés par l'usine et par le relecteur. |
 | EGM | La relecture de la spec par un agent sans contexte, avant ta validation. Un seul aller-retour, pour limiter le coût. |
 | Cette appli | L'orchestrateur : capteurs, verrous, holdout, budget, PR. |
 
 BMAD et OpenSpec savent tous les deux écrire des specs. BMAD s'arrête donc au cadrage, et OpenSpec porte le contrat. BMAD ajoute aussi ses skills au contexte de chaque session : `-SkipBmad` si tu ne t'en sers pas.
 
 EGM ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), Google) ne charge ses skills que si tu les appelles. Google ne le prend pas officiellement en charge dans VS Code avec Copilot, et sa version 0.2.0 ne connaît pas OpenSpec 2 : réponds « classic » quand il demande le format, il écrit alors dans `docs/designs/`. `-SkipEgm` pour t'en passer.
+
+## Les tests
+
+La méthode est celle de [BMAD Test Architect](https://github.com/bmad-code-org/bmad-method-test-architecture-enterprise), appliquée à trois moments :
+
+1. **Avant ta validation.** L'agent écrit `test-plan.json` avec la spec : pour chaque scénario, probabilité et impact de 1 à 3, priorité P0 à P3, niveau de test (unitaire, intégration, bout en bout) et ce que les tests doivent couvrir. L'usine calcule le risque et refuse un plan incomplet ou incohérent, par exemple un risque de 9 classé P2. Tu lis ces notes sur la page de la spec.
+2. **À chaque contrôle.** L'usine lit les nouveaux tests, et les anciens dès qu'ils sont cités comme preuve, puis passe au rouge si l'un d'eux est désactivé, isolé, sans assertion, impossible à faire échouer, avale une exception, attend sur un minuteur ou si son fichier dépasse 1000 lignes. Une exception se déclare dans `factory.json` : `"testQualityAccepted": ["H1:tests/MonTest.cs"]`.
+3. **À la revue.** Le relecteur commence par les risques les plus élevés et cherche ce qu'un texte ne montre pas : un mock vérifié contre lui-même, une assertion jamais atteinte, une valeur attendue calculée par le code testé.
+
+Le tout figure dans le rapport : plan de test, scénarios prouvés par priorité, résultat de chaque test, qualité des tests. Le contrôle de l'usine lit du texte, il ne remplace pas la revue. Les exigences non fonctionnelles (`bmad-tea-nfr`) restent à la recette.
+
+Les skills complets de Test Architect sont aussi installés pour le chat. Lancés directement, ils demandent d'abord `bmad setup tea`, et `uv`. La boucle de l'usine n'en a pas besoin.
 
 ## D'où vient chaque exemple
 
@@ -208,4 +221,4 @@ Prompts à régler : `src/Prompts.cs`, et `ide/.github/agents` pour le mode IDE.
 
 ## Licence
 
-[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD. OpenSpec est installé séparément. `bmad/` contient une copie des skills de [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) 7.3.0 (commit 2047f07), sous sa [licence MIT](bmad/LICENSE) : l'installation n'a pas besoin de cloner GitHub. `egm/` contient de même une copie partielle d'EGM 0.2.0 (commit b60338c), sous [licence Apache 2.0](egm/LICENSE).
+[MIT](LICENSE). Projet indépendant, sans lien avec GitHub, OpenSpec ou BMAD. OpenSpec est installé séparément. `bmad/` contient une copie des skills de [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) 7.3.0 (commit 2047f07), sous sa [licence MIT](bmad/LICENSE), et ceux de [BMAD Test Architect](https://github.com/bmad-code-org/bmad-method-test-architecture-enterprise) 4.10.3 (commit bd8a25f), sous [licence MIT](bmad/LICENSE-TEA) : l'installation n'a pas besoin de cloner GitHub. `egm/` contient de même une copie partielle d'EGM 0.2.0 (commit b60338c), sous [licence Apache 2.0](egm/LICENSE).

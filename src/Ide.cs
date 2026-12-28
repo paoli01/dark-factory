@@ -128,11 +128,11 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             i < at ? $"✅ {s}" : i > at ? $"⬜ {s}" : $"{(run.Status is RunStatus.Failed or RunStatus.Stopped ? "⛔" : i is 3 or 7 or 8 ? "👉" : "🔵")} **{s}**{(i == 4 && reds > 0 ? $" (red {reds} time{(reds > 1 ? "s" : "")})" : "")}");
         return "Progress, to show to the user, translated:\n" + string.Join(" → ", steps) + "\nNow: " + at switch
         {
-            1 => run.Kind == TicketKind.NewSoftware ? "the agent frames the need (BMAD analyst method), then writes the spec with OpenSpec." : "the agent writes the spec with OpenSpec.",
+            1 => run.Kind == TicketKind.NewSoftware ? "the agent frames the need (BMAD analyst method), then writes the spec with OpenSpec and its risk-based test plan (BMAD Test Architect)." : "the agent writes the spec with OpenSpec and its risk-based test plan (BMAD Test Architect).",
             2 => "an agent without context reads the spec and says what is missing (EGM, Elephant-Goldfish Model).",
             3 => "the user reads the spec and freezes it.",
             4 => "the agent codes with the OpenSpec apply skill, at least one test per scenario.",
-            5 => "the factory runs the gates: zones, build, tests, security, traceability, and the Golden Master if there is one.",
+            5 => "the factory runs the gates: zones, build, tests, test quality (BMAD Test Architect), security, traceability, and the Golden Master if there is one.",
             6 => "a second agent, with its own context, reviews the diff.",
             7 => "the user reads the evidence, then signs it or sends it back.",
             _ => "the user reads the diff and opens the pull request.",
@@ -223,7 +223,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             throw new FactoryException($"The code is already red before any change (check \"{red.Name}\"). Tell the user to repair it first, do not fix it as part of this ticket.\n{red.Detail}");
         }
         await Shell.GitOk(repo, "switch", "-c", run.Branch);
-        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.\n{Provenance.Format(run.Id)}{(kind == TicketKind.NewSoftware ? "\n" + Prompts.Framing(run.Id) + Prompts.NewSoftware : "")}{(Impact.Digest(repo) is { Length: > 0 } past ? "\n\n" + past : "")}";
+        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: write the OpenSpec change named exactly `{run.Id}`, then run `factory spec`.\n{Provenance.Format(run.Id)}\n{TestPlan.Format(run.Id)}{(kind == TicketKind.NewSoftware ? "\n" + Prompts.Framing(run.Id) + Prompts.NewSoftware : "")}{(Impact.Digest(repo) is { Length: > 0 } past ? "\n\n" + past : "")}";
     }
 
     async Task<string> Spec()
@@ -234,6 +234,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Validate(run);
         if (run.Kind == TicketKind.NewSoftware && !File.Exists(Path.Combine(repo, "openspec", "changes", run.Id, "brief.md"))) throw new FactoryException(Prompts.Framing(run.Id));
         if (Provenance.Problem(run, Path.Combine(repo, "openspec", "changes", run.Id)) is { } origin) throw new FactoryException(origin);
+        if (TestPlan.Problem(run.Id, Path.Combine(repo, "openspec", "changes", run.Id)) is { } plan) throw new FactoryException(plan);
         // La spec vient d'être revue par l'agent : les remarques de la page sont traitées.
         File.Delete(Comments);
         // Un repo préparé avant cette étape n'a pas le relecteur.
@@ -274,8 +275,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             + string.Join('\n', impact.Requirements.Select(t => $"- {t.Kind}: \"{t.Requirement}\"{(t.Items.Count == 0 ? "" : ", proved until now by " + string.Join(", ", t.Items.SelectMany(i => i.Tests).Distinct().Select(n => $"`{n}`")))}"));
         var added = Provenance.Added(pipeline.SpecFolder(run));
         var extra = added.Count == 0 ? "" : "\nNobody asked for these scenarios, the agent ADDED them. List them apart, so that the user can refuse each one:\n" + string.Join('\n', added.Select(a => $"- \"{a.Scenario.Name}\": {a.Origin.Why}"));
+        var high = TestPlan.HighRisk(pipeline.SpecFolder(run));
+        var risks = high.Count == 0 ? "" : "\nHighest risks of the test plan (BMAD Test Architect). Give them to the user, who may correct a score:\n" + string.Join('\n', high.Take(10).Select(x => $"- \"{x.Scenario.Name}\": {x.Plan.Score} out of 9, {x.Plan.Priority}, {x.Plan.Level} test. {x.Plan.Why}"));
         var gaps = run.SpecReview is { } r && Pipeline.Ready(r) == false ? "\nThe context-free reader still sees gaps. Give them to the user, they decide." : "";
-        return "The spec is ready for the user.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + touched + extra + gaps + await SpecTurn(run);
+        return "The spec is ready for the user.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + touched + extra + risks + gaps + await SpecTurn(run);
     }
 
     async Task<string> Approve()
@@ -289,7 +292,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Code;
         run.Status = RunStatus.Running;
         store.Save(run);
-        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`.\n\n" + Trace.Format;
+        return "The spec is frozen and committed. The user may have edited it on the page: read it again before coding.\nNext: implement it with one test per scenario in new test files, tick tasks.md, then run `factory check`.\n\n" + TestQuality.Rules + "\n" + Trace.Format;
     }
 
     async Task<string> Check()
@@ -364,7 +367,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var tryIt = await Report.TryIt(store, run);
         return YourTurn("step 8 of 9, sign the evidence",
             ("Read", page is null ? $"the test report, `{Report.PathOf(store, run)}`: every requirement with its code, its tests and their result" : $"[the test report](http://127.0.0.1:{Pages.Port}/api/report/{run.Id}): every requirement with its code, its tests and their result"),
-            ("Try it by hand", (tryIt.Count == 0 ? "" : string.Join(" then ", tryIt.Select(c => $"`{c}`")) + ". ") + "Section 8 of the report lists every case to replay, with the expected result"),
+            ("Try it by hand", (tryIt.Count == 0 ? "" : string.Join(" then ", tryIt.Select(c => $"`{c}`")) + ". ") + "Section 10 of the report lists every case to replay, with the expected result"),
             ("If the evidence holds", page is null ? "reply \"I sign\"" : $"[sign on the page]({page}), or reply \"I sign\" here"),
             ("If not", "say what is wrong: the agent goes back to the code and brings new evidence"));
     }
