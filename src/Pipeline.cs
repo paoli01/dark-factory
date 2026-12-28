@@ -24,7 +24,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         {
             Id = NewId(t.Title),
             Repo = Path.GetFullPath(t.Repo), Title = t.Title.Trim(), Description = t.Description.Trim(),
-            Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Engine = engine.Id,
+            Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Engine = engine.Id, Timed = true,
         };
         store.Save(run);
         Start(run, async ct => { await Prepare(run, ct); await WriteSpec(run, null, ct); });

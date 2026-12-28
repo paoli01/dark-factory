@@ -183,6 +183,17 @@ They are stored in `~/.dark-factory/holdouts`, outside the repo: hidden, not enc
 
 **Conditional acceptance.** A test that is not met does not always have to block: a requirement to correct, a known limit. On the page, "Accept a test with a condition" lets it pass, with a mandatory reason. At the end, "Sign with this condition" accepts the evidence with something left to do. Neither blocks the pull request. Both are written at the top of the test report, which then says "Accepted with N conditions" instead of "All requirements are proven", and in the list of tickets of the project. The agent has no command for it.
 
+## The overview
+
+The first page is the overview of a project: a project is a repository, and its tickets are the stories delivered into it. It is made for whoever follows the work without reading code:
+
+- **Key figures** over 7, 30 or 90 days: tickets delivered, median lead time from request to signature, share of tickets green at the first check, requirements proven, share of the time spent waiting for a person.
+- **From ticket to signed evidence**: where the tickets went. How many were approved, how many the checks sent back to the agent before a person saw them, how many are signed, with or without a condition.
+- **Waiting for you**: the specs to approve, the evidence to sign, the agents that are stuck.
+- **Where the time goes**, **what the gates stopped**, and the open tickets.
+
+The figures come from the tickets of this computer. The waiting time is recorded from this version on: older tickets do not have it. "See this page with example data" shows the page after a month of use, with invented figures marked as such.
+
 ## The project view
 
 The "Project" button shows the whole project in tabs: requirements and their evidence, impact of the open ticket, business and technical tests, security and zones, signed tickets. It reads the repo: `openspec/specs` and `.dark-factory/history`.

@@ -51,6 +51,7 @@ public class Store
 
     public void Save(FactoryRun run)
     {
+        run.Clock();
         _runs[run.Id] = run;
         string json;
         lock (_io)

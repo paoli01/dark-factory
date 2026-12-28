@@ -243,7 +243,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var run = new FactoryRun
         {
             Id = Pipeline.NewId(title), Repo = repo, Title = title.Length > 100 ? title[..100] : title, Description = text, Engine = "ide",
-            Kind = kind, AllowTestChanges = allowTestChanges,
+            Kind = kind, AllowTestChanges = allowTestChanges, Timed = true,
             BaseBranch = baseBranch, TargetBranch = await Pipeline.TargetOf(repo, baseBranch), BaseCommit = await Shell.GitOk(repo, "rev-parse", "HEAD"), Status = RunStatus.Running, Stage = Stage.Spec,
         };
         store.Save(run);

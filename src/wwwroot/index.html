@@ -105,11 +105,88 @@ code{font-family:var(--mono);font-size:.92em}pre.code{height:auto;min-height:0;b
 [hidden]{display:none!important}
 @media (max-width:800px){body{grid-template:auto auto 1fr/1fr}nav{border-right:0;border-bottom:1px solid var(--line);max-height:180px}main{padding:18px 16px}
 .track{grid-template-columns:1fr;gap:10px}.track li{display:flex;gap:12px;text-align:left}.track li::before{display:none}.track i{margin:0}.head{flex-direction:column}}
+/* light theme and side menu: the same rules as above, restated for a screen that managers read too */
+:root{color-scheme:light;--bg:#f3f5f9;--panel:#fff;--raise:#eef2f8;--line:#dfe5ee;--text:#0f1b2d;--dim:#536179;--lamp:#d97706;--ink:#8a5200;--brand:#2563eb;--ok:#12805c;--bad:#c8323f}
+body{font:14.5px/1.5 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;grid-template:1fr/248px minmax(0,1fr)}
+button{background:#fff;border-color:#b9c4d4;border-radius:8px;font-weight:500}button:hover{border-color:var(--dim)}
+button.go{background:var(--brand);border-color:var(--brand);color:#fff}button.go:hover{background:#1d4ed8}
+a.btn{background:#fff;border-color:#b9c4d4;border-radius:8px;font-weight:500}
+:focus-visible,.pick label:has(:focus-visible){outline-color:var(--brand)}
+h1{font-size:24px;font-weight:700;letter-spacing:-.02em}h2{letter-spacing:-.01em}
+.box,.panel{border-radius:12px}.box.ask,.turn,.card section.extra{border:1px solid #f3d9a4;background:#fff7e8}
+.turn-t,.from.added b,.how tr.now td:first-child,pre .h{color:var(--ink)}.card dt{color:var(--dim)}
+.chip.ok,.from.user b,.from.ticket b{color:#0c6146}.chip.bad{color:#a11d2c}
+input[type=text],input[type=password],textarea,select{background:#fff;border-color:#8a98ad;border-radius:8px}
+.pick label{border-radius:10px;background:#fff}.pick label:has(:checked){border-color:var(--brand);background:#eef4ff}
+dialog{border-radius:14px}dialog::backdrop{background:#0b162899}
+#toast{background:#0f1b2d;color:#fff;border-radius:10px}
+main{padding:22px 28px 40px}
+#side{position:sticky;top:0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:20px 14px;background:#0b1628;color:#fff;overflow:auto}
+#side .brand{display:flex;align-items:center;gap:11px;padding:0 8px 18px;font-weight:700;font-size:16px;letter-spacing:-.01em}
+#side .item{display:flex;align-items:center;gap:12px;width:100%;height:40px;padding:0 12px;border:0;border-radius:8px;background:none;color:#b6c2d4;text-align:left}
+#side .item:hover{background:#16243a;color:#fff}#side .item[aria-current=true]{background:#1b2c47;color:#fff}
+#side #new{height:40px;margin:10px 0 4px;border:0;background:var(--brand);color:#fff;font-weight:600}#side #new:hover{background:#1d4ed8}
+#side h2{margin:16px 12px 6px;font-size:12.5px;font-weight:500;color:#8fa0b8}
+nav{flex:1;min-height:60px;padding:0;border:0}nav button{border-radius:8px;color:#dbe3ee}nav button:hover{background:#16243a}
+nav button[aria-current=true]{background:#1b2c47;border-color:transparent;color:#fff}nav small,nav .meta{color:#a5b3c8}nav .meta{padding:0 12px}
+#side #engine{display:flex;align-items:center;gap:9px;margin-top:10px;padding:11px 12px;border:0;border-radius:10px;background:#14223a;color:#fff;text-align:left;font-size:13px}
+#side #engine::before{content:"";width:8px;height:8px;border-radius:50%;background:#34d399;flex:none}#side :focus-visible{outline-color:#93b4f8}
+/* the steps of a ticket */
+.track{margin:20px 0;padding:22px 12px 18px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.track li{font-weight:500}.track li::before{top:17px;left:calc(-50% + 18px);width:calc(100% - 36px)}
+.track i{width:36px;height:36px;margin-bottom:10px;border-color:#b9c4d4;background:#fff center/18px no-repeat}
+.track .human i{border-radius:50%;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%238a98ad' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='9' cy='6.500' r='2.800'/%3E%3Cpath d='M3.700 15c.6-2.700 2.700-4 5.300-4s4.700 1.300 5.300 4'/%3E%3C/svg%3E")}
+.track .done i,.track .now i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4 9.500l3.200 3.200L14 5.500' fill='none' stroke='%23fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.track .done i{background-color:var(--ok);border-color:var(--ok)}
+.track .now i{background-color:var(--brand);border-color:var(--brand);background-image:none;box-shadow:0 0 0 5px #2563eb26}
+.track .now.human i{background-color:var(--lamp);border-color:var(--lamp);box-shadow:0 0 0 5px #d9770626;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23fff' stroke-width='1.600' stroke-linecap='round'%3E%3Ccircle cx='9' cy='6.500' r='2.800'/%3E%3Cpath d='M3.700 15c.6-2.700 2.700-4 5.300-4s4.700 1.300 5.300 4'/%3E%3C/svg%3E")}
+.track .now.live i{animation:none}.track .now.live:not(.human) i{animation:work 1.8s ease-in-out infinite}@keyframes work{50%{box-shadow:0 0 0 9px #2563eb14}}
+.track .bad i{background-color:var(--bad);border-color:var(--bad);box-shadow:none;background-image:none}.track .off i{background:#fff;border-color:var(--line)}
+/* the overview */
+#ov{display:flex;flex-direction:column;gap:18px;font-variant-numeric:tabular-nums}
+#ov .top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px}#ov .top p{margin:3px 0 0;color:var(--dim)}#ov .top select{width:auto;height:38px}
+.seg{margin-left:auto;display:flex;padding:3px;border-radius:9px;background:#e4e9f1}.seg button{height:32px;padding:0 14px;border:0;border-radius:7px;background:none;font-size:13px}
+.seg button[aria-pressed=true]{background:#fff;box-shadow:0 1px 2px rgba(15,27,45,.18)}
+#ov section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0}
+#ov h2{margin:0;font-size:16px}#ov .hd{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 20px}#ov .hd p,#ov .note{margin:0;font-size:13px;color:var(--dim)}
+#ov .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));padding:0;overflow:hidden}
+.kpi{padding:16px 20px 14px;box-shadow:-1px 0 0 #e8ecf2}.kpi small{display:block;color:var(--dim);font-size:13px;font-weight:500}
+.kpi b{display:block;margin-top:6px;font-size:30px;font-weight:600;letter-spacing:-.03em;line-height:1.1;white-space:nowrap}.kpi span{display:block;margin-top:8px;font-size:13px;color:var(--dim)}
+.kpi em{font-style:normal;font-weight:600;color:#0f7a55}.kpi em.flat{color:#47546a}.kpi em.warn{color:var(--ink)}
+#ov .two{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:18px}#ov .half{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+@media (max-width:1180px){#ov .two,#ov .half{grid-template-columns:minmax(0,1fr)}}
+#ov svg{display:block;width:100%;height:auto;margin-top:10px}#ov svg text{font-family:inherit}
+.ribbon{transition:opacity .15s}.flow:hover .ribbon{opacity:.35}.flow .ribbon:hover{opacity:1}
+.todo{margin-top:12px;padding:16px;border:1px solid var(--line);border-radius:10px}.todo:first-of-type{margin-top:14px;background:#fff7e8;border-color:#f3d9a4}
+.todo small{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--dim)}.todo small b{color:var(--ink)}.todo small b.bad{color:#a11d2c}
+.todo strong{display:block;margin-top:6px;font-size:16px;letter-spacing:-.01em}.todo p{margin:4px 0 14px;color:#47546a}
+.todo button{width:100%;height:40px;font-weight:600}.todo:first-of-type button{background:#0f1b2d;border-color:#0f1b2d;color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--dim)}.legend span{display:flex;align-items:center;gap:6px}.legend i{width:10px;height:10px;border-radius:3px}
+.hbar{display:grid;grid-template-columns:172px minmax(0,1fr) 30px;align-items:center;gap:12px;height:28px}.hbar span{display:block;height:12px;border-radius:3px;background:#eef2f8}
+.hbar span span{background:var(--brand)}.hbar b{text-align:right;font-weight:600}
+#ov .list{padding:0;overflow:hidden}#ov .list .hd{padding:16px 20px 12px}#ov .list .wide{margin:0}
+table.ov{font-size:14.5px}table.ov th{padding:8px 12px;text-align:left;font-weight:500;font-size:13px;color:var(--dim);border-top:1px solid #e8ecf2;border-bottom:1px solid #e8ecf2;white-space:nowrap}
+table.ov td{width:auto;padding:12px;border-top:0;border-bottom:1px solid #eef1f6;color:#47546a;vertical-align:middle}table.ov :is(th,td):first-child{padding-left:20px;width:auto}
+table.ov td:first-child{color:var(--text);font-weight:600}table.ov tbody tr{cursor:pointer}table.ov tbody tr:hover{background:#f7f9fc}table.ov tbody tr:last-child td{border-bottom:0}
+table.ov td button{padding:0;border:0;background:none;font-weight:600;text-align:left}
+.steps{display:flex;align-items:center;gap:12px;white-space:nowrap}.steps span{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;width:126px}.steps i{height:6px;border-radius:2px;background:var(--line)}
+.pill{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px;border-radius:13px;font-weight:500;font-size:13px;white-space:nowrap;background:#e8effe;color:#1e40af}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.pill.wait{background:#fff3dc;color:#7a4b00}.pill.red{background:#fdecee;color:#a11d2c}
+.demo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;border-radius:10px;background:#e8effe;color:#1e3a8a}.demo button{margin-left:auto}
+.empty{text-align:center;padding:56px 20px!important}.empty p{max-width:52ch;margin:8px auto 20px;color:var(--dim)}.empty .row{justify-content:center}
+@media (max-width:800px){body{grid-template:auto 1fr/1fr}#side{position:static;height:auto}nav{max-height:180px}}
 </style>
 </head>
 <body>
-<header><b>Dark Factory</b><button id="engine"></button><button id="project">Project</button><button id="new">New ticket</button></header>
+<aside id="side">
+<div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#2563eb"/><path d="M7 21V12l5 3.400V12l5 3.400V9h6v12z" fill="#fff"/></svg>Dark Factory</div>
+<button type="button" class="item" id="home"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" aria-hidden="true"><rect x="2" y="2" width="6" height="8" rx="1.500"/><rect x="10" y="2" width="6" height="4" rx="1.500"/><rect x="10" y="8" width="6" height="8" rx="1.500"/><rect x="2" y="12" width="6" height="4" rx="1.500"/></svg>Overview</button>
+<button type="button" class="item" id="project"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" aria-hidden="true"><path d="M2 5a1.500 1.500 0 011.500-1.500h3L8.300 5.500h6.200A1.500 1.500 0 0116 7v6.500a1.500 1.500 0 01-1.500 1.500h-11A1.500 1.500 0 012 13.500z"/></svg>Project</button>
+<button type="button" id="new">New ticket</button>
+<h2>Tickets</h2>
 <nav id="runs" aria-label="Tickets"></nav>
+<button type="button" id="engine"></button>
+</aside>
 <main id="main"></main>
 <dialog id="editors"></dialog>
 <div id="toast" role="alert" hidden></div>
@@ -136,6 +213,7 @@ $('#runs').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset
 $('#new').onclick=()=>{current=reviewing=null;nav();state.setup.running?(state.setup.asked?waiting():install()):form()};
 $('#project').onclick=()=>{current=reviewing=null;nav();project().catch(e=>toast(e.message))};
 $('#engine').onclick=()=>{current=reviewing=null;nav();install()};
+$('#home').onclick=()=>overview().catch(e=>toast(e.message));
 const IDE={id:'ide',label:'Copilot in the IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
 const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
 
@@ -461,8 +539,85 @@ async function chats(){
   const born=handed&&$('#copy')&&live(list,handed);if(born){handed=null;return review(born.id)}
   if(reviewing&&!editing()){const id=reviewing,rv=await api('review/'+id).catch(()=>null);
     if(rv&&reviewing===id&&!editing()&&stamp(rv)!==$('#main').dataset.hash)await review(id)}
+  if($('#ov')&&!ov.demo){const d=await api(`overview?days=${ov.days}&repo=${encodeURIComponent(ov.repo)}`).catch(()=>null);if(d&&$('#ov')&&JSON.stringify(d)!==ov.seen)await overview()}
 }
 setInterval(chats,4000);
+/* ---------- the overview: the figures of the tickets, for whoever follows the work without reading code ---------- */
+const C={blue:'#2563eb',green:'#12805c',red:'#c8323f',amber:'#d97706',slate:'#8a98ad'};
+const FLOW={head:['Requests','Spec','Checks','Signature'],cols:[['opened'],['approved','awaiting','spec','stopped'],['first','fixed','working','halted'],['signed','condition','tosign']],
+  node:{opened:['Opened',C.blue],approved:['Spec approved',C.blue],awaiting:['Waiting for approval',C.amber],spec:['Spec being written',C.slate],stopped:['Stopped',C.slate],
+    first:['Green at first check',C.green],fixed:['Fixed after a red check',C.red],working:['Being coded or checked',C.slate],halted:['Stopped or stuck',C.slate],
+    signed:['Signed',C.green],condition:['Signed with a condition',C.amber],tosign:['Waiting for signature',C.amber]}};
+const SEGMENTS=['Spec','Spec review','Approval','Code','Gates','Code review','Signature'],SEGMENT={Prepare:0,Spec:0,SpecReview:1,Approve:2,Code:3,Sensors:4,Holdout:4,Review:5,Sign:6,Publish:7};
+let ov={days:30,repo:'',demo:false,seen:''};try{ov.repo=localStorage.getItem('project')||''}catch{}
+const mins=m=>{if(m==null)return'–';m=Math.round(m);return m<1?'under 1 min':m<60?m+' min':m<1440?`${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')}`:`${Math.floor(m/1440)} d ${Math.round(m%1440/60)} h`};
+const ago=d=>d?mins((Date.now()-new Date(d))/6e4):'';
+/* what the figures look like after a month of use: shown on request, never mixed with real tickets */
+const DEMO=days=>{const k={7:[13,{'approved|first|signed':4,'approved|first|condition':1,'approved|fixed|signed':2,'approved|fixed|tosign':1,'approved|working':3,spec:1,awaiting:1},7,5,98,107,63,60,52,1,71,[4,3,1,1,1,1]],
+    30:[48,{'approved|first|signed':25,'approved|first|condition':2,'approved|fixed|signed':13,'approved|fixed|condition':2,'approved|fixed|tosign':1,'approved|working':3,spec:1,awaiting:1},42,31,112,145,63,57,318,4,73,[14,11,6,5,4,3,2]],
+    90:[131,{'approved|first|signed':70,'approved|first|condition':4,'approved|fixed|signed':43,'approved|fixed|condition':8,'approved|fixed|tosign':1,'approved|working':3,spec:1,awaiting:1},125,67,146,212,62,48,935,12,74,[47,38,21,16,15,11,7]]}[days];
+  const at=m=>new Date(Date.now()-m*6e4).toISOString(),row=(id,title,project,stage,status,kind,reds,scenarios,proven,age,wait)=>({id,title,project,stage,status,kind,reds,scenarios,proven,chat:true,createdAt:at(age),since:wait&&at(wait)});
+  const open=[row('d1','IBAN validator','Payment system','Sign','AwaitingProof','proof',0,7,7,100,12),row('d2','Cut-off time change','Payment system','Approve','AwaitingSpec','spec',0,9,0,130,65),row('d3','Trade status report','Payment system','Code','Running',null,2,8,5,52),
+    row('d4','Fee rounding','Payment system','Sensors','Running',null,0,6,6,38),row('d5','Message version 10','Payment system','Code','Running',null,0,11,2,21),row('d6','Holiday calendar','Payment system','Spec','Running',null,0,0,0,6)];
+  return {days,projects:[],repo:null,total:k[0],delivered:k[2],deliveredBefore:k[3],lead:k[4],leadBefore:k[5],first:k[6],firstBefore:k[7],scenarios:k[8],proven:k[8],conditions:k[9],waitShare:k[10],paths:k[1],
+    gates:['Traceability','Test quality','Tests','Hidden acceptance tests','Locked files','Build','Security'].map((name,i)=>({name,count:k[11][i]||0})).filter(g=>g.count),
+    time:[[54,156],[48,126],[48,138],[42,114],[42,132],[36,102],[36,90],[36,96],[30,72],[30,66]].map(([agent,wait],i)=>({title:'Ticket '+(i+1),at:at((9-i)*days*144),agent,wait})),waiting:open.slice(0,2),open}};
+function flowChart(paths){
+  const n={},links={},add=(o,k,v)=>o[k]=(o[k]||0)+v;let total=0;
+  for(const [p,v] of Object.entries(paths)){const s=p.split('|');total+=v;add(n,'opened',v);s.forEach(k=>add(n,k,v));add(links,'opened>'+s[0],v);if(s[1])add(links,s[0]+'>'+s[1],v);if(s[2])add(links,s[1]+'>'+s[2],v)}
+  if(!total)return'';
+  const X=[0,236,492,720],T=40,GAP=34,most=Math.max(...FLOW.cols.map(c=>c.filter(k=>n[k]).length-1)),K=(236-GAP*most)/total,pos={},grads={};let bottom=0,ribbons='';
+  FLOW.cols.forEach((col,i)=>{let y=T;for(const k of col.filter(k=>n[k])){const h=Math.max(4,n[k]*K);pos[k]={x:X[i],y,h,o:y,i:y};y+=h+GAP}bottom=Math.max(bottom,y-GAP)});
+  for(let i=0;i<3;i++)for(const a of FLOW.cols[i])for(const b of FLOW.cols[i+1]){const v=links[a+'>'+b];if(!v)continue;
+    const A=pos[a],B=pos[b],h=Math.max(2,v*K),x1=A.x+10,x2=B.x,m=(x1+x2)/2,y1=A.o,y2=B.i,ca=FLOW.node[a][1],cb=FLOW.node[b][1],id='g'+ca.slice(1)+cb.slice(1);A.o+=v*K;B.i+=v*K;grads[id]=[ca,cb];
+    ribbons+=`<path class="ribbon" fill="url(#${id})" fill-opacity="${cb===C.amber||cb===C.slate?.45:.22}" d="M${x1} ${y1.toFixed(1)}C${m} ${y1.toFixed(1)} ${m} ${y2.toFixed(1)} ${x2} ${y2.toFixed(1)}L${x2} ${(y2+h).toFixed(1)}C${m} ${(y2+h).toFixed(1)} ${m} ${(y1+h).toFixed(1)} ${x1} ${(y1+h).toFixed(1)}Z"><title>${v} ${esc(FLOW.node[a][0].toLowerCase())}, then ${esc(FLOW.node[b][0].toLowerCase())}</title></path>`}
+  const done=(n.signed||0)+(n.condition||0),said=`${total} ticket${total>1?'s':''} opened, ${done} signed${n.condition?`, ${n.condition} of them with a condition`:''}. ${n.fixed?`${n.fixed} needed a fix by the agent after a red check, before a person saw ${n.fixed>1?'them':'it'}.`:'None needed a fix after a red check.'}`;
+  return `<p class="note" style="margin-top:6px">${said}</p><svg viewBox="0 0 880 ${Math.ceil(bottom+22)}" role="img" aria-label="${esc(said)}"><defs>${Object.entries(grads).map(([id,[a,b]])=>`<linearGradient id="${id}"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`).join('')}</defs>
+    ${FLOW.head.map((t,i)=>`<text x="${X[i]}" y="14" font-size="12.5" font-weight="600" fill="#536179">${i+1}. ${t}</text>`).join('')}<line x1="0" x2="880" y1="24" y2="24" stroke="#e8ecf2"/>${ribbons}
+    ${Object.entries(pos).map(([k,p])=>`<rect x="${p.x}" y="${p.y.toFixed(1)}" width="10" height="${p.h.toFixed(1)}" rx="3" fill="${FLOW.node[k][1]}"/><text x="${p.x+18}" y="${(p.y+p.h/2-3).toFixed(1)}" font-size="13" font-weight="600" fill="#0f1b2d">${n[k]}</text><text x="${p.x+18}" y="${(p.y+p.h/2+13).toFixed(1)}" font-size="12.5" fill="#39465b">${FLOW.node[k][0]}</text>`).join('')}</svg>`}
+function timeChart(list){
+  const max=Math.max(...list.map(t=>t.agent+t.wait),1),step=[5,10,15,30,60,120,240,480,1440,2880].find(s=>max/s<=4)||Math.ceil(max/4/1440)*1440,top=step*Math.ceil(max/step),y=v=>172-v*160/top,slot=560/list.length;
+  const tick=v=>step>=60?v/60+' h':v+' min';let s='';
+  for(let v=0;v<=top;v+=step)s+=`<line x1="44" x2="600" y1="${y(v)}" y2="${y(v)}" stroke="#e8ecf2"/><text x="36" y="${y(v)+4}" text-anchor="end" font-size="12" fill="#536179">${tick(v)}</text>`;
+  list.forEach((t,i)=>{const cx=44+slot*(i+.5),a=y(t.agent),w=y(t.agent+t.wait);
+    s+=`<g><title>${esc(t.title)}: agent ${mins(t.agent)}, waiting ${mins(t.wait)}</title><rect x="${cx-slot/2}" y="0" width="${slot}" height="180" fill-opacity="0"/><rect x="${cx-11}" y="${a}" width="22" height="${Math.max(0,172-a)}" rx="3" fill="${C.blue}"/><rect x="${cx-11}" y="${w}" width="22" height="${Math.max(0,a-w-2)}" rx="3" fill="${C.amber}"/><text x="${cx}" y="200" text-anchor="middle" font-size="12" fill="#536179">${new Date(t.at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</text></g>`});
+  return `<svg viewBox="0 0 600 206" role="img" aria-label="Time per signed ticket, split between the agent and waiting for a person">${s}</svg>`}
+async function overview(){
+  current=reviewing=null;nav();
+  const d=ov.demo?DEMO(ov.days):await api(`overview?days=${ov.days}&repo=${encodeURIComponent(ov.repo)}`);ov.seen=JSON.stringify(d);
+  const span=`previous ${d.days} days`,none='<span>No signed ticket in this period</span>',delta=(now,was,word,better)=>was==null||now==null?'':`<em class="${now===was?'flat':better?'':'warn'}">${word}</em> on the ${span}`;
+  const lead=d.lead!=null&&d.leadBefore?Math.round(100*(d.lead-d.leadBefore)/d.leadBefore):null,pts=d.first!=null&&d.firstBefore!=null?Math.round(d.first-d.firstBefore):null,more=d.delivered-d.deliveredBefore;
+  const kpis=[['Tickets delivered',d.delivered,`<span>${more?delta(d.delivered,d.deliveredBefore,(more>0?'+':'−')+Math.abs(more),more>0):`Same as the ${span}`}</span>`],
+    ['Median lead time',mins(d.lead),d.lead==null?none:`<span>${lead==null?'From request to signature':delta(lead,0,(lead>0?'+':lead<0?'−':'')+Math.abs(lead)+'%',lead<=0)}</span>`],
+    ['Green at first check',d.first==null?'–':Math.round(d.first)+'%',d.first==null?none:`<span>${pts==null?'Of the signed tickets':delta(pts,0,(pts>0?'+':pts<0?'−':'')+Math.abs(pts)+' pts',pts>=0)}</span>`],
+    ['Requirements proven',d.scenarios?Math.floor(100*d.proven/d.scenarios)+'%':'–',d.scenarios?`<span><em class="flat">${d.proven} of ${d.scenarios}</em> scenarios${d.conditions?`, ${d.conditions} condition${d.conditions>1?'s':''}`:' have a passing test'}</span>`:none],
+    ['Time spent waiting',d.waitShare==null?'–':Math.round(d.waitShare)+'%',d.waitShare==null?'<span>Measured from the next signed ticket</span>':'<span><em class="warn">for a person</em> to approve or sign</span>']];
+  const state=t=>t.kind==='stuck'?['red','Agent stuck']:t.kind?['wait','Waiting for you']:t.status==='Queued'?['','Queued']:t.reds&&t.stage==='Code'?['red','Fixing a red gate']:['Sensors','Holdout'].includes(t.stage)?['','Checks running']:['','Agent working'];
+  const card=t=>{const [label,text,go]=t.kind==='proof'?['Evidence to sign',t.scenarios?`${t.proven} of ${t.scenarios} requirements proven. All gates are green.`:'All gates are green.','Review the evidence']:t.kind==='spec'?['Spec to approve','Read the scenarios, then approve or comment.','Read the spec']:['Agent stuck','It stopped after too many red checks. Read what fails, then give it a hint.','See what fails'];
+    return `<div class="todo"><small><b class="${t.kind==='stuck'?'bad':''}">${label}</b><span>${ago(t.since)}</span></small><strong>${esc(t.title)}</strong><p>${text}</p><button type="button" data-go="${esc(t.id)}" data-chat="${t.chat}">${go}</button></div>`};
+  const gmax=Math.max(...d.gates.map(g=>g.count),1),agent=d.time.reduce((s,t)=>s+t.agent,0),wait=d.time.reduce((s,t)=>s+t.wait,0),name=d.projects.find(p=>p.repo===d.repo)?.name;
+  $('#main').innerHTML=`<div id="ov">${ov.demo?'<div class="demo"><b>This is an example.</b> These figures are invented, to show the page after a month of use.<button type="button" data-demo="">Back to my tickets</button></div>':''}
+  <div class="top"><div><h1>${ov.demo?'Overview of a payment system':name?'Overview of '+esc(name):d.projects.length?'Overview of all projects':'Overview'}</h1><p>${ov.demo?'Example data. ':''}${name||ov.demo?'One project, its tickets':'Every project on this computer'}, over the last ${d.days} days.</p></div>
+    <div class="seg" role="group" aria-label="Period">${[7,30,90].map(n=>`<button type="button" data-days="${n}" aria-pressed="${n===d.days}">${n} days</button>`).join('')}</div>
+    ${d.projects.length>1?`<select id="ovrepo" aria-label="Project"><option value="*">All projects</option>${d.projects.map(p=>`<option value="${esc(p.repo)}" ${p.repo===d.repo?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`:''}</div>
+  ${!d.total?`<section class="empty"><h2>No ticket yet</h2><p>Open a first ticket: this page then shows what was delivered, what the checks stopped and what waits for you. Or look at an example first.</p><div class="row"><button type="button" class="go" data-new="">New ticket</button><button type="button" data-demo="1">Show an example</button></div></section>`:`
+  <section class="kpis" aria-label="Key figures">${kpis.map(([l,v,n])=>`<div class="kpi"><small>${l}</small><b>${v}</b>${n}</div>`).join('')}</section>
+  <div class="two"><section class="flow"><div class="hd"><h2>From ticket to signed evidence</h2><p>Read from left to right. Each band is a group of tickets, its width is their number.</p></div>${flowChart(d.paths)||`<p class="note" style="margin-top:10px">No ticket opened in the last ${d.days} days.</p>`}</section>
+    <section><h2>Waiting for you</h2>${d.waiting.map(card).join('')||'<p class="note" style="margin-top:10px">Nothing. Every open ticket is with the agent.</p>'}</section></div>
+  <div class="half"><section><div class="hd"><h2>${wait>agent?'People wait longer than the agent works':'Where the time goes'}</h2><div class="legend"><span><i style="background:${C.blue}"></i>Agent</span><span><i style="background:${C.amber}"></i>Waiting for a person</span></div></div>
+      ${d.time.length?timeChart(d.time):'<p class="note" style="margin-top:10px">Shown after the next signed ticket: older tickets did not record their waiting time.</p>'}</section>
+    <section><div class="hd"><h2>What the gates stopped</h2><p>${d.gates.reduce((s,g)=>s+g.count,0)} red checks sent back to the agent</p></div><div style="margin-top:14px">${d.gates.map(g=>`<div class="hbar">${esc(g.name)}<span><span style="width:${100*g.count/gmax}%"></span></span><b>${g.count}</b></div>`).join('')||`<p class="note">No red check in the last ${d.days} days.</p>`}</div></section></div>
+  <section class="list"><div class="hd"><h2>Open tickets</h2></div>${d.open.length?`<div class="wide"><table class="ov"><thead><tr><th scope="col">Ticket</th><th scope="col">Project</th><th scope="col">Progress</th><th scope="col">State</th><th scope="col">Proven</th><th scope="col">Open for</th></tr></thead><tbody>
+    ${d.open.map(t=>{const at=SEGMENT[t.stage]??0,[tone,label]=state(t),col=tone==='wait'?C.amber:tone==='red'?C.red:'#93b4f8';
+      return `<tr data-go="${esc(t.id)}" data-chat="${t.chat}"><td><button type="button">${esc(t.title)}</button></td><td>${esc(t.project)}</td><td><span class="steps"><span aria-hidden="true">${SEGMENTS.map((_,i)=>`<i style="background:${i<at?C.blue:i===at?col:''}"></i>`).join('')}</span>${SEGMENTS[Math.min(at,6)]}</span></td><td><span class="pill ${tone}">${label}</span></td><td>${t.scenarios?`${t.proven} of ${t.scenarios}`:'–'}</td><td>${ago(t.createdAt)}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="note" style="padding:0 20px 18px">No open ticket.</p>'}</section>${ov.demo?'':'<p class="note"><button type="button" data-demo="1">See this page with example data</button></p>'}`}</div>`;
+  home();window.scrollTo(0,0);
+  if($('#ovrepo'))$('#ovrepo').onchange=e=>{ov.repo=e.target.value;try{localStorage.setItem('project',ov.repo)}catch{}overview().catch(x=>toast(x.message))};
+  $('#ov').onclick=e=>{const b=e.target.closest('[data-days],[data-demo],[data-new],[data-go]');if(!b)return;const s=b.dataset;
+    if('new' in s)return $('#new').click();
+    if('go' in s){if(ov.demo)return toast('This ticket belongs to the example.');return s.chat==='true'?review(s.go).catch(x=>toast(x.message)):open(s.go)}
+    if('days' in s)ov.days=+s.days;else ov.demo=!!s.demo;overview().catch(x=>toast(x.message))}}
+const home=()=>$('#home').setAttribute('aria-current',String(!!$('#ov')));
+document.addEventListener('click',()=>setTimeout(home,60));
 /* the project end to end, in tabs */
 const PTABS=[['req','Requirements'],['impact','Impact'],['tests','Tests'],['sec','Security'],['tickets','Tickets and evidence']];
 const MARK={passed:['✔','ok'],failed:['✘','bad'],skipped:['skipped',''],missing:['not run','']};
@@ -529,7 +684,7 @@ function detail(){
   if(r.status==='AwaitingSpec')ask=GAPS(r.specReview)+APPROVE;
   if(r.status==='AwaitingProof')ask=PROOF(r.id);
   if(r.status==='Ready')ask=turn('Open the PR',`<p><b>Everything is green.</b> The evidence is signed. Read the diff below. The branch <code>${esc(r.branch)}</code> is committed locally, nothing was pushed.</p><button class="go" id="publish">Push and open the PR</button>`);
-  if(r.status==='Published')ask=`<div class="box"><p>PR open: ${/^https:/.test(r.prUrl||'')?`<a style="color:var(--lamp)" href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'see GitHub'}. Merging is up to you.</p></div>`;
+  if(r.status==='Published')ask=`<div class="box"><p>PR open: ${/^https:/.test(r.prUrl||'')?`<a href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'see GitHub'}. Merging is up to you.</p></div>`;
   if(r.error)ask+=`<div class="box err"><p>${esc(r.error)}</p></div>`;
   const its=itsOf(r);
   const cost=r.agentCalls+' session'+(r.agentCalls>1?'s':'')+(r.credits?`, ${r.credits.toLocaleString('en-GB',{maximumFractionDigits:1})} AI credits`:'')+(r.premiumRequests?`, ${r.premiumRequests} premium requests`:'')+(r.usd?`, ${r.usd.toLocaleString('en-GB',{maximumFractionDigits:2})} USD estimated`:'')+(r.tokens?`, ${r.tokens.toLocaleString('en-GB')} tokens`:'');
@@ -573,7 +728,7 @@ load().then(async()=>{
   const ready=engine(state.engine)?.installed&&state.openspec,s=state.setup;
   await chats();const asked=new URLSearchParams(location.search).get('spec');
   if(asked){review(asked).catch(e=>{toast(e.message);form()});listen();return}
-  s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready&&!live(state.chat,s.ready.repo)?done(s.ready):live(state.chat)?review(live(state.chat).id):state.runs.length?open(state.runs[0].id):form();listen()}).catch(e=>toast(e.message));
+  s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready&&!live(state.chat,s.ready.repo)?done(s.ready):live(state.chat)?review(live(state.chat).id):overview();listen()}).catch(e=>toast(e.message));
 </script>
 </body>
 </html>

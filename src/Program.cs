@@ -119,6 +119,7 @@ IEnumerable<object> Plans(Store s, FactoryRun r)
         .Select(x => new { x.x.Requirement, scenario = x.x.Name, x.p!.Score, x.p.Priority, x.p.Level, x.p.Why });
 }
 app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => Directory.Exists(r.Repo)).Take(8).Select(r => new { r.Id, r.Title, r.Repo, r.Status }), Json.Options));
+app.MapGet("/api/overview", (int? days, string? repo) => Results.Json(Overview.Read([.. store.Runs.Select(r => (r, false)), .. new Store("ide").Runs.Select(r => (r, true))], days ?? 30, repo), Json.Options));
 app.MapGet("/api/project", async (string repo) => { Known(repo); return Results.Json(await Project.Read(repo, store, new Store("ide")), Json.Options); });
 app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ticket) =>
 {

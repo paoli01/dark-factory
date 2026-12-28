@@ -118,6 +118,8 @@ public static class Report
         var technical = tests.Except(business).ToList();
         var proved = rows.Count(r => r.Status == "passed");
         var done = run.Signature is not null;
+        run.Scenarios = rows.Count;
+        run.Proven = rows.Count(r => r.Status is "passed" or "condition");
         var allGood = rows.All(r => r.Status is "passed" or "condition") && rows.Count > 0 && last?.Green == true;
         var conditions = run.Conditions;
         var approval = run.SpecCommit == "" ? "" : (await Shell.Git(repo, "log", "-1", "--format=%an, on %ad", "--date=format:%Y-%m-%d %H:%M", run.SpecCommit)).Output.Trim();

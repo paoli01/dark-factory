@@ -111,6 +111,21 @@ public class FactoryRun
     /// <summary>IDE mode: the decisions for which the page was already opened in front of the user.</summary>
     public List<string> Shown { get; set; } = [];
     public List<Iteration> Iterations { get; set; } = [];
+    /// <summary>The decisions left to the user, with their start and end: how long the ticket waited for a person.</summary>
+    public List<Wait> Waits { get; set; } = [];
+    /// <summary>True for a ticket whose waits were recorded from its first minute. Older tickets have no such record.</summary>
+    public bool Timed { get; set; }
+    /// <summary>The scenarios of the spec, and those proven, as of the last test report.</summary>
+    public int Scenarios { get; set; }
+    public int Proven { get; set; }
+    /// <summary>Opens a wait when the ticket stops for a person, closes it when it starts again. Called on every save.</summary>
+    public void Clock()
+    {
+        var kind = Status switch { RunStatus.AwaitingSpec => "spec", RunStatus.AwaitingProof => "proof", RunStatus.Failed when SpecCommit != "" && Signature is null => "stuck", _ => null };
+        var open = Waits.FindIndex(w => w.To is null);
+        if (open >= 0 && Waits[open].Kind != kind) { Waits[open] = Waits[open] with { To = DateTimeOffset.Now }; open = -1; }
+        if (open < 0 && kind is not null) Waits.Add(new(kind, DateTimeOffset.Now, null));
+    }
     /// <summary>Who signed the evidence, when, and from where: the page, or the command authorized in the chat.</summary>
     public Signature? Signature { get; set; }
     /// <summary>Conditional acceptance: written by the user on the page only, never by the agent.</summary>
