@@ -215,18 +215,25 @@ if ($Demo) {
 }
 elseif ($New) {
     Step "4. Nouveau projet : $RepoPath"
-    if (Test-Path $RepoPath) { throw "$RepoPath existe déjà." }
     $name = (Split-Path $RepoPath -Leaf) -replace '[^A-Za-z0-9_.]', '_' -replace '^(?=\d)', '_'
-    New-Item -ItemType Directory $RepoPath | Out-Null
+    $lib = "src/$name/$name.csproj"
+    $tests = "tests/$name.Tests/$name.Tests.csproj"
+    # Nos deux projets sans aucun commit viennent d'une installation interrompue : on la reprend.
+    $resume = (Test-Path (Join-Path $RepoPath '.git')) -and (Test-Path (Join-Path $RepoPath $lib)) -and (Test-Path (Join-Path $RepoPath $tests)) -and -not (git -C $RepoPath rev-list -n 1 --all)
+    if ($resume) { Ok 'installation interrompue, reprise' }
+    elseif (Test-Path $RepoPath) { throw "$RepoPath existe déjà. Supprime-le ou choisis un autre dossier." }
+    else { New-Item -ItemType Directory $RepoPath | Out-Null }
     Push-Location $RepoPath
     try {
-        Native 'git init' { git init -q -b main }
-        Native 'dotnet new' { dotnet new gitignore | Out-Null }
-        Native 'dotnet new' { dotnet new sln -n $name | Out-Null }
-        Native 'dotnet new' { dotnet new classlib -n $name -o "src/$name" --no-restore | Out-Null }
-        Native 'dotnet new' { dotnet new xunit -n "$name.Tests" -o "tests/$name.Tests" --no-restore | Out-Null }
-        Native 'dotnet add' { dotnet add "tests/$name.Tests" reference "src/$name" | Out-Null }
-        Native 'dotnet sln' { dotnet sln add "src/$name" "tests/$name.Tests" | Out-Null }
+        if (-not $resume) {
+            Native 'git init' { git init -q -b main }
+            Native 'dotnet new' { dotnet new gitignore | Out-Null }
+            Native 'dotnet new' { dotnet new classlib -n $name -o "src/$name" --no-restore | Out-Null }
+            Native 'dotnet new' { dotnet new xunit -n "$name.Tests" -o "tests/$name.Tests" --no-restore | Out-Null }
+        }
+        Native 'dotnet add' { dotnet add $tests reference $lib | Out-Null }
+        # Écrite ici, sans « dotnet sln add » : depuis le SDK 11, dotnet new ajoute déjà le projet à la solution et l'ajout échoue.
+        WriteUtf8 (Join-Path (Get-Location).ProviderPath "$name.slnx") "<Solution>`n  <Folder Name=`"/src/`">`n    <Project Path=`"$lib`" />`n  </Folder>`n  <Folder Name=`"/tests/`">`n    <Project Path=`"$tests`" />`n  </Folder>`n</Solution>`n"
     }
     finally { Pop-Location }
     Ok "bibliothèque $name et ses tests"

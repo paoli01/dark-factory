@@ -159,7 +159,7 @@ function install(){
     $('#keyrow').hidden=!!e?.ide;$('#account').hidden=!!e?.ide;$('#login').hidden=!e?.installed;
     $('#testhelp').textContent=e?.ide?'L’usine ajoute ses agents et ses contrôles au repo. Tu travailles ensuite dans le chat Copilot.':'Un court appel au modèle vérifie que l’agent répond.';$('#forget').hidden=!e?.hasKey;
     $('#keyhelp').textContent=e&&!e.takesKey?`${e.label} passe par ton compte, sans clé. Si tu colles une clé Claude, OpenAI ou Gemini, l'agent correspondant est choisi à la place.`:e?.hasKey?'Une clé est déjà enregistrée. Laisse vide pour la garder.':'Colle-la : le bon agent est choisi tout seul. Elle reste sur ce poste, chiffrée.';
-    const t=f.target.value,needs=t==='repo'||t==='new';$('#path').hidden=!needs;f.repo.required=needs;$('#pathhelp').textContent=t==='new'?'Le dossier sera créé. Il ne doit pas exister.':'Il ne doit pas avoir de modification en cours.'};
+    const t=f.target.value,needs=t==='repo'||t==='new';$('#path').hidden=!needs;f.repo.required=needs;$('#pathhelp').textContent=t==='new'?'Le dossier sera créé. S&#39;il vient d&#39;une installation interrompue, elle est reprise.':'Il ne doit pas avoir de modification en cours.'};
   f.key.oninput=()=>{const hit=state.engines.flatMap(e=>e.keyPrefixes.map(p=>[p,e.id])).filter(([p])=>f.key.value.trim().startsWith(p)).sort((a,b)=>b[0].length-a[0].length)[0];
     if(hit){f.engine.value=hit[1];sync()}};
   $('#setup').onchange=sync;sync();

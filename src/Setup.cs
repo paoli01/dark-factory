@@ -27,7 +27,8 @@ public class Setup(Store store, Settings settings)
             : key is null ? throw new FactoryException("Choisis un moteur ou colle une clé API.")
             : Engines.FromKey(key) ?? throw new FactoryException("Clé non reconnue. Choisis le moteur auquel elle correspond.");
         if (r.Repo is not null && !Path.IsPathFullyQualified(r.Repo)) throw new FactoryException("Donne le chemin complet du dossier.");
-        if (r.New && (r.Repo is null || Directory.Exists(r.Repo))) throw new FactoryException($"Ce dossier existe déjà : {r.Repo}");
+        // Un dossier existant est jugé par setup.ps1, qui reprend une installation interrompue.
+        if (r.New && r.Repo is null) throw new FactoryException("Donne le dossier du projet à créer.");
         if (!r.Demo && !r.New && r.Repo is not null && !Directory.Exists(r.Repo)) throw new FactoryException($"Dossier introuvable : {r.Repo}");
         var script = Path.Combine(System.Environment.GetEnvironmentVariable("DARK_FACTORY_ROOT") ?? "", "setup.ps1");
         if (!File.Exists(script)) throw new FactoryException("setup.ps1 introuvable. Lance l'application par « Dark Factory.cmd » ou start.ps1.");
