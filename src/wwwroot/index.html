@@ -340,6 +340,9 @@ function specCards(el,rv,saved){
 const editing=()=>!!$('.card form');
 const guard=()=>{if(editing())throw new Error('A card is still open: save it or cancel first.')};
 const turn=(step,html)=>`<div class="box ask turn"><p class="turn-t">Your turn <span>${step}</span></p>${html}</div>`;
+/* what the reader without context still finds unclear: to be judged before approving, not discovered in the report */
+const GAPS=review=>{const left=[...(review||'').matchAll(/^\W*(Blocker|Major|Nit)\][*\s]*(.+)$/gim)].map(m=>[m[1],m[2].replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')]);
+  return left.length?`<div class="box err hitbox" id="gaps"><h2>Read before approving: ${left.length} remark${left.length>1?'s':''} from the spec reviewer</h2><p class="meta">An agent that knows nothing about the project read the spec. What it still finds unclear will be decided by the coding agent, unless you correct a card or write a comment.</p><ul>${left.map(([k,t])=>`<li><b>${k}</b> ${inline(t)}</li>`).join('')}</ul></div>`:''};
 const APPROVE=turn('Approve the spec',`<ol><li>Read each card below: what is not there will not be checked. You did not ask for the highlighted examples: the agent added them. Tick those you accept.</li><li>A detail to change: “Edit” on the card. A wider change: write it here, the agent takes care of it.</li><li>Approve. The spec is then frozen, the factory codes and tests on its own until the review.</li></ol>
   <label><span>Comments for the agent</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Approve the spec</button><button id="revise">Send my comments</button></div>`);
 
@@ -375,7 +378,7 @@ async function review(id){
   const bad=['Failed','Stopped'].includes(rv.status),ready=rv.status==='Ready',its=itsOf(rv);
   const head=`<h1>${esc(rv.title)}</h1><p class="meta">${esc(rv.repo)}</p>`+`<ol class="track">${trackOf(ready?{...rv,stage:'Publish'}:rv,bad,rv.status==='Running')}</ol>`;
   const wait=rv.status==='AwaitingSpec',draft=$('#fix')?.value||'';if((rv.status!=='Running'||rv.stage==='Review')&&relay?.id===id)relay=null;
-  $('#main').innerHTML=head+(wait?APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Open the PR',`<ol><li>The evidence is signed, the report is in the branch.</li><li>Read the diff of <code>${esc(rv.branch)}</code>, then push the branch and open the PR to <code>${esc(rv.target)}</code>, whenever you want: <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Nothing was pushed, and <code>${esc(rv.target)}</code> did not move.</li></ol>`):bad&&rv.iterations.length?STUCK(rv.iterations):relay?.id===id?RELAY():`<div class="box ${bad?'err':''}"><p>${bad?'The factory stopped. The cause is in the report and in the chat.':'<b>Nothing to do here.</b> The agent is working in the chat.'}</p></div>`)+(its?`<h2>Checks</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
+  $('#main').innerHTML=head+(wait?GAPS(rv.specReview)+APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Open the PR',`<ol><li>The evidence is signed, the report is in the branch.</li><li>Read the diff of <code>${esc(rv.branch)}</code>, then push the branch and open the PR to <code>${esc(rv.target)}</code>, whenever you want: <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Nothing was pushed, and <code>${esc(rv.target)}</code> did not move.</li></ol>`):bad&&rv.iterations.length?STUCK(rv.iterations):relay?.id===id?RELAY():`<div class="box ${bad?'err':''}"><p>${bad?'The factory stopped. The cause is in the report and in the chat.':'<b>Nothing to do here.</b> The agent is working in the chat.'}</p></div>`)+(its?`<h2>Checks</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
   specCards($('#spec'),rv,async()=>{const y=scrollY;await review(id);window.scrollTo(0,y)});
   $('#main').dataset.hash=stamp(rv);
   if($('#fix'))$('#fix').value=draft;
@@ -466,7 +469,7 @@ function detail(){
   const draft=$('#fix')?.value,focused=document.activeElement?.id==='fix';
   const track=trackOf(r,bad,live);
   let ask='';
-  if(r.status==='AwaitingSpec')ask=APPROVE;
+  if(r.status==='AwaitingSpec')ask=GAPS(r.specReview)+APPROVE;
   if(r.status==='AwaitingProof')ask=PROOF(r.id);
   if(r.status==='Ready')ask=turn('Open the PR',`<p><b>Everything is green.</b> The evidence is signed. Read the diff below. The branch <code>${esc(r.branch)}</code> is committed locally, nothing was pushed.</p><button class="go" id="publish">Push and open the PR</button>`);
   if(r.status==='Published')ask=`<div class="box"><p>PR open: ${/^https:/.test(r.prUrl||'')?`<a style="color:var(--lamp)" href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'see GitHub'}. Merging is up to you.</p></div>`;

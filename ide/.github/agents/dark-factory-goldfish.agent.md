@@ -18,6 +18,7 @@ and `.agents/agents/implementation_readiness.md` exist, read them first and appl
    `test-plan.json` gives the risk of each scenario (probability x impact), its priority and its test level. Report a risk
    that is clearly too low, or a requirement on money, data or security with no scenario for the failure case.
    One line each: `[Blocker|Major|Nit] file, heading: what is missing`. At most 12 lines. Do not propose features.
+   `tasks.md` is a checklist: do not report that it names no file, no test and no command, the factory runs the checks.
 
 Finish with exactly one line:
 VERDICT: READY
