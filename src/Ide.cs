@@ -16,7 +16,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     const int MaxStopBlocks = 3;
 
     public static bool Handles(string[] args) =>
-        args is ["start" or "spec" or "spec-review" or "approve" or "check" or "finish" or "sign" or "return" or "resume" or "stop" or "status" or "hook-stop" or "hook-tool", ..];
+        args.Length > 0 && (Commands.Contains(args[0]) || args[0] is "hook-stop" or "hook-tool");
+
+    public static readonly string[] Commands = ["start", "spec", "spec-review", "approve", "check", "finish", "sign", "return", "resume", "stop", "status"];
 
     public static async Task<int> Run(string[] args)
     {
@@ -257,7 +259,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.SpecReview;
         run.Status = RunStatus.Running;
         store.Save(run);
-        return $"The spec is valid.\nNext: call the `Dark Factory Goldfish` agent as a subagent and give it only the change name, `{run.Id}`: no summary, no context. Save its full answer, unedited, to .factory/spec-review.md, then run `factory spec-review`.";
+        return $"The spec is valid.\nNext: call the custom agent named exactly `Dark Factory Goldfish` as a sub-agent. Not `Dark Factory`, which is you. Give it only the change name, `{run.Id}`: no summary, no context. It only reads files and needs no command. If this chat cannot call it, ask the user to open a new chat, pick `Dark Factory Goldfish`, type the change name and paste the answer here. Save its full answer, unedited, to .factory/spec-review.md, then run `factory spec-review`.";
     }
 
     string SpecReviewFile => Path.Combine(repo, ".factory", "spec-review.md");
@@ -355,7 +357,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         // A review is only valid for the code it read.
         File.Delete(Path.Combine(dir, "review.md"));
         store.Save(run);
-        return $"{summary}\n\nGREEN.\nNext: call the `Dark Factory Review` agent for `{run.Id}`, save its full answer to .factory/review.md, then run `factory finish`.";
+        return $"{summary}\n\nGREEN.\nNext: call the custom agent named exactly `Dark Factory Review` as a sub-agent for `{run.Id}`. Not `Dark Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`.";
     }
 
     async Task<string> Finish()
@@ -466,10 +468,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             (RunStatus.Ready, _) => "nothing, the ticket is finished.",
             (RunStatus.Failed or RunStatus.Stopped, _) => "ask the user. They can run `factory resume`.",
             (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}` with .factory/spec-guide.md, then run `factory spec`.",
-            (_, Stage.SpecReview) => $"call the `Dark Factory Goldfish` agent with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
+            (_, Stage.SpecReview) => $"call the custom agent named exactly `Dark Factory Goldfish` as a sub-agent, not `Dark Factory`, with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
             (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
             (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
-            (_, Stage.Review) => "call the `Dark Factory Review` agent, save its answer to .factory/review.md, then run `factory finish`.",
+            (_, Stage.Review) => "call the custom agent named exactly `Dark Factory Review` as a sub-agent, not `Dark Factory`, save its answer to .factory/review.md, then run `factory finish`.",
             (_, Stage.Sign) => "wait for the user: `factory sign` if they sign the evidence, `factory return <their remark>` if they refuse it." + await ProofTurn(run),
             _ when File.Exists(Refusal) => $"{Prompts.Returned}{(await File.ReadAllTextAsync(Refusal)).Trim()}\nThen run `factory check`.",
             _ => "the spec is approved and frozen. Read it, implement it, then run `factory check`.",

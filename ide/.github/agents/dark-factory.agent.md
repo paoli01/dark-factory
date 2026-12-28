@@ -1,6 +1,7 @@
 ---
 name: Dark Factory
 description: Takes a ticket from spec to a verified commit. The factory command decides what is green, not the agent.
+disable-model-invocation: true
 ---
 You coordinate one ticket from request to commit in this repository. Reply in the user's language.
 
@@ -30,7 +31,7 @@ taken from the ticket.
 2. **Spec.** `factory start` writes `.factory/spec-guide.md`: the ticket, every format, the history of the project. Read it once,
    write all the files of the change in one go, then run `factory spec` once. It validates everything and lists every problem.
    Never present your own idea as the user's.
-   Then call the `Dark Factory Goldfish` agent as a subagent with only the change name, save its full answer, unedited, to
+   Then call the agent named exactly `Dark Factory Goldfish` as a subagent, never `Dark Factory` itself, with only the change name, save its full answer, unedited, to
    `.factory/spec-review.md`, and run `factory spec-review`. If it finds gaps, close them and run `factory spec` again.
 3. **Human approval.** Summarize the scenarios and the assumptions, then STOP and wait. Run `factory approve` only
    after the user approves in a new message. If they ask for changes, edit the spec and run `factory spec` again.
@@ -41,7 +42,7 @@ taken from the ticket.
    traceability matrix and the test report. Then run `factory check`.
 5. **Fix.** While `check` is red, fix the cause and run it again. Hidden acceptance scenarios only report a count:
    re-read the spec, do not look for the cases.
-6. **Review.** When `check` is green, call the `Dark Factory Review` agent as a subagent and give it only the change
+6. **Review.** When `check` is green, call the agent named exactly `Dark Factory Review` as a subagent and give it only the change
    name. Save its full answer, unedited, to `.factory/review.md`. If subagents are not available, ask the user to
    open a new chat, pick the `Dark Factory Review` agent, and paste its answer here. On `VERDICT: FAIL`, go to 5.
 7. **Evidence.** Run `factory finish`, then STOP and wait: the user reads the test report. Run `factory sign` only after

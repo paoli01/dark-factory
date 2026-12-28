@@ -2,7 +2,15 @@ using System.Text.Json;
 using DarkFactory;
 using Microsoft.AspNetCore.DataProtection;
 
+// The copy in ~/.dark-factory/bin is the `factory` command: it never starts the interface, not even on a command that does not exist.
+var command = Path.GetFullPath(AppContext.BaseDirectory).StartsWith(Path.GetFullPath(Path.Combine(Store.DefaultHome, "bin")), StringComparison.OrdinalIgnoreCase);
+if (command && args.Length == 0) args = ["status"];
 if (Ide.Handles(args)) return await Ide.Run(args);
+if (command || args.Length > 0 && !args[0].StartsWith("--"))
+{
+    Console.WriteLine($"Unknown command `{string.Join(' ', args)}`. The commands: {string.Join(", ", Ide.Commands)}. Goldfish and Review are agents to call as sub-agents, not commands.\nRun `factory status` to know what to do next.");
+    return 1;
+}
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
