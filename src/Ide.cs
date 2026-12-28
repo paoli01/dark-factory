@@ -45,22 +45,69 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         catch (FactoryException ex) { Console.WriteLine(ex.Message); return 1; }
     }
 
+    // ---------- appelé par l'interface, messages en français ----------
+
+    static async Task<Ide> At(string repo)
+    {
+        var store = new Store("ide");
+        var top = await Shell.Git(repo, "rev-parse", "--show-toplevel");
+        if (!top.Ok) throw new FactoryException($"Ce dossier n'est pas un repo git : {repo}");
+        return new Ide(store, new Pipeline(store, null!, null!), Path.GetFullPath(top.Output.Trim()));
+    }
+
+    static bool InProgress(FactoryRun run) => run.Status is not (RunStatus.Ready or RunStatus.Stopped);
+
+    /// <summary>Le titre du ticket ouvert dans ce repo, null s'il est libre.</summary>
+    public static async Task<string?> OpenTicket(string repo) =>
+        await (await At(repo)).Current() is { } run && InProgress(run) ? run.Title : null;
+
+    /// <summary>Remet le repo sur sa branche de départ et y pose le ticket, que l'agent du chat n'a plus qu'à lancer.</summary>
+    public static async Task<string> WriteTicket(IdeTicket t) => await (await At(t.Repo)).Write(t);
+
+    async Task<string> Write(IdeTicket t)
+    {
+        if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("Il faut un titre et un comportement attendu.");
+        await Pipeline.ExcludeFactoryDir(repo);
+        if (await Current() is { } open && InProgress(open))
+        {
+            if (!t.SetAside) throw new FactoryException($"Le ticket « {open.Title} » est encore ouvert dans ce repo. Termine-le dans le chat, ou coche « Le mettre de côté ».");
+            // Son travail reste sur sa branche, y compris ce qui n'était pas commité.
+            await Shell.GitOk(repo, "add", "-A");
+            await Pipeline.CommitIndex(open, repo, $"wip: {open.Title}");
+            Close(open, RunStatus.Stopped);
+        }
+        if (await Shell.GitOk(repo, "status", "--porcelain") is { Length: > 0 } dirty)
+            throw new FactoryException($"Le repo a des modifications non commitées. Commite-les ou remise-les, puis recommence.\n{dirty}");
+        await LeaveFinishedTicket();
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName, "ticket.md");
+        await File.WriteAllTextAsync(file, $"# {t.Title.Trim()}\n\n{t.Description.Trim()}\n");
+        var options = (t.Kind == TicketKind.SafetyNet ? " --safety-net" : "") + (t.AllowTestChanges ? " --allow-test-changes" : "");
+        return $"Traite le ticket déjà écrit dans .factory/ticket.md, sans le réécrire. Commence par `factory start{options}`.";
+    }
+
+    /// <summary>Un ticket fini laisse le repo sur sa branche : le suivant repart de la branche d'origine.</summary>
+    async Task LeaveFinishedTicket()
+    {
+        if (await Current() is { } done && !InProgress(done)) await Shell.GitOk(repo, "switch", done.BaseBranch);
+    }
+
     async Task<string> Start(bool safetyNet, bool allowTestChanges)
     {
         await Pipeline.ExcludeFactoryDir(repo);
-        if (await Current() is { } open && open.Status is not (RunStatus.Ready or RunStatus.Stopped))
+        if (await Current() is { } open && InProgress(open))
             throw new FactoryException($"Ticket {open.Id} is already open on this branch. Run `factory status`.");
         var ticket = Path.Combine(repo, ".factory", "ticket.md");
         if (!File.Exists(ticket)) throw new FactoryException("Write the ticket to .factory/ticket.md first: title on the first line, then the expected behaviour.");
         var text = (await File.ReadAllTextAsync(ticket)).Trim();
         var title = text.Split('\n')[0].TrimStart('#', ' ').Trim();
         if (title.Length == 0) throw new FactoryException(".factory/ticket.md is empty.");
+        if (await Shell.GitOk(repo, "status", "--porcelain") is { Length: > 0 } dirty)
+            throw new FactoryException($"The working tree has uncommitted changes. Ask the user to commit or stash them, then retry.\n{dirty}");
+        await LeaveFinishedTicket();
         if (Shell.OpenSpec() is null) throw new FactoryException("OpenSpec is not installed. Ask the user to run the Dark Factory installer.");
         foreach (var f in new[] { "openspec/config.yaml", "factory.json" })
             if (!(await Shell.Git(repo, "cat-file", "-e", "HEAD:" + f)).Ok)
                 throw new FactoryException($"{f} is not committed. Ask the user to commit the files added by the installer, then retry.");
-        if (await Shell.GitOk(repo, "status", "--porcelain") is { Length: > 0 } dirty)
-            throw new FactoryException($"The working tree has uncommitted changes. Ask the user to commit or stash them, then retry.\n{dirty}");
         var baseBranch = await Shell.GitOk(repo, "rev-parse", "--abbrev-ref", "HEAD");
         if (baseBranch.StartsWith("factory/")) throw new FactoryException("You are on the branch of a previous ticket. Ask the user to switch to their main branch, then retry.");
 

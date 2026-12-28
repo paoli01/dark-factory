@@ -70,7 +70,7 @@ Choisis « Copilot dans l'IDE » à l'installation. Aucun CLI d'agent n'est inst
 | `.github/hooks/dark-factory.json` | Empêche l'agent de conclure sans contrôle vert, de pousser et de commiter |
 | `.dark-factory/` | La commande `factory` que l'agent appelle à chaque étape |
 
-Une fois le repo prêt, une fenêtre propose de l'ouvrir dans un des IDE trouvés sur le poste, ou de ne rien ouvrir. Choisis l'agent « Dark Factory » dans le chat Copilot et écris ton ticket. Tout se passe sur une branche `factory/…` de ton repo, et rien n'est poussé.
+Une fois le repo prêt, une fenêtre propose de l'ouvrir dans un des IDE trouvés sur le poste, ou de ne rien ouvrir. « Nouveau ticket » pose ton ticket dans le repo et te donne le message à coller dans le chat Copilot, avec l'agent « Dark Factory ». Tu peux aussi écrire le ticket directement dans le chat. Tout se passe sur une branche `factory/…` de ton repo, et rien n'est poussé.
 
 ```mermaid
 sequenceDiagram

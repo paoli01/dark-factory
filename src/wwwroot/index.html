@@ -119,8 +119,8 @@ $('#engine').onclick=()=>{current=null;nav();install()};
 const IDE={id:'ide',label:'Copilot dans l’IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
 const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
 
-async function chooseEditor(){
-  const repo=state.repos[0],d=$('#editors');if(!repo||d.open)return;
+async function chooseEditor(repo=state.repos[0]){
+  const d=$('#editors');if(!repo||d.open)return;
   const list=await api('editors');
   d.innerHTML=`<h2>Le repo est prêt. L'ouvrir maintenant ?</h2><p class="meta">${esc(repo)}</p>
   ${list.map(e=>`<button type="button" data-editor="${esc(e.id)}"><b>${esc(e.label)}</b>${e.note?`<small>${esc(e.note)}</small>`:''}</button>`).join('')||'<p>Aucun IDE trouvé sur ce poste. Ouvre ce dossier dans le tien.</p>'}
@@ -129,19 +129,15 @@ async function chooseEditor(){
     act(b,async()=>{await api('open',{editor:b.dataset.editor,repo});d.close()})};
   d.showModal();
 }
-document.addEventListener('click',e=>{if(e.target.closest('[data-open]'))chooseEditor().catch(x=>toast(x.message))});
+document.addEventListener('click',e=>{if(e.target.closest('[data-ticket]'))return form();const b=e.target.closest('[data-open]');if(b)chooseEditor(b.dataset.open||undefined).catch(x=>toast(x.message))});
 
 function chat(){
   const repo=state.repos[0];
-  return `<div class="box ask"><p><b>${repo?'Le repo est prêt. La suite se passe dans ton IDE.':'Les outils sont prêts. Il reste à préparer un repo dans Installation.'}</b></p>${repo?`
-  <p>1. Ouvre <code>${esc(repo)}</code> dans VS Code ou Visual Studio 2026. VS Code demande si tu fais confiance au dossier : accepte, sinon les garde-fous ne tournent pas.</p>
-  <p>2. Dans le chat Copilot, choisis l'agent « Dark Factory » dans la liste des agents.</p>
-  <p>3. Écris ton ticket. L'agent rédige la spec, attend ton accord, code, puis fait contrôler son travail par l'usine.</p>
-  <p>4. Quand il demande à lancer <code>factory approve</code>, c'est ta validation : accepte seulement après avoir relu la spec.</p>
-  <button type="button" class="go" data-open>Ouvrir dans un IDE</button>`:''}</div>`;
+  return `<div class="box ask"><p><b>${repo?'Le repo est prêt.':'Les outils sont prêts. Il reste à préparer un repo dans Installation.'}</b></p>${repo?`
+  <p><code>${esc(repo)}</code></p><div class="row"><button type="button" class="go" data-ticket>Écrire un ticket</button><button type="button" data-open>Ouvrir dans un IDE</button></div>`:''}</div>`;
 }
 
-function install(){
+function install(target){
   const s=state.setup,cur=s.engine||state.engine||'';
   $('#main').innerHTML=`<h1>Installation</h1><p class="meta">Choisis l'agent qui écrira le code. Le reste s'installe tout seul, sans terminal.</p>
   <form id="setup"><fieldset class="pick"><legend>Agent</legend>${[...state.engines,IDE].map(e=>`<label><input type="radio" name="engine" value="${e.id}" ${e.id===cur?'checked':''}><b>${esc(e.label)}</b><small>${e.ide?'VS Code ou Visual Studio, sans CLI':e.installed?'installé':'à installer'}${e.hasKey?', clé enregistrée':''}</small></label>`).join('')}</fieldset>
@@ -154,12 +150,12 @@ function install(){
   <button class="go" ${s.running?'disabled':''}>Installer et tester</button></form>
   <div id="result" aria-live="polite" style="margin-top:16px"></div><pre id="setuplog" tabindex="0" style="border-radius:8px" ${s.log?'':'hidden'}></pre>`;
   const f=$('#setup').elements;
-  if(state.repos.length)f.target.value='none';
+  if(target)f.target.value=target;else if(s.ok!==true&&s.target){f.target.value=s.target;f.repo.value=s.path||''}else if(state.repos.length)f.target.value='none';
   const sync=()=>{const e=engine(f.engine.value);
     $('#keyrow').hidden=!!e?.ide;$('#account').hidden=!!e?.ide;$('#login').hidden=!e?.installed;
     $('#testhelp').textContent=e?.ide?'L’usine ajoute ses agents et ses contrôles au repo. Tu travailles ensuite dans le chat Copilot.':'Un court appel au modèle vérifie que l’agent répond.';$('#forget').hidden=!e?.hasKey;
     $('#keyhelp').textContent=e&&!e.takesKey?`${e.label} passe par ton compte, sans clé. Si tu colles une clé Claude, OpenAI ou Gemini, l'agent correspondant est choisi à la place.`:e?.hasKey?'Une clé est déjà enregistrée. Laisse vide pour la garder.':'Colle-la : le bon agent est choisi tout seul. Elle reste sur ce poste, chiffrée.';
-    const t=f.target.value,needs=t==='repo'||t==='new';$('#path').hidden=!needs;f.repo.required=needs;$('#pathhelp').textContent=t==='new'?'Le dossier sera créé. S&#39;il vient d&#39;une installation interrompue, elle est reprise.':'Il ne doit pas avoir de modification en cours.'};
+    const t=f.target.value,needs=t==='repo'||t==='new';$('#path').hidden=!needs;f.repo.required=needs;$('#pathhelp').textContent=t==='new'?'Le dossier sera créé. S’il vient d’une installation interrompue, elle est reprise.':'Il ne doit pas avoir de modification en cours.'};
   f.key.oninput=()=>{const hit=state.engines.flatMap(e=>e.keyPrefixes.map(p=>[p,e.id])).filter(([p])=>f.key.value.trim().startsWith(p)).sort((a,b)=>b[0].length-a[0].length)[0];
     if(hit){f.engine.value=hit[1];sync()}};
   $('#setup').onchange=sync;sync();
@@ -176,18 +172,40 @@ function install(){
 }
 
 function form(){
-  if(state.engine==='ide'){$('#main').innerHTML='<h1>Nouveau ticket</h1><p class="meta">Avec Copilot dans l’IDE, les tickets s’écrivent dans le chat. Pour les suivre ici, choisis un autre agent dans Installation.</p>'+chat();return}
+  const ide=state.engine==='ide';
+  if(ide&&!state.repos.length)return install('new');
   const e=engine(state.engine),missing=[!state.simulated&&!e?.installed&&(e?.label||'aucun agent'),!state.openspec&&'OpenSpec'].filter(Boolean);
   $('#main').innerHTML=`<h1>Nouveau ticket</h1><p class="meta">Un ticket borné, avec un résultat vérifiable automatiquement.</p>
   ${missing.length?`<div class="box err"><p>Il manque : ${esc(missing.join(', '))}. Clique sur Installation en haut à droite.</p></div>`:''}
-  <form><label><span>Repo</span><input type="text" name="repo" list="repos" required value="${esc(state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist></label>
+  <form><label><span>Repo</span>${ide?`<select name="repo">${state.repos.map(r=>`<option>${esc(r)}</option>`).join('')}</select>`:`<input type="text" name="repo" list="repos" required value="${esc(state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist>`}</label>
+  <p><button type="button" id="newrepo">Préparer un autre projet</button></p>
   <label><span>Type</span><select name="kind"><option value="Feature">Évolution ou correction</option><option value="SafetyNet">Filet de sécurité : tests de caractérisation, le code ne change pas</option></select></label>
   <label><span>Titre</span><input type="text" name="title" required maxlength="100"></label>
   <label><span>Comportement attendu</span><textarea name="description" required></textarea><small>Donne les bornes, les arrondis et les cas d'erreur. Ce que tu ne dis pas sera une hypothèse dans la spec.</small></label>
   <label class="check"><input type="checkbox" name="tests"><span>Autoriser la modification des tests existants<small>Seulement si le ticket change un comportement déjà testé.</small></span></label>
-  <button class="go">Lancer</button></form>`;
+  <div id="open" class="box ask" hidden><p><b>Un ticket est encore ouvert dans ce repo : <span id="opentitle"></span></b></p><label class="check" style="margin:0"><input type="checkbox" name="aside"><span>Le mettre de côté<small>Son travail est commité sur sa branche, puis le repo revient sur sa branche de départ.</small></span></label></div>
+  <button class="go">${ide?'Préparer le ticket':'Lancer'}</button></form>`;
+  $('#newrepo').onclick=()=>install('new');
+  if(ide)return ideForm();
   $('form').onsubmit=e=>{e.preventDefault();const f=e.target.elements;act($('form .go'),async()=>{
     const r=await api('runs',{repo:f.repo.value,kind:f.kind.value,title:f.title.value,description:f.description.value,allowTestChanges:f.tests.checked});put(r);open(r.id)})};
+}
+function ideForm(){
+  const f=$('form').elements;
+  const check=async()=>{const repo=f.repo.value;let title=null;try{title=(await api('ide/open-ticket?repo='+encodeURIComponent(repo))).title}catch(e){toast(e.message)}
+    if(!$('#open')||f.repo.value!==repo)return;$('#open').hidden=!title;$('#opentitle').textContent=title||'';f.aside.checked=false};
+  f.repo.onchange=check;check();
+  $('form').onsubmit=e=>{e.preventDefault();act($('form .go'),async()=>{
+    const repo=f.repo.value,title=f.title.value;
+    const {prompt}=await api('ide/tickets',{repo,title,description:f.description.value,kind:f.kind.value,allowTestChanges:f.tests.checked,setAside:f.aside.checked});
+    $('#main').innerHTML=`<h1>${esc(title)}</h1><p class="meta">${esc(repo)}</p><div class="box ask"><p><b>Le ticket est posé dans le repo. La suite se passe dans ton IDE.</b></p>
+    <p>1. Ouvre le repo. Si VS Code demande si tu fais confiance au dossier, accepte, sinon les garde-fous ne tournent pas.</p>
+    <p>2. Dans un nouveau chat Copilot, choisis l'agent « Dark Factory » et colle ce message :</p>
+    <p><code id="prompt">${esc(prompt)}</code></p>
+    <p>3. Relis la spec avant d'accepter <code>factory approve</code> : c'est ta validation.</p>
+    <div class="row"><button type="button" class="go" data-open="${esc(repo)}">Ouvrir dans un IDE</button><button type="button" id="copy">Copier le message</button></div></div>`;
+    $('#copy').onclick=async e=>{try{await navigator.clipboard.writeText(prompt);e.target.textContent='Copié'}catch{toast('Copie impossible, sélectionne le message.')}};
+  })};
 }
 const put=r=>{const i=state.runs.findIndex(x=>x.id===r.id);if(i<0)state.runs.unshift(r);else state.runs[i]=r};
 

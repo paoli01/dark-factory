@@ -98,6 +98,8 @@ public class FactoryRun
 }
 
 public record NewTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges);
+/// <summary>Ticket écrit dans l'interface pour le chat de l'IDE. SetAside : mettre de côté le ticket ouvert dans ce repo.</summary>
+public record IdeTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges, bool SetAside);
 public record Feedback(string Comment);
 
 public static class Json

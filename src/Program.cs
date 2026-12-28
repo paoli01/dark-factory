@@ -45,6 +45,8 @@ var setup = app.Services.GetRequiredService<Setup>();
 IResult With(string id, Func<FactoryRun, object?> f) =>
     store.Get(id) is { } run ? Results.Json(f(run) ?? run, Json.Options) : Results.NotFound();
 
+void Known(string repo) { if (!store.Repos().Contains(repo)) throw new FactoryException("Ce repo n'a pas été préparé par l'usine."); }
+
 app.MapGet("/api/state", async () => Results.Json(new
 {
     runs = store.Runs, repos = store.Repos(), simulated = Shell.Simulated,
@@ -59,10 +61,12 @@ app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Selec
 app.MapPost("/api/open", async (OpenRequest r) =>
 {
     // Seulement un repo préparé par l'usine : cette route lance un programme.
-    if (!store.Repos().Contains(r.Repo)) throw new FactoryException("Ce repo n'a pas été préparé par l'usine.");
+    Known(r.Repo);
     await Editors.Open(r.Editor, r.Repo);
     return Results.NoContent();
 });
+app.MapGet("/api/ide/open-ticket", async (string repo) => { Known(repo); return Results.Json(new { title = await Ide.OpenTicket(repo) }, Json.Options); });
+app.MapPost("/api/ide/tickets", async (IdeTicket t) => { Known(t.Repo); return Results.Json(new { prompt = await Ide.WriteTicket(t) }, Json.Options); });
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/runs", (NewTicket t) => Results.Json(pipeline.Create(t), Json.Options));
