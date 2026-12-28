@@ -192,6 +192,8 @@ The first page is the overview of a project: a project is a repository, and its 
 - **Waiting for you**: the specs to approve, the evidence to sign, the agents that are stuck.
 - **Where the time goes**, **what the gates stopped**, and the open tickets.
 
+A ticket can carry a **reference**: a Jira key, an Azure DevOps work item or its link. It is shown in the open tickets and in the test report, so the evidence traces back to the original request.
+
 The figures come from the tickets of this computer. The waiting time is recorded from this version on: older tickets do not have it. "See this page with example data" shows the page after a month of use, with invented figures marked as such.
 
 ## The project view

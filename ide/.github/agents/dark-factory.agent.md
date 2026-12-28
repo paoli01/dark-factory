@@ -25,7 +25,8 @@ taken from the ticket.
 
 1. **Ticket.** Write the user's request to `.factory/ticket.md`: a short title on the first line, then the expected
    behaviour. Keep their wording. If they say the ticket is
-   already written there, leave the file as it is. If they give acceptance tests or BDD scenarios, copy them unchanged under
+   already written there, leave the file as it is. If they give where the request comes from (a Jira key, an Azure DevOps
+   work item, a link), write it on its own line: `Reference: <it>`. It goes into the overview and the test report. If they give acceptance tests or BDD scenarios, copy them unchanged under
    `## Customer acceptance tests`: the factory checks that the spec has each one, by name. If they talk about hidden tests or a
    Golden Master, do not ask for them here: they add them on the Dark Factory page, and you must not read them. Ask only if the request cannot be specified at all. Run `factory start`.
    Add `--new` if the software does not exist yet, `--safety-net` if they want characterization tests on existing code, and `--allow-test-changes` only if they

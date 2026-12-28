@@ -63,7 +63,7 @@ public static class Overview
         };
         object Row(FactoryRun r, bool chat) => new
         {
-            r.Id, r.Title, project = System.IO.Path.GetFileName(r.Repo), r.Stage, r.Status, kind = Kind(r), chat, r.Scenarios, r.Proven, r.CreatedAt,
+            r.Id, r.Title, r.Reference, project = System.IO.Path.GetFileName(r.Repo), r.Stage, r.Status, kind = Kind(r), chat, r.Scenarios, r.Proven, r.CreatedAt,
             reds = r.RedsSinceReturn, since = r.Waits.LastOrDefault(w => w.To is null)?.From,
         };
         return new

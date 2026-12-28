@@ -129,6 +129,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     async Task<TicketReady> Write(TicketRequest t, string repo)
     {
         var kind = t.Intent switch { "new" => TicketKind.NewSoftware, "safety" => TicketKind.SafetyNet, _ => TicketKind.Feature };
+        if (!string.IsNullOrWhiteSpace(t.Reference)) t = t with { Description = t.Description!.Trim() + "\n\nReference: " + t.Reference.Trim().ReplaceLineEndings(" ") };
         if (t.Exe) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a self-contained executable, produced in dist/, that runs without installing anything alongside." };
         if (t.Docker) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a Dockerfile. Placed at the root, it builds and starts the software, with its dependencies and without any secret. A web application listens on port 8080." };
         t = t with { Description = TestCases.Describe(t.Description!, t.Cases) };
