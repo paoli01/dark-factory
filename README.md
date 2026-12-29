@@ -85,6 +85,10 @@ Choose "Copilot in the IDE" during installation. No agent CLI is installed. The 
 
 **Reviewing the spec.** When it is ready, the chat gives a link to a page anyone can read without knowing Markdown, as long as Dark Factory is open. There you correct a text, leave comments for the agent or approve. You can do the same in the chat: both work on the same `spec.md` files. A decision on the page (approve, comment, send back) moves the ticket to the next step and restarts the agent by itself, in a new chat of the IDE you chose the first time. That chat gets a short reading list, not the whole repository to analyse again. If the agent is stuck after five red checks, the page shows what still fails and lets you send it back with a hint. Every pass, red ones included, stays in the test report with its cause. At every stop, a "Your turn" box says what to do next, and the page opens by itself in your browser.
 
+**While the agent works,** the page says which step is running and for how long. If it lasts longer than usual, it tells you to look at the chat, which may be waiting for you to allow a command. The IDE is asked once per machine. On Windows, the page keeps the focus when a message goes to VS Code.
+
+**What you approve is what you read.** The spec reaches you after the reviewer, who sends it back to the agent once at most. From then on the agent can no longer resubmit it: remaining gaps are shown to you, and you decide. If the files change anyway, the approval is refused and the new version is displayed. A change you ask for in the chat goes through `factory revise`.
+
 **Where is the page?** At `http://127.0.0.1:5199`, as long as the black window is open. It follows the open ticket live. Closed it? Double-click `Dark Factory.cmd` again.
 
 "New ticket" writes your ticket in the repo, then offers the IDEs found on the machine. With VS Code, the project opens and the first message goes to the chat by itself, to the "Dark Factory" agent (`code chat` command). Elsewhere, you paste the message. You can also write the ticket directly in the chat. Everything happens on a `factory/…` branch of your repo, and nothing is pushed.

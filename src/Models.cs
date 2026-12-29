@@ -100,6 +100,8 @@ public class FactoryRun
     /// <summary>Spec review by an agent without context (EGM), and number of passes.</summary>
     public string? SpecReview { get; set; }
     public int SpecReviews { get; set; }
+    /// <summary>The spec as it was given to the user. What they approve is what they read.</summary>
+    public string? SpecShown { get; set; }
     public double Credits { get; set; }
     public double PremiumRequests { get; set; }
     public double Usd { get; set; }
@@ -119,12 +121,16 @@ public class FactoryRun
     public List<Wait> Waits { get; set; } = [];
     /// <summary>True for a ticket whose waits were recorded from its first minute. Older tickets have no such record.</summary>
     public bool Timed { get; set; }
+    /// <summary>What the ticket is doing, and since when: the page shows how long the current step has been running.</summary>
+    public string Step { get; set; } = "";
+    public DateTimeOffset? StepSince { get; set; }
     /// <summary>The scenarios of the spec, and those proven, as of the last test report.</summary>
     public int Scenarios { get; set; }
     public int Proven { get; set; }
     /// <summary>Opens a wait when the ticket stops for a person, closes it when it starts again. Called on every save.</summary>
     public void Clock()
     {
+        if ($"{Status} {Stage} {Iterations.Count}" is var step && step != Step) (Step, StepSince) = (step, DateTimeOffset.Now);
         var kind = Status switch { RunStatus.AwaitingSpec => "spec", RunStatus.AwaitingProof => "proof", RunStatus.Failed when SpecCommit != "" && Signature is null => "stuck", _ => null };
         var open = Waits.FindIndex(w => w.To is null);
         if (open >= 0 && Waits[open].Kind != kind) { Waits[open] = Waits[open] with { To = DateTimeOffset.Now }; open = -1; }

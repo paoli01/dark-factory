@@ -38,11 +38,15 @@ public class Clarification
     /// <summary>The user wants no more questions.</summary>
     public bool Enough { get; set; }
     public string? Error { get; set; }
+    /// <summary>The IDE chat has called the factory at least once: it is allowed to work in this folder.</summary>
+    public bool Seen { get; set; }
     /// <summary>The ticket is written. Prompt: what the IDE chat does next.</summary>
     public bool Done { get; set; }
     public string? Prompt { get; set; }
 
     public bool AgentTurn => !Done && Brief is null && (Turns.Count == 0 || Turns[^1].Answer is not null);
+    /// <summary>Since the last thing said, by the user or the agent.</summary>
+    public double Quiet => Math.Max(0, (DateTime.UtcNow - File.GetLastWriteTimeUtc(FileOf(Id))).TotalSeconds);
     public int Left => Enough ? 0 : Math.Max(0, MaxQuestions - Turns.Count);
 
     // ---------- on disk: shared by the interface and the `factory` command ----------

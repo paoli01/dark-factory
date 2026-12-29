@@ -136,6 +136,9 @@ nav button[aria-current=true]{background:#1b2c47;border-color:transparent;color:
 .q{font-size:18px;font-weight:600;letter-spacing:-.01em}.opts{display:flex;flex-direction:column;gap:8px;margin:0 0 16px}.opts button{text-align:left;padding:10px 14px}
 .turn section{margin-bottom:12px}.turn section h3{margin:0 0 4px;font-size:14.5px}.turn section p{margin:0 0 6px}.prop{padding:9px 12px;margin:0 0 6px;border:1px solid #f3d9a4;border-radius:8px;background:#fff}
 .talk h2{margin:0 0 8px}
+.busy-h{display:flex;align-items:center;gap:12px;font-size:18px;margin-bottom:8px}.busy-h .meta{margin-left:auto;font-variant-numeric:tabular-nums}
+.spin{flex:none;width:22px;height:22px;border-radius:50%;border:3px solid #d5e1fb;border-top-color:var(--brand);animation:turn .9s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+.bones{display:grid;gap:9px;margin:14px 0}.bones i{height:12px;border-radius:6px;background:linear-gradient(90deg,#e8edf5 25%,#f6f8fc 50%,#e8edf5 75%) 0 0/300% 100%;animation:bones 1.6s linear infinite}.bones i:nth-child(1){width:62%;height:16px}.bones i:nth-child(2){width:88%}.bones i:nth-child(3){width:44%}@keyframes bones{from{background-position:100% 0}to{background-position:-50% 0}}
 /* the steps of a ticket */
 .track{margin:20px 0;padding:22px 12px 18px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .track li{font-weight:500}.track li::before{top:17px;left:calc(-50% + 18px);width:calc(100% - 36px)}
@@ -238,7 +241,9 @@ async function chooseEditor(repo,prompt){
     act(b,async()=>{const {sent}=await api('open',{editor:b.dataset.editor,repo,prompt});if(b.dataset.editor!=='folder')myIde(b.dataset.editor);d.close();said(sent?'Sent. VS Code may ask whether you trust the folder: accept, the message goes out afterwards.':'Project open. Paste the message in the chat, with the “Dark Factory” agent.')})};
   d.showModal();
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)chooseEditor(b.dataset.open,$('#prompt')?.textContent).catch(x=>toast(x.message))});
+document.addEventListener('click',e=>{const again=e.target.closest('[data-send]');if(again)act(again,()=>deliver(again.dataset.send,$('#prompt').textContent));
+  if(e.target.id==='copy')navigator.clipboard.writeText($('#prompt').textContent).then(()=>e.target.textContent='Copied',()=>toast('Could not copy, select the message.'));
+  const b=e.target.closest('[data-open]');if(b)chooseEditor(b.dataset.open,$('#prompt')?.textContent).catch(x=>toast(x.message))});
 
 function install(){
   const s=state.setup,cur=s.engine||state.engine||'';
@@ -269,7 +274,7 @@ function install(){
     await api('setup',{proxy:changed?proxy:null,noProxy,engine:f.engine.value||null,key:f.key.value||null,gitName:f.gitName?.value,gitEmail:f.gitEmail?.value});
     await load();install()})};
   $('#setuplog').innerHTML=s.log.split('\n').map(l=>line(l,'log')).join('\n')+'\n';$('#setuplog').scrollTop=1e9;
-  $('#result').innerHTML=s.running?'<div class="box ask"><p><b>Installation in progress.</b> A few minutes the first time. Windows may ask for permission.</p></div>'
+  $('#result').innerHTML=s.running?WAIT({title:'Installation in progress',text:'A few minutes the first time. If Windows asks for permission, accept.',since:s.since,late:600,help:'<b>This takes longer than usual.</b> Windows may be waiting for your permission, in a window behind this one.'})
     :s.ok===true&&!s.asked?'<div class="box"><p><b>Ready.</b> You can write a ticket.</p></div>'
     :s.ok===false&&!s.asked?'<div class="box err"><p>'+esc(cause()||'The installation stopped. The cause is at the end of the log.')+'</p></div>':'';
 }
@@ -403,7 +408,7 @@ function form(fresh){
 const cause=()=>state.setup.log.split('\n').filter(l=>l.startsWith('  KO  ')).pop()?.slice(6);
 const fillLog=()=>{$('#setuplog').innerHTML=state.setup.log.split('\n').map(l=>line(l,'log')).join('\n')+'\n';$('#setuplog').scrollTop=1e9};
 function waiting(){
-  $('#main').innerHTML=`<h1>Preparing the project</h1><p class="meta">About a minute. Your ticket is kept, it starts as soon as the project is ready.</p><pre id="setuplog" tabindex="0" style="border-radius:8px;margin-top:16px"></pre>`;fillLog();
+  $('#main').innerHTML=`<h1>Preparing the project</h1>${WAIT({title:'Preparation in progress',text:'About a minute. Your ticket is kept, it goes on as soon as the project is ready.',since:state.setup.since,late:240,help:'<b>This takes longer than usual.</b> The last line below says what it is doing.'})}<pre id="setuplog" tabindex="0" style="border-radius:8px;margin-top:16px"></pre>`;tick();fillLog();
 }
 /* ---------- the spec as cards: the Markdown stays the source, each field knows the lines it occupies ---------- */
 const WORDS={GIVEN:'Given',WHEN:'When',THEN:'Then',AND:'And',BUT:'But'};
@@ -505,14 +510,13 @@ const proof=(id,signed,returned)=>{if(!$('#sign'))return;
 
 /* a decision taken on the page restarts the agent by itself: the page moves to the next step, the message goes to the IDE */
 let relay=null;
-const RELAY=()=>`<div class="box"><p><b>${relay.text}</b></p><p id="sent" aria-live="polite">${esc(relay.state)}</p><details><summary>Nothing moves in the chat?</summary><p>Send this message again, or paste it in the chat with the “Dark Factory” agent.</p><p><code id="prompt">${esc(relay.prompt)}</code></p><div class="row"><button type="button" data-open="${esc(relay.repo)}">Send it again</button></div></details></div>`;
 async function resume(id,repo,text,prompt){
   relay={id,repo,text,prompt,state:'Starting the agent in your IDE…'};await review(id);await chats();window.scrollTo(0,0);await deliver(repo,prompt);
 }
 async function deliver(repo,prompt){
-  try{const list=(await api('editors')).filter(e=>e.id!=='folder'),mine=list.find(e=>e.id===myIde())||(list.length===1?list[0]:null);
+  try{const list=(await api('editors')).filter(e=>e.id!=='folder'),mine=list.find(e=>e.id===myIde())||list.find(e=>e.chosen)||(list.length===1?list[0]:null);
     if(!mine){said('Choose your IDE. It is asked only once.');return await chooseEditor(repo,prompt)}
-    if(!mine.chat){said(`Paste the message below in the chat of ${mine.label}, with the “Dark Factory” agent.`);$('#sent')?.nextElementSibling?.setAttribute('open','');return}
+    if(!mine.chat){said(`Paste the message below in the chat of ${mine.label}, with the “Dark Factory” agent.`);$('.busy details')?.setAttribute('open','');return}
     const {sent}=await api('open',{editor:mine.id,repo,prompt});
     said(sent?`Sent to ${mine.label}, in a new chat. Nothing to do here: this page follows the agent.`:'The project is open, but the message did not go out. Paste it in the chat.')
   }catch(e){said('The message did not go out: '+e.message)}
@@ -520,16 +524,16 @@ async function deliver(repo,prompt){
 
 /* the spec of a ticket run in the IDE chat */
 let reviewing=null,refining=null;
-const stamp=rv=>rv.files.map(f=>f.hash).join()+JSON.stringify([rv.origins,rv.plans])+rv.status+rv.stage+rv.iterations.length;
+const stamp=rv=>(rv.stepSince||'')+rv.files.map(f=>f.hash).join()+JSON.stringify([rv.origins,rv.plans])+rv.status+rv.stage+rv.iterations.length;
 async function review(id){
   current=refining=null;reviewing=id;const rv=await api('review/'+id);nav();
   if(reviewing!==id)return;
   const bad=['Failed','Stopped'].includes(rv.status),ready=rv.status==='Ready',its=itsOf(rv);
   const head=`<h1>${esc(rv.title)}</h1><p class="meta">${rv.reference?ref(rv.reference)+' · ':''}${esc(rv.repo)}</p>`+`<ol class="track">${trackOf(ready?{...rv,stage:'Publish'}:rv,bad,rv.status==='Running')}</ol>`;
   const wait=rv.status==='AwaitingSpec',draft=$('#fix')?.value||'';if((rv.status!=='Running'||rv.stage==='Review')&&relay?.id===id)relay=null;
-  $('#main').innerHTML=head+(wait?GAPS(rv.specReview)+APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Open the PR',`<ol><li>The evidence is signed, the report is in the branch.</li><li>Read the diff of <code>${esc(rv.branch)}</code>, then push the branch and open the PR to <code>${esc(rv.target)}</code>, whenever you want: <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Nothing was pushed, and <code>${esc(rv.target)}</code> did not move.</li></ol>`):bad&&rv.iterations.length?STUCK(rv.iterations):relay?.id===id?RELAY():`<div class="box ${bad?'err':''}"><p>${bad?'The factory stopped. The cause is in the report and in the chat.':'<b>Nothing to do here.</b> The agent is working in the chat.'}</p></div>`)+(its?`<h2>Checks</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+TESTS(rv.tests,wait,rv.chat&&!wait&&rv.iterations.length&&rv.iterations.at(-1).checks.some(c=>!c.ok))+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
+  $('#main').innerHTML=head+(wait?GAPS(rv.specReview)+APPROVE:rv.status==='AwaitingProof'?PROOF(rv.id):ready?turn('Open the PR',`<ol><li>The evidence is signed, the report is in the branch.</li><li>Read the diff of <code>${esc(rv.branch)}</code>, then push the branch and open the PR to <code>${esc(rv.target)}</code>, whenever you want: <pre class="code">git push -u origin ${esc(rv.branch)}</pre></li><li>Nothing was pushed, and <code>${esc(rv.target)}</code> did not move.</li></ol>`):bad&&rv.iterations.length?STUCK(rv.iterations):!bad||relay?.id===id?STEP(rv,rv.chat):'<div class="box err"><p>The factory stopped. The cause is in the report and in the chat.</p></div>')+(its?`<h2>Checks</h2><table>${its}</table>`:'')+(rv.report?`<p>${reportLink(rv.id)}</p>`:'')+TESTS(rv.tests,wait,rv.chat&&!wait&&rv.iterations.length&&rv.iterations.at(-1).checks.some(c=>!c.ok))+'<div id="impact"></div><div id="how"></div><div id="spec"></div>';if(wait)impactBox(rv.repo);method(id,$('#how'));
   specCards($('#spec'),rv,async()=>{const y=scrollY;await review(id);window.scrollTo(0,y)});
-  $('#main').dataset.hash=stamp(rv);
+  $('#main').dataset.hash=stamp(rv);tick();
   if($('#fix'))$('#fix').value=draft;
   proof(id,()=>review(id),()=>resume(id,rv.repo,'Sent back, with your remark. The agent corrects, runs the checks again and returns with new evidence.','I refused the evidence. Run the factory status command, then fix it.'));
   if($('#waive'))$('#waive').onclick=e=>act(e.target,async()=>{await api(`review/${id}/waive`,{test:$('#waived').value,reason:$('#whywaive').value});await review(id);toast(bad?'Recorded. Click “Try again”: this test no longer blocks.':'Recorded: this test no longer blocks the next check.')});
@@ -551,7 +555,28 @@ const offer=text=>new Promise(ok=>{const d=Object.assign(document.createElement(
   d.innerHTML=`<h2>Refine the idea first?</h2><p>${light?'<b>Your description is short.</b> ':''}The agent asks you five questions at most, one at a time, then sums up the need for you to correct. Unclear requirements cost the most later.</p>
     <button type="button" class="go" data-said="1" autofocus>Refine the idea<small>A few minutes, on this page</small></button><button type="button" data-said="">Ignore<small>The ticket starts as it is. What is unclear becomes an assumption in the spec.</small></button>`;
   d.onclick=e=>{const b=e.target.closest('button');if(b){said=!!b.dataset.said;d.close()}};d.onclose=()=>{d.remove();ok(said)};document.body.append(d);d.showModal()});
-const ideaStamp=c=>JSON.stringify([c.turns,c.brief,c.error,c.agentTurn,c.thinking]);
+/* the wait, made visible: the time runs even where animations are turned off, as on many remote desktops */
+/* late: after how many seconds, and what to do then */
+const WAIT=({title,text,since,late,help='',sent,prompt,repo})=>`<div class="box busy" data-since="${since?+new Date(since):''}" data-late="${late}"><div class="busy-h"><i class="spin"></i><b role="status">${title}</b><span class="meta" id="elapsed"></span></div>
+  <p>${text} <b>Nothing to do for now.</b></p><div class="bones" aria-hidden="true"><i></i><i></i><i></i></div>${sent!==undefined?`<p class="meta" id="sent" aria-live="polite">${esc(sent)}</p>`:''}
+  <p class="notice" id="late" hidden>${help}</p>
+  ${prompt?`<details><summary>Nothing moves in the chat?</summary><p>Send the message again, or paste it in the chat with the “Dark Factory” agent.</p><p><code id="prompt">${esc(prompt)}</code></p><div class="row"><button type="button" data-send="${esc(repo)}">Send it again</button><button type="button" id="copy">Copy the message</button><button type="button" data-open="${esc(repo)}">Use another IDE</button></div></details>`:''}</div>`;
+const LATE={first:'<b>The chat has not started yet.</b> Look at VS Code: it may ask whether you trust the folder, or whether the agent may run a command. Accept, then come back here.',
+  chat:'<b>This takes longer than usual.</b> Look at the chat in your IDE: it may be waiting for you to allow a command. If nothing moves there, send the message again.',
+  cli:'<b>This takes longer than usual.</b> The agent is still running, you can leave this page and come back.'};
+const STEPS={Prepare:['Checking the starting point','The factory runs the existing checks before any change.',300],Spec:['Writing the spec','The agent turns your ticket into requirements and scenarios. They then appear here, for you to read.',300],
+  SpecReview:['Reviewing the spec','A reviewer without context looks for what is unclear or missing in it.',300],Approve:['Preparing your approval','The spec is almost ready to read.',120],
+  Code:['Writing the code and its tests','The agent works until every check is green.',900],Sensors:['Running the checks','Build, tests, security and traceability.',600],Holdout:['Replaying the hidden tests','The agent does not see them.',600],
+  Review:['Reviewing the code','A separate review looks for what the tests do not show.',600],Sign:['Preparing the evidence','The test report is being written.',120],Publish:['Opening the pull request','The branch is being pushed.',120]};
+const STEP=(r,chat)=>{const [title,text,late]=r.stage==='Spec'&&r.specReview?['Correcting the spec','The reviewer found gaps, or you left comments. The agent corrects, then the spec comes back to you for approval.',300]:STEPS[r.stage]||['Work in progress','The agent is working.',300],mine=chat&&relay?.id===r.id;
+  return r.status==='Queued'?WAIT({title:'Waiting for its turn',text:'Another ticket is running. This one starts right after.',since:r.stepSince,late:1e9})
+    :WAIT({title,text:mine?`${relay.text} ${text}`:text,since:r.stepSince,late,help:chat?LATE.chat:LATE.cli,...(mine?{sent:relay.state}:{}),...(chat?{prompt:mine?relay.prompt:'Run the factory status command, then continue.',repo:r.repo}:{})})};
+const BUSY=(c,sent)=>WAIT({title:'Analysis in progress',since:Date.now()-c.seconds*1000,late:c.chat?c.seen?90:30:180,help:c.chat?c.seen?LATE.chat:LATE.first:LATE.cli,
+  text:c.turns.length?'Your answer is saved. The agent works out what is still missing, then its next question or the brief appears here.':'The agent reads your idea and what already exists, then its first question appears here.',
+  ...(sent?{sent:relay.state}:{}),...(c.chat?{prompt:sent?relay.prompt:CALLBACK,repo:c.repo}:{})});
+const tick=()=>{const b=$('.busy');if(!b||!b.dataset.since)return;const s=Math.max(0,Math.floor((Date.now()-b.dataset.since)/1000)),h=Math.floor(s/3600);$('#elapsed').textContent=`${h?h+':':''}${String(Math.floor(s/60)%60).padStart(h?2:1,'0')}:${String(s%60).padStart(2,'0')}`;$('#late').hidden=!$('#late').innerHTML||s<+b.dataset.late};
+setInterval(tick,1000);
+const ideaStamp=c=>JSON.stringify([c.seen,c.turns,c.brief,c.error,c.agentTurn,c.thinking]);
 async function idea(id){
   const c=await api('clarify/'+encodeURIComponent(id));current=reviewing=null;refining=id;nav();
   const asking=!c.agentTurn&&!c.brief,q=c.turns.at(-1),past=asking?c.turns.slice(0,-1):c.turns,nth=c.turns.length,mine=relay?.id===id;
@@ -564,15 +589,15 @@ async function idea(id){
   :c.brief?turn('Read the brief',`<p>This is what the agent understood. ${extra?`${extra} line${extra>1?'s are its own proposals':' is its own proposal'}: tick what you want, the rest is left out and the agent is told so.`:'Every line comes from you.'}</p>
     ${groups.map(g=>`<section><h3>${esc(g)}</h3>${own.filter(l=>l.section===g).map(l=>l.source==='added'?`<label class="check prop"><input type="checkbox" data-line="${l.i}"><span>${esc(l.text)}<small>Proposed by the agent: ${esc(l.why)}</small></span></label>`:`<p>${esc(l.text)}</p>`).join('')}</section>`).join('')}
     <label style="margin-top:14px"><span>Something to correct?</span><textarea id="said" style="min-height:52px"></textarea></label><div class="row"><button type="button" class="go" id="start">Start the ticket</button><button type="button" id="correct">Send my correction</button></div>`)
-  :mine&&!c.waits?RELAY():`<div class="box" aria-live="polite"><p><b>The agent is thinking.</b> ${nth?'Its next question, or the brief, appears here.':'It reads your idea, then its first question appears here.'}</p>${c.chat?`<details><summary>Nothing moves in the chat?</summary><p><code id="prompt">${esc(CALLBACK)}</code></p><div class="row"><button type="button" data-open="${esc(c.repo)}">Send it again</button></div></details>`:!c.thinking?'<div class="row"><button type="button" id="retry">Try again</button></div>':''}</div>`}
+  :c.chat||c.thinking?BUSY(c,mine&&!c.waits):`<div class="box err"><p>The analysis was interrupted. Your answers are saved.</p><div class="row"><button type="button" class="go" id="retry">Try again</button></div></div>`}
   ${talk}<details class="box"><summary>Your idea</summary><p style="white-space:pre-wrap;margin-top:10px">${esc(c.description)}</p></details>
   <div class="row">${c.brief?'':`<button type="button" id="asis">Stop here and start the ticket${past.some(t=>t.answer)?' with my answers':' as it is'}</button>`}<button type="button" id="discard">Discard this idea</button></div>`;
-  $('#main').dataset.idea=ideaStamp(c);
+  $('#main').dataset.idea=ideaStamp(c);tick();
   const path='clarify/'+encodeURIComponent(id)+'/',on=(s,fn)=>{const b=$('#'+s);if(b)b.onclick=()=>act(b,fn)};
   /* a chat that still waits takes the answer by itself; otherwise the message calls it back */
   const reply=async(answer,enough)=>{const {waits}=await api(path+'answer',{answer,enough});const call=c.chat&&!waits;
     relay=call?{id,repo:c.repo,text:'Your answer is saved. The agent goes on.',prompt:CALLBACK,state:'Calling the agent back in your IDE…'}:null;await load();await idea(id);if(call)await deliver(c.repo,CALLBACK)};
-  const start=async accepted=>{const t=await api(path+'accept',{accepted});refining=relay=null;await load();await done(t);if(t.runId)return;if(t.taken)said('The chat already has it, nothing to send: the agent writes the spec.');else await deliver(t.repo,t.prompt)};
+  const start=async accepted=>{const t=await api(path+'accept',{accepted});refining=relay=null;await load();await done(t)};
   if($('#reply'))$('#reply').onsubmit=e=>{e.preventDefault();act($('#reply .go'),()=>reply($('#said').value,false))};
   document.querySelectorAll('[data-option]').forEach(b=>b.onclick=()=>act(b,()=>reply(b.textContent,false)));
   on('enough',()=>reply($('#said').value,true));on('correct',()=>reply($('#said').value,false));
@@ -595,7 +620,7 @@ async function chats(){
   const list=await api('chat').catch(()=>null);if(!list)return;
   if(JSON.stringify(list)!==JSON.stringify(state.chat)){state.chat=list;nav()}
   /* the ticket handed to the IDE has just started there: this page follows it from now on */
-  const born=handed&&$('#copy')&&live(list,handed);if(born){handed=null;return review(born.id)}
+  const born=handed&&$('.busy')&&live(list,handed);if(born){handed=null;return review(born.id)}
   if(reviewing&&!editing()){const id=reviewing,rv=await api('review/'+id).catch(()=>null);
     if(rv&&reviewing===id&&!editing()&&stamp(rv)!==$('#main').dataset.hash)await review(id)}
   if($('#ov')&&!ov.demo){const d=await api(`overview?days=${ov.days}&repo=${encodeURIComponent(ov.repo)}`).catch(()=>null);if(d&&$('#ov')&&JSON.stringify(d)!==ov.seen)await overview()}
@@ -714,15 +739,13 @@ async function project(){
 
 /* end of an installation (tools only) or of a project preparation (with a ticket) */
 function after(){const s=state.setup;s.asked?s.ok&&s.ready?done(s.ready):form():s.ok?form():install()}
-function done(t){
+function done(t,fresh=true){
   if(t.clarifyId)return load().then(()=>{if(t.prompt)relay={id:t.clarifyId,repo:t.repo,text:'The agent reads your idea and prepares its first question.',prompt:t.prompt,state:'Starting the agent in your IDE…'};return idea(t.clarifyId)}).then(()=>{if(t.prompt)deliver(t.repo,t.prompt)});
   if(t.runId)return load().then(()=>open(t.runId));
-  handed=t.repo;$('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p><div class="box ask"><p><b>Everything is ready. The rest happens in your IDE.</b></p>
-    <p>With VS Code, the project opens and this message goes to the chat by itself, to the “Dark Factory” agent. In another IDE, paste it yourself.</p>
-    <p><code id="prompt">${esc(t.prompt)}</code></p>
-    <p><b>Keep this page open.</b> As soon as the agent starts, it follows the ticket by itself: where it stands, then the spec to read, correct and approve. It also comes back to the front when a decision is yours.</p>
-    <div class="row"><button type="button" class="go" data-open="${esc(t.repo)}">Open in an IDE</button><button type="button" id="copy">Copy the message</button></div><p id="sent" class="meta" aria-live="polite" style="margin-top:12px"></p></div>`;
-  $('#copy').onclick=async e=>{try{await navigator.clipboard.writeText(t.prompt);e.target.textContent='Copied'}catch{toast('Could not copy, select the message.')}};
+  /* the message goes out by itself: the IDE is asked once per machine, not once per step. After a reload, it is not sent twice */
+  handed=t.repo;relay=null;$('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p>`+WAIT({title:'Starting the agent',text:'Your ticket is ready and goes to the chat of your IDE. This page follows it by itself, and shows you the spec to approve.',since:Date.now(),late:t.taken?90:30,help:t.taken?LATE.chat:LATE.first,
+    sent:t.taken?'The chat already has it: the agent goes on.':fresh?'Starting the agent in your IDE…':'If the agent has not started, send the message again.',prompt:t.prompt,repo:t.repo});tick();
+  return fresh&&!t.taken?deliver(t.repo,t.prompt):undefined;
 }
 const put=r=>{const i=state.runs.findIndex(x=>x.id===r.id);if(i<0)state.runs.unshift(r);else state.runs[i]=r};
 
@@ -752,12 +775,13 @@ function detail(){
   if(r.status==='AwaitingProof')ask=PROOF(r.id);
   if(r.status==='Ready')ask=turn('Open the PR',`<p><b>Everything is green.</b> The evidence is signed. Read the diff below. The branch <code>${esc(r.branch)}</code> is committed locally, nothing was pushed.</p><button class="go" id="publish">Push and open the PR</button>`);
   if(r.status==='Published')ask=`<div class="box"><p>PR open: ${/^https:/.test(r.prUrl||'')?`<a href="${esc(r.prUrl)}" target="_blank" rel="noopener">${esc(r.prUrl)}</a>`:'see GitHub'}. Merging is up to you.</p></div>`;
+  if(live)ask+=STEP(r,false);
   if(r.error)ask+=`<div class="box err"><p>${esc(r.error)}</p></div>`;
   const its=itsOf(r);
   const cost=r.agentCalls+' session'+(r.agentCalls>1?'s':'')+(r.credits?`, ${r.credits.toLocaleString('en-GB',{maximumFractionDigits:1})} AI credits`:'')+(r.premiumRequests?`, ${r.premiumRequests} premium requests`:'')+(r.usd?`, ${r.usd.toLocaleString('en-GB',{maximumFractionDigits:2})} USD estimated`:'')+(r.tokens?`, ${r.tokens.toLocaleString('en-GB')} tokens`:'');
   $('#top').innerHTML=`<div class="head"><div><h1>${esc(r.title)}</h1><div class="meta">${esc(r.repo)}${r.baseBranch?', from '+esc(r.baseBranch):''}. ${esc(engine(r.engine||'copilot')?.label||r.engine)+', '+cost}</div></div>${live?'<button id="stop">Stop</button>':''}</div>
     <ol class="track">${track}</ol>${ask}<div id="how"></div>${its?`<h2>Iterations</h2><table>${its}</table><p>${reportLink(r.id)}</p>`:''}`;
-  method(r.id,$('#how'));proof(r.id,()=>{},()=>{});
+  tick();method(r.id,$('#how'));proof(r.id,()=>{},()=>{});
   if($('#fix')&&draft){$('#fix').value=draft;if(focused)$('#fix').focus()}
   const on=(id,fn)=>{const b=$('#'+id);if(b)b.onclick=()=>act(b,fn)};
   on('approve',async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');await api(`runs/${r.id}/approve`,{accepted:accepted()})});
@@ -796,7 +820,7 @@ load().then(async()=>{
   await chats();const asked=new URLSearchParams(location.search).get('spec'),thought=new URLSearchParams(location.search).get('idea')||(!s.running&&!asked&&state.ideas[0]?.id);
   if(thought){idea(thought).catch(()=>overview()).catch(e=>toast(e.message));listen();return}
   if(asked){review(asked).catch(e=>{toast(e.message);form()});listen();return}
-  s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready&&!live(state.chat,s.ready.repo)?done(s.ready):live(state.chat)?review(live(state.chat).id):overview();listen()}).catch(e=>toast(e.message));
+  s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready&&!s.ready.clarifyId&&!live(state.chat,s.ready.repo)?done(s.ready,false):live(state.chat)?review(live(state.chat).id):overview();listen()}).catch(e=>toast(e.message));
 </script>
 </body>
 </html>

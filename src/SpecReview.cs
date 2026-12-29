@@ -17,6 +17,9 @@ public static class SpecReview
 
     static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
 
+    public static string? Print(Pipeline pipeline, FactoryRun run) => pipeline.SpecFolder(run) is { } dir
+        ? Hash(string.Join('\n', Pipeline.SpecFiles(dir).Order(StringComparer.Ordinal).Select(f => f + "\n" + File.ReadAllText(f)))) : null;
+
     static bool Editable(FactoryRun run, string path) => run.Status == RunStatus.AwaitingSpec && path.StartsWith("specs/");
 
     public static async Task<List<SpecFile>> Read(Store store, Pipeline pipeline, FactoryRun run)
@@ -61,6 +64,7 @@ public static class SpecReview
         {
             Provenance.MarkEdited(run, dir, scenarios);
             TestPlan.Rename(dir, scenarios);
+            run.SpecShown = Print(new Pipeline(store, null!, null!), run);
             store.Save(run);
             return;
         }

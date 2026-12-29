@@ -68,12 +68,14 @@ app.MapGet("/api/state", async () => Results.Json(new
     noProxy = Environment.GetEnvironmentVariable("NO_PROXY") ?? "",
 }, Json.Options));
 app.MapPost("/api/setup", (SetupRequest r) => { setup.Start(r); return Results.NoContent(); });
-app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Select(e => new { e.Id, e.Label, e.Note, chat = e.Chat is not null }), Json.Options));
+app.MapGet("/api/editors", async () => Results.Json((await Editors.Find()).Select(e => new { e.Id, e.Label, e.Note, chat = e.Chat is not null, chosen = e.Id == Editors.Chosen }), Json.Options));
 app.MapPost("/api/open", async (OpenRequest r) =>
 {
     // Only a repo prepared by the factory: this route launches a program.
     Known(r.Repo);
-    return Results.Json(new { sent = await Editors.Open(r.Editor, r.Repo, r.Prompt) }, Json.Options);
+    var sent = await Editors.Open(r.Editor, r.Repo, r.Prompt);
+    Editors.Chosen = r.Editor;
+    return Results.Json(new { sent }, Json.Options);
 });
 app.MapGet("/api/toolchains", async () => Results.Json(await Toolchains.Find(), Json.Options));
 app.MapPost("/api/tickets", async (TicketRequest t) => Results.Json(new { ready = await setup.Ask(t) }, Json.Options));
@@ -82,7 +84,7 @@ IResult Idea(string id, Func<Clarification, object?> f) => Clarification.Get(id)
 app.MapGet("/api/clarify/{id}", (string id) => Idea(id, c => new
 {
     c.Id, c.Repo, c.Ticket.Title, c.Ticket.Description, c.Turns, c.Brief, c.Error, c.AgentTurn, max = Clarification.MaxQuestions, c.Left,
-    chat = c.Engine == Engines.Ide, waits = c.ChatWaits, thinking = Clarification.Thinking(c.Id),
+    chat = c.Engine == Engines.Ide, waits = c.ChatWaits, thinking = Clarification.Thinking(c.Id), seconds = c.Quiet, c.Seen,
 }));
 app.MapPost("/api/clarify/{id}/answer", (string id, ClarifyAnswer a) => Idea(id, c => { var waits = c.ChatWaits; setup.Answer(c, a); return new { waits }; }));
 app.MapPost("/api/clarify/{id}/retry", (string id) => Idea(id, c => { setup.Retry(c); return new { }; }));
@@ -142,7 +144,7 @@ app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ti
 });
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket not found." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Reference, f.Run.Clarified, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, tests = await Cases(f.Store, f.Run), f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Reference, f.Run.Clarified, f.Run.StepSince, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, tests = await Cases(f.Store, f.Run), f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket not found." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {

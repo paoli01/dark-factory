@@ -18,7 +18,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     public static bool Handles(string[] args) =>
         args.Length > 0 && (Commands.Contains(args[0]) || args[0] is "hook-stop" or "hook-tool");
 
-    public static readonly string[] Commands = ["start", "spec", "spec-review", "approve", "check", "finish", "sign", "return", "resume", "stop", "status", "clarify"];
+    public static readonly string[] Commands = ["start", "spec", "spec-review", "approve", "check", "finish", "sign", "return", "resume", "stop", "status", "clarify", "revise"];
 
     public static async Task<int> Run(string[] args)
     {
@@ -43,6 +43,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
                 "return" => await ide.Return(string.Join(' ', args.Skip(1))),
                 "resume" => await ide.Resume(string.Join(' ', args.Skip(1))),
                 "clarify" => await ide.Clarify(),
+                "revise" => await ide.Revise(string.Join(' ', args.Skip(1))),
                 "stop" => await ide.Stop(),
                 "hook-stop" => await ide.HookStop(),
                 _ => await ide.Status(),
@@ -81,6 +82,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     public static async Task ApproveFromPage(string id, List<string>? accepted)
     {
         var (ide, run) = await Reviewed(id);
+        ide.SameSpec(run);
         if (File.Exists(ide.Comments)) throw new FactoryException("Your comments are still waiting for the agent. Tell it to continue in the chat: it corrects the spec, then you approve.");
         SpecReview.Accept(ide.store, ide.pipeline, run, accepted);
         await ide.Approve();
@@ -230,6 +232,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<string> Clarify()
     {
         if (Clarification.Open(repo) is not { } c) throw new FactoryException("No idea is being refined in this repository. Run `factory status`.");
+        if (!c.Seen) { c.Seen = true; c.Save(); }
         var file = Clarification.ReplyFile(repo);
         var brought = File.Exists(file);
         if (brought && c.AgentTurn)
@@ -298,6 +301,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<string> Spec()
     {
         var run = await Need(Stage.Spec, Stage.SpecReview, Stage.Approve);
+        // Otherwise the agent goes on correcting on its own, and the user loses the spec they are reading.
+        if (run.Stage == Stage.Approve) throw new FactoryException("The spec is in the hands of the user, who is reading it. Do not change it any more, even if the reviewer still sees gaps: they decide. Stop here and end your reply.\n"
+            + "Only if the user asked for a change in a new message: run `factory revise <their words>`, apply it, then run `factory spec`.");
         var outside = (await Changes(run.BaseCommit, await Tree(), "")).Where(f => !f.StartsWith($"openspec/changes/{run.Id}/")).ToList();
         if (outside.Count > 0) throw new FactoryException($"The spec step may only write under openspec/changes/{run.Id}/. Undo these changes:\n{string.Join('\n', outside)}");
         // Everything at once: each problem reported alone would cost one more round trip.
@@ -339,10 +345,32 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         return await AskApproval(run);
     }
 
+    /// <summary>The spec changed since it was given to the user: they read it again before it is frozen.</summary>
+    void SameSpec(FactoryRun run)
+    {
+        var now = SpecReview.Print(pipeline, run);
+        if (run.SpecShown is null || run.SpecShown == now) return;
+        run.SpecShown = now;
+        store.Save(run);
+        throw new FactoryException("The agent changed the spec after giving it to you, so nothing was approved. The new version is displayed: read it again, then approve.");
+    }
+
+    /// <summary>The user asks for a change in the chat: the only way back from their approval to the spec, with the comments of the page.</summary>
+    async Task<string> Revise(string words)
+    {
+        var run = await Need(Stage.Approve);
+        if (string.IsNullOrWhiteSpace(words)) throw new FactoryException("Give the words of the user: `factory revise <what they asked for>`.");
+        run.Stage = Stage.Spec;
+        run.Status = RunStatus.Running;
+        store.Save(run);
+        return "The spec is yours again.\nNext: apply what the user asked, nothing more, then run `factory spec`.";
+    }
+
     async Task<string> AskApproval(FactoryRun run)
     {
         run.Stage = Stage.Approve;
         run.Status = RunStatus.AwaitingSpec;
+        run.SpecShown = SpecReview.Print(pipeline, run);
         store.Save(run);
         var impact = await Impact.Of(store, pipeline, run);
         var touched = impact.Requirements.Count == 0 ? "" : "\nThis ticket changes EXISTING behaviour. Tell the user first, clearly set apart:\n"
@@ -352,12 +380,13 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var high = TestPlan.HighRisk(pipeline.SpecFolder(run));
         var risks = high.Count == 0 ? "" : "\nHighest risks of the test plan (BMAD Test Architect). Give them to the user, who may correct a score:\n" + string.Join('\n', high.Take(10).Select(x => $"- \"{x.Scenario.Name}\": {x.Plan.Score} out of 9, {x.Plan.Priority}, {x.Plan.Level} test. {x.Plan.Why}"));
         var gaps = run.SpecReview is { } r && Pipeline.Ready(r) == false ? "\nThe context-free reader still sees gaps. Give them to the user, they decide." : "";
-        return "The spec is ready for the user.\nNext: summarize the scenarios and assumptions for the user, then stop and wait. Run `factory approve` only after they approve." + touched + extra + risks + gaps + await SpecTurn(run);
+        return "The spec is ready for the user.\nNext: summarize the scenarios and assumptions for the user, then STOP: end your reply and wait. The spec is theirs now: do not correct anything, do not run `factory spec` again. Run `factory approve` only after they approve in a new message. If they ask for a change there, run `factory revise <their words>` first." + touched + extra + risks + gaps + await SpecTurn(run);
     }
 
     async Task<string> Approve()
     {
         var run = await Need(Stage.Approve);
+        SameSpec(run);
         if (File.Exists(Comments)) throw new FactoryException("The user left comments in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.");
         await Validate(run);
         await Shell.GitOk(repo, "add", "--", $"openspec/changes/{run.Id}");
@@ -544,7 +573,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}` with .factory/spec-guide.md, then run `factory spec`.",
             (_, Stage.SpecReview) => $"call the custom agent named exactly `Dark Factory Goldfish` as a sub-agent, not `Dark Factory`, with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
             (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
-            (_, Stage.Approve) => "wait for the user's approval, then run `factory approve`." + await SpecTurn(run),
+            (_, Stage.Approve) => "stop and wait for the user's approval, then run `factory approve`. Change nothing in the spec meanwhile." + await SpecTurn(run),
             (_, Stage.Review) => "call the custom agent named exactly `Dark Factory Review` as a sub-agent, not `Dark Factory`, save its answer to .factory/review.md, then run `factory finish`.",
             (_, Stage.Sign) => "wait for the user: `factory sign` if they sign the evidence, `factory return <their remark>` if they refuse it." + await ProofTurn(run),
             // After a refusal the last check is still the green one: a red one is more recent than the remark.

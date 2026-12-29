@@ -16,8 +16,9 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     bool _repo;
     TicketRequest? _asked;
     TicketReady? _ready;
+    DateTimeOffset _since;
 
-    public object State { get { lock (_gate) return new { running = _running, ok = _ok, engine = _engine, repo = _repo, asked = _asked, ready = _ready, log = string.Join('\n', _log) }; } }
+    public object State { get { lock (_gate) return new { running = _running, ok = _ok, engine = _engine, repo = _repo, asked = _asked, ready = _ready, since = _since, log = string.Join('\n', _log) }; } }
 
     public void Start(SetupRequest r)
     {
@@ -39,7 +40,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         lock (_gate)
         {
             if (_running) throw new FactoryException("An installation is already running.");
-            _running = true; _ok = null; _engine = engine?.Id ?? Engines.Ide; _repo = r.Repo is not null; _log.Clear();
+            _running = true; _since = DateTimeOffset.Now; _ok = null; _engine = engine?.Id ?? Engines.Ide; _repo = r.Repo is not null; _log.Clear();
             _asked = r.Ticket;
             _ready = null;
         }
@@ -155,6 +156,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     {
         if (engines.IdeMode != (c.Engine == Engines.Ide)) throw new FactoryException("The agent was changed since this idea was opened. Choose the same one in Installation, or discard the idea.");
         var ready = await Write(c.Ticket with { Description = c.Compose(accepted) }, c.Repo, c.Tail);
+        // The page shows it again if it is reloaded before the chat has started.
+        lock (_gate) if (_ready?.ClarifyId == c.Id) _ready = ready;
         var taken = c.ChatWaits;
         c.Done = true;
         c.Prompt = ready.Prompt;

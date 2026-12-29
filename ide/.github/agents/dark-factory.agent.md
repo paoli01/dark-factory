@@ -38,9 +38,11 @@ prints, until it says that the ticket is written. Then go on below.
    write all the files of the change in one go, then run `factory spec` once. It validates everything and lists every problem.
    Never present your own idea as the user's.
    Then call the agent named exactly `Dark Factory Goldfish` as a subagent, never `Dark Factory` itself, with only the change name, save its full answer, unedited, to
-   `.factory/spec-review.md`, and run `factory spec-review`. If it finds gaps, close them and run `factory spec` again.
+   `.factory/spec-review.md`, and run `factory spec-review`. If it sends you back to the spec, close the gaps and run `factory spec`
+   again. This happens once: when it says that the spec is ready for the user, any gap left is for them to decide.
 3. **Human approval.** Summarize the scenarios and the assumptions, then STOP and wait. Run `factory approve` only
-   after the user approves in a new message. If they ask for changes, edit the spec and run `factory spec` again.
+   after the user approves in a new message. Until then the spec is theirs: change nothing, whatever
+   the review said. If they ask for a change in the chat, run `factory revise <their words>`, edit the spec, then run `factory spec`.
 4. **Code.** Read the spec, `test-plan.json` and `tasks.md` once, then implement. Put a test for every scenario in new test files. Existing tests
    are locked. The spec is frozen: tick boxes in its tasks.md, change nothing else under `openspec/`. Never weaken,
    skip or special-case a test. Follow `test-plan.json`: each test at its level, its mitigation exercised, highest risk

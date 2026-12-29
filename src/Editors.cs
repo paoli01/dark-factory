@@ -10,6 +10,14 @@ public record OpenRequest(string Editor, string Repo, string? Prompt = null);
 public static class Editors
 {
     const string Folder = "folder";
+    static string ChosenFile => Path.Combine(Store.DefaultHome, "editor.txt");
+
+    /// <summary>The IDE used last: asked once on this machine. Not kept in the browser, which a company may clear every day.</summary>
+    public static string? Chosen
+    {
+        get => File.Exists(ChosenFile) ? File.ReadAllText(ChosenFile).Trim() : null;
+        set { if (value != Folder) File.WriteAllText(ChosenFile, value); }
+    }
 
     public static async Task<List<Editor>> Find()
     {
@@ -38,6 +46,7 @@ public static class Editors
             // The message goes through code.cmd, so cmd.exe: nothing that has a meaning there.
             if (prompt.IndexOfAny(['"', '%', '&', '|', '<', '>', '^', '!', '\r', '\n']) >= 0) throw new FactoryException("Message rejected.");
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            Focus.Keep();
             try
             {
                 // --mode alone is not enough: in a new window, VS Code sends before it has loaded the agents of the repo,
