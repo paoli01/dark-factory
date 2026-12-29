@@ -124,13 +124,19 @@ public class FactoryRun
     /// <summary>What the ticket is doing, and since when: the page shows how long the current step has been running.</summary>
     public string Step { get; set; } = "";
     public DateTimeOffset? StepSince { get; set; }
+    /// <summary>Every step entered, with its time: where the time of the ticket went.</summary>
+    public List<StepStart> Timeline { get; set; } = [];
     /// <summary>The scenarios of the spec, and those proven, as of the last test report.</summary>
     public int Scenarios { get; set; }
     public int Proven { get; set; }
     /// <summary>Opens a wait when the ticket stops for a person, closes it when it starts again. Called on every save.</summary>
     public void Clock()
     {
-        if ($"{Status} {Stage} {Iterations.Count}" is var step && step != Step) (Step, StepSince) = (step, DateTimeOffset.Now);
+        if ($"{Status} {Stage} {Iterations.Count}" is var step && step != Step)
+        {
+            (Step, StepSince) = (step, DateTimeOffset.Now);
+            Timeline.Add(new(Stage, Status, DateTimeOffset.Now));
+        }
         var kind = Status switch { RunStatus.AwaitingSpec => "spec", RunStatus.AwaitingProof => "proof", RunStatus.Failed when SpecCommit != "" && Signature is null => "stuck", _ => null };
         var open = Waits.FindIndex(w => w.To is null);
         if (open >= 0 && Waits[open].Kind != kind) { Waits[open] = Waits[open] with { To = DateTimeOffset.Now }; open = -1; }
@@ -175,6 +181,7 @@ public record Return(string Reason, DateTimeOffset At);
 public record SignRequest(string Name, string? Condition = null);
 public record RepoPath(string Repo);
 public record Feedback(string Comment);
+public record StepStart(Stage Stage, RunStatus Status, DateTimeOffset At);
 /// <summary>Each addition of the agent is in one list or the other.</summary>
 public record Approval(List<string>? Accepted, List<string>? Refused = null);
 

@@ -272,7 +272,7 @@ public static class TestCases
 
     // ---------- hidden cases: outside the repo ----------
 
-    static string FileOf(string repo) => Path.Combine(Store.DefaultHome, "holdouts", Store.KeyOf(repo) + ".json");
+    internal static string FileOf(string repo) => Path.Combine(Store.DefaultHome, "holdouts", Store.KeyOf(repo) + ".json");
 
     /// <summary>factory.json wins: it is versioned with the project. Otherwise, what was given on the page.</summary>
     public static async Task<HiddenCases?> Load(string repo, FactoryConfig? cfg)
@@ -338,6 +338,23 @@ public static class TestCases
         finally { if (input is not null) File.Delete(input); }
     }
 
+    /// <summary>
+    /// `dotnet run` looks at the whole project before each start: over a second per test. Built once, the program starts in a few hundredths.
+    /// null: another command, or a project whose launch settings `dotnet run` would apply.
+    /// </summary>
+    static async Task<string?> Built(string command, string folder, CancellationToken ct)
+    {
+        var m = Regex.Match(command.Trim(), @"^dotnet run(?<quiet> --no-launch-profile)? --project (?<p>""[^""]+""|[^\s""]+)(?<quiet> --no-launch-profile)? -- ?(?<args>.*)$");
+        if (!m.Success) return null;
+        var project = Path.Combine(folder, m.Groups["p"].Value.Trim('"'));
+        var root = Directory.Exists(project) ? project : Path.GetDirectoryName(project)!;
+        if (!m.Groups["quiet"].Success && File.Exists(Path.Combine(root, "Properties", "launchSettings.json"))) return null;
+        if (!(await Shell.Command($"dotnet build {m.Groups["p"].Value} -v quiet --nologo", folder, null, ct)).Ok) return null;
+        var target = await Shell.Command($"dotnet msbuild {m.Groups["p"].Value} -getProperty:TargetPath", folder, null, ct);
+        var dll = target.Output.Trim();
+        return target.Ok && dll.EndsWith(".dll") && File.Exists(dll) && File.Exists(Path.ChangeExtension(dll, ".runtimeconfig.json")) ? $"dotnet \"{dll}\" {m.Groups["args"].Value}".TrimEnd() : null;
+    }
+
     static string Normalize(string s) => s.Replace("\r\n", "\n").Trim();
     static string ResultsOf(Store store, FactoryRun run) => Path.Combine(store.Dir(run), "hidden-results.json");
 
@@ -349,14 +366,22 @@ public static class TestCases
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         List<CaseResult> all = [];
+        var command = await Built(h.Command, store.Worktree(run), ct) ?? h.Command;
         foreach (var c in h.Cases)
         {
-            var r = await Run(h.Command, c, store.Worktree(run), ct);
+            var one = await Judged(command, c);
+            // The shortcut must never be the cause of a failure: the command of the user has the last word, for this test and the next ones.
+            if (!one.Ok && command != h.Command && await Judged(h.Command, c) is { Ok: true } real) (one, command) = (real, h.Command);
+            all.Add(one);
+        }
+        async Task<CaseResult> Judged(string with, HoldoutCase c)
+        {
+            var r = await Run(with, c, store.Worktree(run), ct);
             string Shown(string s, int? code) => Normalize(s) + (c.Exit is null ? "" : $" (exit {code})");
-            all.Add(c.Rule is null
+            return c.Rule is null
                 ? new(c.Name, c.Args, Normalize(r.Output) == Normalize(c.Expected) && (c.Exit is null || c.Exit == r.Code), Shown(c.Expected, c.Exit), Shown(r.Output, r.Code))
                 // A command that does not start, never answers or crashes is not a rejection.
-                : new(c.Name, c.Args, c.Rule == "accepted" ? r.Code == 0 : r.Code is not (0 or -1 or 126 or 127 or 9009 or 134 or 139 or -532462766), c.Rule, $"{(r.Code == 0 ? "accepted" : "rejected")} (exit {r.Code}) {Normalize(r.Output)}"));
+                : new(c.Name, c.Args, c.Rule == "accepted" ? r.Code == 0 : r.Code is not (0 or -1 or 126 or 127 or 9009 or 134 or 139 or -532462766), c.Rule, $"{(r.Code == 0 ? "accepted" : "rejected")} (exit {r.Code}) {Normalize(r.Output)}");
         }
         await File.WriteAllTextAsync(ResultsOf(store, run), JsonSerializer.Serialize(all, Json.Options), ct);
         var conditional = all.Count(x => !x.Ok && run.WaiverOf(x.Name) is not null);

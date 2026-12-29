@@ -76,6 +76,8 @@ public class Store
     public void Log(FactoryRun run, string line)
     {
         lock (_io) File.AppendAllText(LogFile(run), line + "\n");
+        // The steps of a check, for the page: not the output of each tool.
+        if (line.Length > 0 && "▶✔✘⚠".Contains(line[0])) Activity.Add(Dir(run), line);
         Publish(new(run.Id, "log", line));
     }
 

@@ -281,10 +281,11 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             BaseBranch = baseBranch, TargetBranch = await Pipeline.TargetOf(repo, baseBranch), BaseCommit = await Shell.GitOk(repo, "rev-parse", "HEAD"), Status = RunStatus.Running, Stage = Stage.Spec,
         };
         store.Save(run);
-        var red = (await pipeline.RunSensors(run, await Config(run), default, true)).FirstOrDefault(c => !c.Ok);
+        // Software that does not exist yet has nothing to break: the installer has just built its skeleton.
+        var fresh = kind == TicketKind.NewSoftware;
+        var red = fresh ? null : (await pipeline.RunSensors(run, await Config(run), default, true)).FirstOrDefault(c => !c.Ok);
         await Pipeline.IgnoreLeftovers(repo);
-        // Software that does not exist yet has nothing to break: its baseline may be red.
-        if (red is not null && kind != TicketKind.NewSoftware)
+        if (red is not null)
         {
             Close(run, RunStatus.Failed);
             throw new FactoryException($"The code is already red before any change (check \"{red.Name}\"). Tell the user to repair it first, do not fix it as part of this ticket.\n{red.Detail}");
@@ -292,7 +293,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Shell.GitOk(repo, "switch", "-c", run.Branch);
         await Shell.Exec(Shell.OpenSpec()!, ["new", "change", run.Id], repo, null, default);
         await File.WriteAllTextAsync(Path.Combine(repo, ".factory", "spec-guide.md"), Prompts.Guide(run) + (Impact.Digest(repo) is { Length: > 0 } past ? "\n## " + past + "\n" : ""));
-        return $"Ticket opened on branch {run.Branch}. {(red is null ? "The existing checks are green." : $"The project is still empty and \"{red.Name}\" fails: this ticket must make it pass.")}\nNext: read `.factory/spec-guide.md`, it holds the ticket and every format. Write all the files of the change `{run.Id}` in one go, then run `factory spec` once.\n{Direct}";
+        return $"Ticket opened on branch {run.Branch}. {(fresh ? "The project is still empty." : "The existing checks are green.")}\nNext: read `.factory/spec-guide.md`, it holds the ticket and every format. Write all the files of the change `{run.Id}` in one go, then run `factory spec` once.\n{Direct}";
     }
 
     /// <summary>A chat may delegate each command to a sub-agent: one more model call, and its summary drops the link and the box for the user.</summary>
@@ -404,11 +405,16 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         + (run.Kind == TicketKind.NewSoftware && run.Iterations.Count == 0 ? "The software is new: there is no code of its own to analyse, only the starting skeleton. " : "In the code, read only what the spec touches. ")
         + "Existing tests and everything under `openspec/` except tasks.md are locked: never change or delete them. Then implement it with one test per scenario in new test files, tick tasks.md. Put many inputs of the same kind in one data-driven test (Theory, test.each, parametrize). Do not replay the cases by hand in the terminal, one command each: the tests do it in one go. Then run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
 
+    static string ReviewStep(FactoryRun run) => $"Next: call the custom agent named exactly `Dark Factory Review` as a sub-agent for `{run.Id}`. Not `Dark Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`.";
+
     async Task<string> Check()
     {
         var run = await Need(Stage.Code, Stage.Sensors, Stage.Review);
         var cfg = await Config(run);
         run.StopBlocks = 0;
+        // Asked again without any change, of the code or of the hidden tests: the answer is known.
+        if (run.GreenTree is { } green && run.Stage == Stage.Review && green == await Tree() && new[] { Path.Combine(repo, ".factory", "trace.json"), TestCases.FileOf(repo) }.All(f => File.GetLastWriteTimeUtc(f) < File.GetLastWriteTimeUtc(Report.PathOf(store, run))))
+            return $"GREEN already: nothing changed since the last check.\n{ReviewStep(run)}";
         run.GreenTree = null;
         // Saved right away: the page shows the check in progress.
         run.Stage = Stage.Sensors;
@@ -450,7 +456,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         // A review is only valid for the code it read.
         File.Delete(Path.Combine(dir, "review.md"));
         store.Save(run);
-        return $"{summary}\n\nGREEN.\nNext: call the custom agent named exactly `Dark Factory Review` as a sub-agent for `{run.Id}`. Not `Dark Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`.";
+        return $"{summary}\n\nGREEN.\n{ReviewStep(run)}";
     }
 
     async Task<string> Finish()
@@ -612,6 +618,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             using var inner = JsonDocument.Parse(raw);
             args = inner.RootElement.Clone();
         }
+        var tool = root.TryGetProperty("tool_name", out var name) || root.TryGetProperty("toolName", out name) ? name.GetString() ?? "" : "";
+        Record(tool, args);
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("command", out var c) || c.ValueKind != JsonValueKind.String) return "{}";
         var command = c.GetString()!;
         if (OnFactoryBranch() && Regex.IsMatch(command, @"holdouts|hidden-results|/api/(review|cases)"))
@@ -696,8 +704,31 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     });
 
     /// <summary>Outside a ticket, the chat stays free: the factory does not police normal Copilot use.</summary>
-    static bool OnFactoryBranch() =>
-        Shell.Git(Directory.GetCurrentDirectory(), "rev-parse", "--abbrev-ref", "HEAD").GetAwaiter().GetResult() is { Ok: true } r && r.Output.StartsWith("factory/");
+    static bool OnFactoryBranch() => Branch(Directory.GetCurrentDirectory())?.StartsWith("factory/") == true;
+
+    /// <summary>Read from the file: the hook runs before every tool of the chat, and starting Git each time would be felt.</summary>
+    static string? Branch(string repo)
+    {
+        try
+        {
+            var git = Path.Combine(repo, ".git");
+            // A worktree: the file says where its folder is.
+            if (File.Exists(git)) git = Path.GetFullPath(File.ReadAllText(git).Replace("gitdir:", "").Trim(), repo);
+            return File.ReadAllText(Path.Combine(git, "HEAD")).Trim() is var head && head.StartsWith("ref: refs/heads/") ? head["ref: refs/heads/".Length..] : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Shell.Git(repo, "rev-parse", "--abbrev-ref", "HEAD").GetAwaiter().GetResult() is { Ok: true } r ? r.Output.Trim() : null;
+        }
+    }
+
+    /// <summary>Tells the page what the agent is about to do, on a ticket or while an idea is refined. Nothing is recorded outside of that.</summary>
+    static void Record(string tool, JsonElement args)
+    {
+        var repo = Directory.GetCurrentDirectory();
+        var folder = Branch(repo) is { } b && b.StartsWith("factory/") ? Path.Combine(Store.DefaultHome, "ide", b["factory/".Length..]) : Path.Combine(Store.DefaultHome, Clarification.Area, Store.KeyOf(repo));
+        Activity.Add(folder, Activity.Describe(tool, args, repo));
+    }
 
     // ---------- tools ----------
 

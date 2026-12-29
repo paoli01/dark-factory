@@ -49,6 +49,19 @@ public static class Security
 
         var tracked = (await Shell.GitOk(repo, "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         string? Nearest(params string[] ends) => tracked.Where(f => ends.Any(e => f.EndsWith(e, StringComparison.OrdinalIgnoreCase))).OrderBy(f => f.Count(c => c == '/')).ThenBy(f => f).FirstOrDefault();
+        // The answer of the package source changes with the dependencies or with the day, not with the code.
+        var declared = tracked.Where(f => Regex.IsMatch(f, @"(\.csproj|\.props|\.targets|\.slnx?|package(-lock)?\.json|packages\.lock\.json|nuget\.config|global\.json|\.npmrc)$", RegexOptions.IgnoreCase) && File.Exists(Path.Combine(repo, f))).Order(StringComparer.Ordinal);
+        var day = $"{DateTime.UtcNow:yyyyMMdd}-{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(repo + string.Concat(declared.Select(f => f + File.ReadAllText(Path.Combine(repo, f)))))))[..16]}";
+        async Task<ExecResult> OnceADay(string name, string command)
+        {
+            var file = Path.Combine(Directory.CreateDirectory(Path.Combine(Store.DefaultHome, "cache")).FullName, $"{name}-{day}.json");
+            if (File.Exists(file)) { log?.Invoke($"✔ security: {name}, dependencies unchanged since the audit of today"); return new(0, await File.ReadAllTextAsync(file, ct)); }
+            var r = await Run(command);
+            // npm answers with an error code when it finds a flaw. An answer that cannot be read is asked again.
+            try { using var _ = JsonDocument.Parse(r.Output[Math.Max(0, r.Output.IndexOf('{'))..]); if (r.Output.Contains("\"projects\"") || r.Output.Contains("\"vulnerabilities\"")) await File.WriteAllTextAsync(file, r.Output, ct); }
+            catch (Exception ex) when (ex is JsonException or ArgumentOutOfRangeException) { }
+            return r;
+        }
         async Task<ExecResult> Run(string command) { log?.Invoke("▶ security: " + command); return await Shell.Command(command, repo, null, ct); }
 
         if (Nearest(".slnx", ".sln") is { } sln || (sln = Nearest(".csproj")) is not null)
@@ -60,14 +73,14 @@ public static class Security
                 var file = Path.GetRelativePath(repo, m.Groups["file"].Value.Trim()).Replace('\\', '/');
                 found.Add(new(".NET code", m.Groups["rule"].Value, file, int.Parse(m.Groups["line"].Value), m.Groups["msg"].Value, mine.Contains(file)));
             }
-            var deps = await Run($"dotnet list \"{sln}\" package --vulnerable --include-transitive --format json");
+            var deps = await OnceADay("nuget", $"dotnet list \"{sln}\" package --vulnerable --include-transitive --format json");
             Dependencies("NuGet dependencies", deps, changed.Any(f => f.EndsWith(".csproj") || f.EndsWith(".props")), root =>
                 from p in Items(root, "projects") from f in Items(p, "frameworks") from kind in new[] { "topLevelPackages", "transitivePackages" }
                 from k in Items(f, kind) from v in Items(k, "vulnerabilities")
                 select (Text(k, "id") + " " + Text(k, "resolvedVersion"), Text(v, "severity"), Text(v, "advisoryurl"), Path.GetRelativePath(repo, Text(p, "path")).Replace('\\', '/')));
         }
         if (Nearest("package-lock.json") is "package-lock.json")
-            Dependencies("npm dependencies", await Run("npm audit --json"), changed.Any(f => f.EndsWith("package.json") || f.EndsWith("package-lock.json")), root =>
+            Dependencies("npm dependencies", await OnceADay("npm", "npm audit --json"), changed.Any(f => f.EndsWith("package.json") || f.EndsWith("package-lock.json")), root =>
                 root.TryGetProperty("vulnerabilities", out var v) && v.ValueKind == JsonValueKind.Object ? v.EnumerateObject().Select(x => (x.Name, Text(x.Value, "severity"), "npm audit", "package-lock.json")) : throw new JsonException());
 
         // Semgrep knows every language, but it must be installed and its rules chosen.
@@ -109,9 +122,12 @@ public static class Security
     static async Task<bool> PublishesFlaws(string source)
     {
         if (!source.StartsWith("http")) return false;
+        // A source that does not answer costs fifteen seconds: asked again after an hour, or the next day if it did answer.
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(Store.DefaultHome, "cache")).FullName, $"source-{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)))[..16]}.txt");
+        if (File.Exists(file) && File.ReadAllText(file) is var known && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < (known == "silent" ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1))) return known == "yes";
         using var http = new HttpClient(new HttpClientHandler { UseDefaultCredentials = true }) { Timeout = TimeSpan.FromSeconds(15) };
-        try { return (await http.GetStringAsync(source)).Contains("VulnerabilityInfo/"); }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException) { return false; }
+        try { var yes = (await http.GetStringAsync(source)).Contains("VulnerabilityInfo/"); File.WriteAllText(file, yes ? "yes" : "no"); return yes; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException) { File.WriteAllText(file, "silent"); return false; }
     }
 
     static IEnumerable<JsonElement> Items(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array ? a.EnumerateArray() : [];

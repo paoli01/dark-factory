@@ -132,6 +132,10 @@ IEnumerable<object> Plans(Store s, FactoryRun r)
     return Trace.Scenarios(folder).Select(x => (x, p: TestPlan.Of(all, x))).Where(x => x.p is not null)
         .Select(x => new { x.x.Requirement, scenario = x.x.Name, x.p!.Score, x.p.Priority, x.p.Level, x.p.Why });
 }
+// What is happening right now. The page asks while it waits.
+app.MapGet("/api/now/{id}", async (string id) =>
+    Find(id) is { } f ? Results.Json(await Activity.Latest(f.Store.Dir(f.Run), f.Store.Worktree(f.Run), f.Run.CreatedAt), Json.Options)
+    : Clarification.Get(id) is { } c ? Results.Json(await Activity.Latest(Path.Combine(Store.DefaultHome, Clarification.Area, id), c.Repo, c.CreatedAt), Json.Options) : Results.Json(Array.Empty<Act>()));
 app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => Directory.Exists(r.Repo)).Take(8).Select(r => new { r.Id, r.Title, r.Repo, r.Status }), Json.Options));
 app.MapGet("/api/overview", (int? days, string? repo) => Results.Json(Overview.Read([.. store.Runs.Select(r => (r, false)), .. new Store("ide").Runs.Select(r => (r, true))], days ?? 30, repo), Json.Options));
 app.MapGet("/api/project", async (string repo) => { Known(repo); return Results.Json(await Project.Read(repo, store, new Store("ide")), Json.Options); });
@@ -144,7 +148,7 @@ app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ti
 });
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket not found." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Reference, f.Run.Clarified, f.Run.StepSince, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, tests = await Cases(f.Store, f.Run), f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Reference, f.Run.Clarified, f.Run.StepSince, f.Run.Timeline, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, tests = await Cases(f.Store, f.Run), f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket not found." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {
