@@ -161,7 +161,7 @@ The full Test Architect skills are also installed for the chat. Run directly, th
 
 The agent records the origin of each scenario in `provenance.json`, next to the spec: a sentence of the ticket, the chat, or its own addition. The factory refuses a sentence that is not in the ticket. An example you correct on the page becomes yours.
 
-What comes from you prevails. The agent's additions are reviewed more strictly by the EGM reviewer, highlighted on the page and accepted one by one before approval. The origin appears in the matrix of the report. What the agent says it got from the chat cannot be verified by the factory, and the report says so.
+What comes from you prevails. The agent's additions are reviewed more strictly by the EGM reviewer, highlighted on the page and accepted or refused one by one before approval. What you refuse leaves the spec when you approve, without another round with the agent, and the report lists it. The software may still behave that way: a refusal means that nobody asks for it and nothing proves it. The origin appears in the matrix of the report. What the agent says it got from the chat cannot be verified by the factory, and the report says so.
 
 **The history follows the project.** `.dark-factory/history/<ticket>/` keeps the signed report, the evidence, the test plan and the origin of each scenario. The agent can read this folder, not change it. The specs stay in `openspec/`, where OpenSpec expects them. When a ticket opens, the agent receives the list of requirements in force, with the ticket they come from, and knows where to read the detail.
 

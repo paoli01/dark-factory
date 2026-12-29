@@ -131,6 +131,10 @@ nav{flex:1;min-height:60px;padding:0;border:0}nav button{border-radius:8px;color
 nav button[aria-current=true]{background:#1b2c47;border-color:transparent;color:#fff}nav small,nav .meta{color:#a5b3c8}nav .meta{padding:0 12px}
 #side #engine{display:flex;align-items:center;gap:9px;margin-top:10px;padding:11px 12px;border:0;border-radius:10px;background:#14223a;color:#fff;text-align:left;font-size:13px}
 #side #engine::before{content:"";width:8px;height:8px;border-radius:50%;background:#34d399;flex:none}#side :focus-visible{outline-color:#93b4f8}
+/* accept or refuse what the agent added */
+.pickone{display:flex;gap:8px;margin:0 0 10px}.pickone label{display:flex;gap:7px;align-items:center;margin:0;padding:5px 14px;border:1px solid var(--line,#c9d1de);border-radius:8px;background:#fff;cursor:pointer;font-weight:600;font-size:14px}.pickone label:has([value=yes]:checked){border-color:#0c6146;background:#e9f6f0;color:#0c6146}.pickone label:has([value=no]:checked){border-color:#a11d2c;background:#fdeeee;color:#a11d2c}.pickone input{margin:0}
+.pickone.missing{flex-wrap:wrap}.pickone.missing:not(:has(:checked))::after{content:'⚠ Not decided yet: accept or refuse';align-self:center;color:#a11d2c;font-weight:600;font-size:14px}.pickone.missing:not(:has(:checked)) label{border-color:#a11d2c}
+section.refused h3{text-decoration:line-through}section.refused dl,section.refused .from{opacity:.5}
 /* an idea being refined */
 #offer p{margin:8px 0 6px;color:#47546a}#offer .go small{color:#dbe7ff}
 .q{font-size:18px;font-weight:600;letter-spacing:-.01em}.opts{display:flex;flex-direction:column;gap:8px;margin:0 0 16px}.opts button{text-align:left;padding:10px 14px}
@@ -453,13 +457,15 @@ function markdown(t){
 const LEVEL={unit:'unit',integration:'integration',e2e:'end-to-end'};
 const FROM={ticket:'Requested in the ticket',user:'Corrected by you',chat:'Said in the chat',added:'Added by the agent'};
 const same=(a,b)=>[a,b].map(s=>s.replace(/[*_`"«»“”]/g,'').replace(/’/g,"'").replace(/\s+/g,' ').trim().toLowerCase()).reduce((x,y)=>x===y);
-const accepted=()=>[...document.querySelectorAll('[data-accept]:checked')].map(c=>c.dataset.accept);
-/* an accepted addition stays so if the page redraws, not if the agent changes its text */
+const picked=v=>[...document.querySelectorAll(`[data-key][value=${v}]:checked`)].map(c=>c.dataset.key),decided=()=>({accepted:picked('yes'),refused:picked('no')});
+/* comments go to the agent with what is refused: otherwise it comes back in the next version */
+const remarks=()=>[$('#fix').value.trim(),...[...document.querySelectorAll('[data-key][value=no]:checked')].map(c=>`- Refused: remove the example “${c.dataset.name}”`)].filter(Boolean).join('\n');
+/* a decision stays if the page redraws, not if the agent changes its text */
 const oks=new Map();
 function specCards(el,rv,saved){
   const risk=(q,s)=>{const p=(rv.plans||[]).find(p=>same(p.requirement,q.name.text)&&same(p.scenario,s.name.text));return p?`<p class="from risk ${p.score>=6?'high':''}"><b>Risk ${p.score}/9, ${esc(p.priority)}, ${LEVEL[p.level]||esc(p.level)} test</b>: ${esc(p.why)}</p>`:''};
   const origin=(q,s,wait)=>{const o=(rv.origins||[]).find(o=>same(o.requirement,q.name.text)&&same(o.scenario,s.name.text));if(!o)return '';
-    return `<p class="from ${esc(o.source)}"><b>${FROM[o.source]||esc(o.source)}</b>${o.quote?`: “${esc(o.quote)}”`:o.why?`: ${esc(o.why)}`:''}</p>${o.source==='added'&&wait?`<label class="check"><input type="checkbox" data-accept="${esc(o.key)}" data-text="${esc(s.steps.map(t=>t.text).join('|'))}" ${oks.get(rv.id+o.key)===s.steps.map(t=>t.text).join('|')?'checked':''}><span>I accept this addition</span></label>`:''}`};
+    return `<p class="from ${esc(o.source)}"><b>${FROM[o.source]||esc(o.source)}</b>${o.quote?`: “${esc(o.quote)}”`:o.why?`: ${esc(o.why)}`:''}</p>${o.source==='added'&&wait?`<div class="pickone" role="radiogroup" aria-label="Your decision on ${esc(s.name.text)}">${[['yes','Accept'],['no','Refuse']].map(([v,l])=>`<label><input type="radio" name="d-${esc(o.key)}" value="${v}" data-key="${esc(o.key)}" data-name="${esc(s.name.text)}" data-text="${esc(s.steps.map(t=>t.text).join('|'))}" ${oks.get(rv.id+o.key)===v+s.steps.map(t=>t.text).join('|')?'checked':''}>${l}</label>`).join('')}</div>`:''}`};
   const wait=rv.status==='AwaitingSpec',cards=[];
   const other=rv.files.filter(f=>!f.path.startsWith('specs/'));
   const extra=f=>`<details class="box" ${f.path==='proposal.md'?'open':''}><summary>${FILES[f.path]||esc(f.path)}</summary><div class="md">${markdown(f.text)}</div></details>`;
@@ -476,13 +482,13 @@ function specCards(el,rv,saved){
       <p class="meta">To add or remove an example, use “Comment” instead.</p><div class="row"><button class="go">Save</button><button type="button" data-cancel>Cancel</button></div></form>`;
     a.parts=parts;a.querySelector('textarea').focus()};
   el.querySelectorAll('.card').forEach(a=>show(a,cards[a.dataset.card]));left();
-  if($('#counts')){const all=cards.flatMap(c=>c.q.scenarios),mine=el.querySelectorAll('[data-accept]').length,s=(n,w)=>`${n} ${w}${n===1?'':'s'}`;$('#counts').innerHTML=`<b>${s(cards.length,'requirement')}, ${s(all.length,'example')}${mine?`, ${mine} of them added by the agent`:''}.</b>`}
+  if($('#counts')){const all=cards.flatMap(c=>c.q.scenarios),mine=el.querySelectorAll('.pickone').length,s=(n,w)=>`${n} ${w}${n===1?'':'s'}`;$('#counts').innerHTML=`<b>${s(cards.length,'requirement')}, ${s(all.length,'example')}${mine?`, ${mine} of them added by the agent`:''}.</b>`}
   el.onclick=e=>{const b=e.target.closest('button'),a=b?.closest('.card');if(!a)return;const c=cards[a.dataset.card];
     if('edit' in b.dataset){if(el.querySelector('.card form'))return toast('Save or cancel the open card first.');edit(a,c)}
     if('cancel' in b.dataset)show(a,c);
     if('note' in b.dataset){if(el.querySelector('.card form'))return toast('Save or cancel the open card first.');
       a.insertAdjacentHTML('beforeend',`<form data-remark><label><span>Your comment, for the agent</span><textarea rows="2"></textarea></label><div class="row"><button class="go">Add</button><button type="button" data-cancel>Cancel</button></div></form>`);a.querySelector('textarea').focus()}};
-  el.onchange=e=>{const c=e.target;if(c.dataset.accept)c.checked?oks.set(rv.id+c.dataset.accept,c.dataset.text):oks.delete(rv.id+c.dataset.accept);left()};
+  el.onchange=e=>{const c=e.target;if(c.dataset.key)oks.set(rv.id+c.dataset.key,c.value+c.dataset.text);left()};
   el.onsubmit=e=>{e.preventDefault();const a=e.target.closest('.card'),c=cards[a.dataset.card];
     /* the reader stays where they are: the comments gather at the bottom, next to the approval */
     if('remark' in e.target.dataset){const v=a.querySelector('textarea').value.trim(),t=$('#fix');if(v&&t){t.value+=(t.value.trim()?'\n':'')+`“${c.q.name.text}”: ${v}`;toast('Added to your comments, at the bottom of the page.')}return show(a,c)}
@@ -495,16 +501,21 @@ function specCards(el,rv,saved){
 }
 const editing=()=>!!$('.card form');
 const guard=()=>{if(editing())throw new Error('A card is still open: save it or cancel first.')};
+/* nothing is chosen by default: what was not decided is shown where it is, and the approval waits */
+const complete=()=>{const open=[...document.querySelectorAll('.pickone')].filter(d=>!d.querySelector(':checked'));if(!open.length)return;
+  open.forEach(d=>d.classList.add('missing'));open[0].closest('section').scrollIntoView({block:'center'});open[0].querySelector('input').focus({preventScroll:true});
+  throw new Error(`Not approved: ${open.length} example${open.length>1?'s':''} added by the agent ${open.length>1?'have':'has'} no decision. Accept or refuse each one.`)};
 /* what is left to decide, next to the approval */
-const left=()=>{const el=$('#left');if(!el)return;const all=[...document.querySelectorAll('[data-accept]')],n=all.filter(c=>!c.checked).length;
-  el.innerHTML=!all.length?'':n?`<b>${n} example${n>1?'s':''} added by the agent still to decide.</b> <button type="button" class="link" id="nextleft">Show the next one</button>`:'✔ Every example added by the agent is accepted.';
-  if(n)$('#nextleft').onclick=()=>{const c=[...document.querySelectorAll('[data-accept]')].find(c=>!c.checked);c?.closest('section').scrollIntoView({block:'center'});c?.focus({preventScroll:true})}};
+const left=()=>{const el=$('#left');if(!el)return;const all=[...document.querySelectorAll('.pickone')],open=all.filter(d=>!d.querySelector(':checked')),n=open.length,no=picked('no').length;
+  all.forEach(d=>d.closest('section').classList.toggle('refused',!!d.querySelector('[value=no]:checked')));
+  el.innerHTML=!all.length?'':n?`<b>${n} example${n>1?'s':''} added by the agent still to accept or refuse.</b> <button type="button" class="link" id="nextleft">Show the next one</button>`:`✔ You decided on every example added by the agent${no?`: ${no} refused, taken out of the spec when you approve`:''}.`;
+  if(n)$('#nextleft').onclick=()=>{open[0].closest('section').scrollIntoView({block:'center'});open[0].querySelector('input').focus({preventScroll:true})}};
 const turn=(step,html)=>`<div class="box ask turn"><p class="turn-t">Your turn <span>${step}</span></p>${html}</div>`;
 /* what the reader without context still finds unclear: to be judged before approving, not discovered in the report */
 const GAPS=review=>{const left=[...(review||'').matchAll(/^\W*(Blocker|Major|Nit)\][*\s]*(.+)$/gim)].map(m=>[m[1],m[2].replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')]);
   return left.length?`<div class="box err hitbox" id="gaps"><h2>Read before approving: ${left.length} remark${left.length>1?'s':''} from the spec reviewer</h2><p class="meta">An agent that knows nothing about the project read the spec. What it still finds unclear will be decided by the coding agent, unless you correct a card or write a comment.</p><ul>${left.map(([k,t])=>`<li><b>${k}</b> ${inline(t)}</li>`).join('')}</ul></div>`:''};
 /* at the top, what to read. The approval comes after the last line: a button above the spec gets clicked before it is read */
-const READ=turn('Read the spec',`<p id="counts"></p><p>Read down to the end: what is not written there will not be checked. The assumptions come first, then each requirement with its examples. You did not ask for the highlighted examples, the agent added them: tick those you accept. <b>You approve at the bottom of the page.</b></p>`);
+const READ=turn('Read the spec',`<p id="counts"></p><p>Read down to the end: what is not written there will not be checked. The assumptions come first, then each requirement with its examples. You did not ask for the highlighted examples, the agent added them: accept or refuse each one. <b>You approve at the bottom of the page.</b></p>`);
 const APPROVE=turn('Approve the spec',`<p id="left"></p><ol><li>A detail to change: “Edit” on the card. A wider change: “Comment” on the card, or write it here. The agent takes care of it.</li><li>Approve. The spec is then frozen, the factory codes and tests on its own until the review.</li></ol>
   <label><span>Comments for the agent</span><textarea id="fix" style="min-height:64px"></textarea></label><div class="row"><button class="go" id="approve">Approve the spec</button><button id="revise">Send my comments</button></div>`);
 
@@ -553,9 +564,9 @@ async function review(id){
   const cases=(b,body)=>act(b,async()=>{await api(`review/${id}/cases`,{command:$('#casecmd').value,...body});await review(id);toast('Hidden tests saved.')});
   const files=[];if($('#attached')){const fresh=!rv.tests.exists;attach($('#attached'),files,{shown:false,fresh:()=>fresh,changed(){}})}
   if($('#addcases'))$('#addcases').onclick=e=>cases(e.target,{files,hidden:$('#hidden').value,folder:$('#casefolder').value});if($('#clearcases'))$('#clearcases').onclick=e=>cases(e.target,{clear:true});
-  $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');
-    await api(`review/${id}/approve`,{accepted:accepted()});await resume(id,rv.repo,'The spec is approved and frozen. The agent codes and tests on its own until the review.','The spec is approved. Run the factory status command, then continue.')});
-  $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:$('#fix').value});
+  $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');complete();
+    await api(`review/${id}/approve`,decided());await resume(id,rv.repo,'The spec is approved and frozen. The agent codes and tests on its own until the review.','The spec is approved. Run the factory status command, then continue.')});
+  $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:remarks()});
     $('#fix').value='';await resume(id,rv.repo,'Your comments are saved. The agent corrects the spec, then this page shows it to you again.','I left comments on the spec. Run the factory status command, then apply them.',false)});
 }
 /* ---------- an idea refined before the ticket: one question at a time, then a brief ---------- */
@@ -798,8 +809,8 @@ function detail(){
   tick();method(r.id,$('#how'));proof(r.id,()=>{},()=>{});
   if($('#fix')&&draft){$('#fix').value=draft;if(focused)$('#fix').focus()}
   const on=(id,fn)=>{const b=$('#'+id);if(b)b.onclick=()=>act(b,fn)};
-  on('approve',async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');await api(`runs/${r.id}/approve`,{accepted:accepted()})});
-  on('revise',async()=>{guard();await api(`runs/${r.id}/revise`,{comment:$('#fix').value})});
+  on('approve',async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');complete();await api(`runs/${r.id}/approve`,decided())});
+  on('revise',async()=>{guard();await api(`runs/${r.id}/revise`,{comment:remarks()})});
   on('stop',()=>api(`runs/${r.id}/stop`,{}));
   on('publish',()=>api(`runs/${r.id}/publish`,{}));
 }

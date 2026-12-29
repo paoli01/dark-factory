@@ -48,7 +48,7 @@ public static class Provenance
         if (spec.Count == 0) return null;
         if (!File.Exists(Path.Combine(folder, FileName))) return "The origin of the scenarios is missing.\n" + Format(run.Id);
         var all = Read(folder);
-        var words = Norm(Clarification.UserWords(run.Description) + "\n" + run.UserRemarks);
+        var words = Norm(Clarification.UserWords(run.Description + "\n" + run.UserRemarks));
         List<string> bad = [];
         foreach (var s in spec)
         {
@@ -67,6 +67,11 @@ public static class Provenance
             else if (string.IsNullOrWhiteSpace(o.Why)) bad.Add($"{at}: say why you added it.");
         }
         return bad.Count == 0 ? null : "The origin of some scenarios does not hold:\n" + string.Join('\n', bad.Take(30)) + "\n\n" + Format(run.Id);
+    }
+
+    public static void Remove(string folder, HashSet<string> keys)
+    {
+        if (Read(folder) is { Count: > 0 } all) Write(folder, [.. all.Where(o => !keys.Contains(Key(new(o.Requirement ?? "", "", o.Scenario ?? "", []))))]);
     }
 
     public static string Key(SpecScenario s) => Norm(s.Requirement) + " / " + Norm(s.Name);

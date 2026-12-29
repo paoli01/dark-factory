@@ -79,12 +79,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     public static async Task Free(string repo, bool setAside) => await (await At(repo)).Free(setAside);
 
     /// <summary>"Approve the spec" in the interface: the same approval as `factory approve`.</summary>
-    public static async Task ApproveFromPage(string id, List<string>? accepted)
+    public static async Task ApproveFromPage(string id, Approval a)
     {
         var (ide, run) = await Reviewed(id);
         ide.SameSpec(run);
         if (File.Exists(ide.Comments)) throw new FactoryException("Your comments are still waiting for the agent. Tell it to continue in the chat: it corrects the spec, then you approve.");
-        SpecReview.Accept(ide.store, ide.pipeline, run, accepted);
+        await SpecReview.Decide(ide.store, ide.pipeline, run, a);
         await ide.Approve();
     }
 

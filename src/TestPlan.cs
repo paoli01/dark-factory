@@ -71,6 +71,11 @@ public static class TestPlan
     }
 
     /// <summary>The user renamed a scenario on the page: its risk follows it. The page neither adds nor removes any.</summary>
+    public static void Remove(string folder, HashSet<string> keys)
+    {
+        if (Read(folder) is { Count: > 0 } all) File.WriteAllText(Path.Combine(folder, FileName), JsonSerializer.Serialize(all.Where(p => !keys.Contains(Key(p))), Json.Options));
+    }
+
     public static void Rename(string folder, List<SpecScenario> before)
     {
         var after = Trace.Scenarios(folder);

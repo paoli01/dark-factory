@@ -149,6 +149,8 @@ public class FactoryRun
     public List<string> UserEdits { get; set; } = [];
     /// <summary>Agent additions accepted one by one on the page.</summary>
     public List<string> AcceptedAdditions { get; set; } = [];
+    /// <summary>Additions the user refused: taken out of the spec, kept here for the report.</summary>
+    public List<string> RefusedAdditions { get; set; } = [];
     /// <summary>The times the human refused the evidence and sent it back.</summary>
     public List<Return> Returns { get; set; } = [];
     /// <summary>IDE mode: the times the user let a stuck agent try again, with their hint, possibly empty.</summary>
@@ -173,7 +175,8 @@ public record Return(string Reason, DateTimeOffset At);
 public record SignRequest(string Name, string? Condition = null);
 public record RepoPath(string Repo);
 public record Feedback(string Comment);
-public record Approval(List<string>? Accepted);
+/// <summary>Each addition of the agent is in one list or the other.</summary>
+public record Approval(List<string>? Accepted, List<string>? Refused = null);
 
 public static class Json
 {

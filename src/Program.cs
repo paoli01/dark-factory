@@ -101,7 +101,7 @@ app.MapPost("/api/repo", async (RepoPath r) =>
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/runs", (NewTicket t) => Results.Json(pipeline.Create(t), Json.Options));
-app.MapPost("/api/runs/{id}/approve", (string id, Approval a) => With(id, r => { if (r.Status == RunStatus.AwaitingSpec) SpecReview.Accept(store, pipeline, r, a.Accepted); pipeline.Approve(r); return null; }));
+app.MapPost("/api/runs/{id}/approve", (string id, Approval a) => With(id, r => { if (r.Status == RunStatus.AwaitingSpec) SpecReview.Decide(store, pipeline, r, a).GetAwaiter().GetResult(); pipeline.Approve(r); return null; }));
 app.MapPost("/api/runs/{id}/revise", (string id, Feedback f) => With(id, r => { pipeline.Revise(r, f.Comment); return null; }));
 app.MapPost("/api/runs/{id}/stop", (string id) => With(id, r => { pipeline.Stop(r); return null; }));
 app.MapPost("/api/runs/{id}/publish", async (string id) =>
@@ -159,7 +159,7 @@ app.MapGet("/api/report/{id}", async (HttpContext ctx, string id) =>
     ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
     return Results.Text(await File.ReadAllTextAsync(Report.PathOf(f.Store, f.Run)), "text/html; charset=utf-8");
 });
-app.MapPost("/api/review/{id}/approve", async (string id, Approval a) => { await Ide.ApproveFromPage(id, a.Accepted); return Results.NoContent(); });
+app.MapPost("/api/review/{id}/approve", async (string id, Approval a) => { await Ide.ApproveFromPage(id, a); return Results.NoContent(); });
 app.MapPost("/api/review/{id}/sign", async (string id, SignRequest s) =>
 {
     if (store.Get(id) is { } run) await pipeline.Sign(run, s.Name, s.Condition); else await Ide.SignFromPage(id, s.Name, s.Condition);
