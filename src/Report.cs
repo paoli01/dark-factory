@@ -228,7 +228,11 @@ public static class Report
         h.Append("</tbody></table>");
         if (run.Resumes.Count > 0) h.Append("<p>The agent was stuck, and the user let it try again:</p><ul>" + string.Concat(run.Resumes.Select(x => $"<li>{When(x.At)}{(x.Reason == "" ? "" : $" : {E(x.Reason)}")}</li>")) + "</ul>");
         if (last is not null && !last.Green && Pipeline.Red(last) is { } red) h.Append($"<h3>Last failure</h3><pre>{E(red)}</pre>");
-        if (run.Stage is Stage.Sign or Stage.Publish && run.ReviewSummary is { Length: > 0 } review) h.Append($"<h3>Independent review</h3><pre>{E(review)}</pre>");
+        if (run.Stage is Stage.Sign or Stage.Publish && run.ReviewSummary is { Length: > 0 } review)
+        {
+            if (Pipeline.ToConfirm(review) is { Count: > 0 } open) h.Append("<h3>Left to the user: the spec can be read in two ways</h3><ul>" + string.Concat(open.Select(o => $"<li>{E(o)}</li>")) + "</ul>");
+            h.Append($"<h3>Independent review</h3><pre>{E(review)}</pre>");
+        }
 
         h.Append("<h2>10. Test by hand</h2><ol>");
         h.Append($"<li>Get the code: <pre>git switch {E(run.Branch)}</pre></li>");

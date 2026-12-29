@@ -166,6 +166,9 @@ public static class Prompts
           Production code will not change. List suspicious behaviour in proposal.md instead of fixing it.
         """;
 
+    /// <summary>What the reviewer will try, given before the code is written: found here, it costs no round.</summary>
+    public const string Limits = "The mitigations of `test-plan.json` are a checklist: every case, country or value that one names has its test. Test every limit, number and list of the spec, even without a scenario of its own: just below and just above, too long as well as too short, empty, missing, another type, a character that a conversion turns into an allowed one, two rules broken at once. For each rule, one input that this rule alone refuses, so that the test fails if the rule is removed: a wrong length whose checksum is right, for example. Validate the raw input before converting it.";
+
     public static string Code(FactoryRun r, string? feedback) => $"""
         Use the `openspec-apply-change` skill to implement the approved change `{r.Id}`.
 
@@ -175,6 +178,7 @@ public static class Prompts
         - Never weaken, skip or special-case a test to make it pass.
         - Do not commit or push. Do not archive the change.
         - Run the build and the tests before you finish.
+        - {Limits}
         - {TestQuality.Rules.Replace("\n", "\n  ")}
         - {Trace.Format.Replace("\n", "\n  ")}
         {(r.Kind == TicketKind.SafetyNet ? "- Only ADD test files. Any edit to an existing file is reverted. Tests must pass against the current code." : "")}
@@ -193,12 +197,23 @@ public static class Prompts
         Style preferences are not a reason to reject.
         """;
 
+    /// <summary>Measured on code with planted bugs that its own tests did not see: without it, a reviewer misses about one in three.</summary>
+    public const string Attack = """
+        The tests are green: what they check already works, so agreeing with them finds nothing. Before the verdict, try to break the code.
+        For each rule of the spec, write the input most likely to defeat it and that no test covers: just below and just above each limit, too long
+        as well as too short, empty, missing, of another type, a character that looks allowed or that a conversion turns into an allowed one, one value
+        too many, two rules broken at once. Follow each one through the code, line by line and in the order the code runs, and write what comes out
+        next to what the spec says. One line per attempt: `input -> code gives X, spec says Y`. A difference is reason 3.
+        One exception: when the difference only exists in one of two readings of the spec, neither agent can settle it. Do not reject for it. Write
+        `TO CONFIRM: <the two readings, and what the code does>` for the user, who decides before signing.
+        """;
+
     public const string Previous = "review-previous.md", Since = "diff-since-review.patch";
     public const string Again = $"""
 
 
         This code was already reviewed. `.factory/{Previous}` holds that review and `.factory/{Since}` holds what changed since.
-        Check that each of its findings is solved, then review what changed. Do not review the rest again: reject it only for a scenario that is not implemented or a bug you can demonstrate.
+        Check that each of its findings is solved, then review what changed and try to break it. The rest was reviewed: reject it only for a scenario that is not implemented or a bug you can demonstrate.
         """;
 
     public static string Review(FactoryRun r) => $"""
@@ -207,6 +222,8 @@ public static class Prompts
         `.factory/trace.json` says which tests prove each scenario: open those tests.
 
         {Reasons}
+
+        {Attack}
 
         Give each finding with file and line, in one or two lines. Give them all now: the next review only looks at the corrections. Finish with exactly one line:
         VERDICT: PASS

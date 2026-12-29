@@ -362,7 +362,14 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     /// <summary>The approved spec contradicts an existing test: without this, the agent can only go round in circles until it is stopped.</summary>
     async Task<string> AllowTests()
     {
-        var run = await Need(Stage.Spec, Stage.SpecReview, Stage.Approve, Stage.Code, Stage.Sensors, Stage.Review);
+        // The agent may have stopped the ticket to ask: the yes of the user resumes it.
+        var run = await Current() is { Status: RunStatus.Failed or RunStatus.Stopped, SpecCommit: not "" } stopped ? stopped
+            : await Need(Stage.Spec, Stage.SpecReview, Stage.Approve, Stage.Code, Stage.Sensors, Stage.Review);
+        if (run.Status is RunStatus.Failed or RunStatus.Stopped)
+        {
+            run.Resumes.Add(new("Existing tests may change where the spec changes the behaviour they check.", DateTimeOffset.Now));
+            (run.StopBlocks, run.Status, run.Stage, run.FinishedAt) = (0, RunStatus.Running, Stage.Code, null);
+        }
         run.AllowTestChanges = true;
         run.GreenTree = null;
         store.Save(run);
@@ -415,7 +422,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     static string CodeStep(FactoryRun run) =>
         $"read these files of `openspec/changes/{run.Id}/` once: `specs/*/spec.md`, `test-plan.json`, `tasks.md`. They replace the ticket, the spec guide, the brief, the proposal, the history and the chat before the approval: do not read those again. "
         + (run.Kind == TicketKind.NewSoftware && run.Iterations.Count == 0 ? "The software is new: there is no code of its own to analyse, only the starting skeleton. " : "In the code, read only what the spec touches. ")
-        + (run.AllowTestChanges ? "Existing tests may change only where the spec changes the behaviour they check. " : "Existing tests are locked: never change or delete them. If the approved spec contradicts one of them, do not look for a way around and do not check again: name the test, ask the user whether it may change, end your reply, and run `factory allow-tests` only after their yes. ") + "Everything under `openspec/` except tasks.md is locked. Then implement it with one test per scenario in new test files, tick tasks.md. Put many inputs of the same kind in one data-driven test (Theory, test.each, parametrize). Do not replay the cases by hand in the terminal, one command each: the tests do it in one go. Then run `factory check`: it runs the build, the tests and every gate, and lists every problem at once.\n" + Direct + "\n\n" + TestQuality.Rules + "\nA separate review comes next. Check your own work against its criteria before `factory check`, a rejection costs a whole round:\n" + Prompts.Reasons + "\n" + "\n" + Trace.Format;
+        + (run.AllowTestChanges ? "Existing tests may change only where the spec changes the behaviour they check. " : "Existing tests are locked: never change or delete them. If the approved spec contradicts one of them, do not look for a way around and do not check again: name the test, ask the user whether it may change, end your reply, and run `factory allow-tests` only after their yes. ") + "Everything under `openspec/` except tasks.md is locked. Then implement it with one test per scenario in new test files, tick tasks.md. Put many inputs of the same kind in one data-driven test (Theory, test.each, parametrize). Do not replay the cases by hand in the terminal, one command each: the tests do it in one go. Then run `factory check`: it runs the build, the tests and every gate, and lists every problem at once.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Prompts.Limits + "\nA separate review comes next. Check your own work against its criteria before `factory check`, a rejection costs a whole round:\n" + Prompts.Reasons + "\n" + "\n" + Trace.Format;
 
     static string ReviewStep(FactoryRun run) => $"Next: call the custom agent named exactly `Dark Factory Review` as a sub-agent for `{run.Id}`. Not `Dark Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`." + (run.ReviewedTree is null ? "" : " Give it this message too, word for word:" + Prompts.Again);
 
@@ -528,6 +535,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var tryIt = await Report.TryIt(store, run);
         return YourTurn("step 8 of 9, sign the evidence",
             ("Read", page is null ? $"the test report, `{Report.PathOf(store, run)}`: every requirement with its code, its tests and their result" : $"[the test report](http://127.0.0.1:{Pages.Port}/api/report/{run.Id}): every requirement with its code, its tests and their result"),
+            ("To confirm", Pipeline.ToConfirm(run.ReviewSummary) is { Count: > 0 } open ? string.Join(" / ", open) : "nothing: the reviewer found no rule that can be read in two ways"),
             ("Try it by hand", (tryIt.Count == 0 ? "" : string.Join(" then ", tryIt.Select(c => $"`{c}`")) + ". ") + "Section 10 of the report lists every case to replay, with the expected result"),
             ("If the evidence holds", page is null ? "reply \"I sign\"" : $"[sign on the page]({page}), or reply \"I sign\" here"),
             ("Acceptable for now", "on the page, write your condition and click \"Sign with this condition\": it does not block the pull request and stays in the report"),

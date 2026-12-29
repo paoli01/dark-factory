@@ -19,6 +19,14 @@ Reject only for one of these reasons:
 4. a change unrelated to the spec.
 Style preferences are not a reason to reject.
 
+The tests are green: what they check already works, so agreeing with them finds nothing. Before the verdict, try to break the code.
+For each rule of the spec, write the input most likely to defeat it and that no test covers: just below and just above each limit, too long
+as well as too short, empty, missing, of another type, a character that looks allowed or that a conversion turns into an allowed one, one value
+too many, two rules broken at once. Follow each one through the code, line by line and in the order the code runs, and write what comes out
+next to what the spec says. One line per attempt: `input -> code gives X, spec says Y`. A difference is reason 3.
+One exception: when the difference only exists in one of two readings of the spec, neither agent can settle it. Do not reject for it. Write
+`TO CONFIRM: <the two readings, and what the code does>` for the user, who decides before signing.
+
 Give each finding with file and line, in one or two lines. Give them all now: the next review only looks at the corrections.
 
 If you are told that this code was already reviewed, read `.factory/review-previous.md` and `.factory/diff-since-review.patch`:

@@ -400,6 +400,10 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     /// <summary>The hidden tests need software that builds and passes its own tests, not a complete trace.</summary>
     public static bool Runnable(FactoryConfig cfg, List<Check> checks) => !checks.Any(c => !c.Ok && (c.Name.StartsWith("zones") || cfg.Sensors.Any(s => s.Name == c.Name)));
 
+    /// <summary>What the reviewer could not settle: the spec can be read in two ways, and only the user knows which one is theirs.</summary>
+    public static List<string> ToConfirm(string? review) => [.. Regex.Matches(review ?? "", @"TO CONFIRM[*`]*:[*`]*\s*(?<t>.+?)(?=\r?\n\s*\r?\n|\r?\n\s*(?:[-*]\s|\d+\.\s)|\n\W*(?:TO CONFIRM|VERDICT)|$)", RegexOptions.Singleline)
+        .Select(m => Regex.Replace(m.Groups["t"].Value, @"\*\*|\s+", x => x.Value == "**" ? "" : " ").Trim()).Where(t => t.Length > 30).Distinct()];
+
     /// <summary>What is wrong, without the instructions to the agent that follow.</summary>
     public static string Cause(Check c) => c.Detail.Split("\n\n")[0].Trim();
 

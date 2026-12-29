@@ -59,7 +59,10 @@ public static class Trace
     public static List<TestResult> Matching(string cited, List<TestResult> results)
     {
         var name = cited.Trim().Replace("()", "");
-        return [.. results.Where(r =>
+        // Often cited with its file in front, as in "test/cli.test.js: TC01" or "test/cli.test.js > TC01": the test is the same.
+        var bareName = Regex.Replace(name, @"^[\w./\\-]+\.\w{1,4}\s*(?:::|:|>|#)\s*", "");
+        return Named(name) is { Count: > 0 } exact || bareName == name || bareName == "" ? Named(name) : Named(bareName);
+        List<TestResult> Named(string name) => [.. results.Where(r =>
         {
             var full = r.Name.Replace("()", "");
             var bare = Regex.Match(full, @"^[^(\[]*").Value.Trim();
