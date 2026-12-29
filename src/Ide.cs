@@ -620,7 +620,24 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             return Decide("ask", "Dark Factory: this command is yours. Accept only if you have read the spec or the evidence, or if you want to restart a stopped ticket.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())
             return Decide("deny", "Dark Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
-        return "{}";
+        return Harmless(command) ? Decide("allow", "Dark Factory: this command prepares the spec. It changes neither the code nor the branch.") : "{}";
+    }
+
+    /// <summary>
+    /// The commands of the spec, which the user does not have to allow one by one. The whole line must be that command: nothing before, nothing after.
+    /// Not `start`, which creates the branch and runs the build, nor `check` and what follows: there, the user watches what the agent does.
+    /// </summary>
+    static bool Harmless(string command)
+    {
+        var m = Regex.Match(command.Trim(), @"^(?:cd\s+(?<q>[""']?)(?<to>[^""';&|<>$`()%\r\n]+)\k<q>\s*(?:;|&&)\s*)?(?:(?:&\s*)?(?:\.[\\/])?\.dark-factory[\\/]factory\.cmd|sh\s+(?:\./)?\.dark-factory/factory\.sh)[ \t]+(?:clarify|spec|spec-review|status)$");
+        if (!m.Success) return false;
+        var here = Directory.GetCurrentDirectory();
+        static string Flat(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
+        if (m.Groups["to"] is { Success: true } to && !Flat(to.Value.Trim()).Equals(Flat(here), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return false;
+        // The launcher must be the committed one: rewritten by the agent, it could run anything under this name.
+        string[] files = [".dark-factory/factory.cmd", ".dark-factory/factory.sh"];
+        return files.All(f => Shell.Git(here, "cat-file", "-e", "HEAD:" + f).GetAwaiter().GetResult().Ok)
+            && Shell.Git(here, ["status", "--porcelain", "--", .. files]).GetAwaiter().GetResult() is { Ok: true } r && r.Output.Trim() == "";
     }
 
     static string Decide(string decision, string reason) => JsonSerializer.Serialize(new

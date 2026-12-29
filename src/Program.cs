@@ -73,7 +73,7 @@ app.MapPost("/api/open", async (OpenRequest r) =>
 {
     // Only a repo prepared by the factory: this route launches a program.
     Known(r.Repo);
-    var sent = await Editors.Open(r.Editor, r.Repo, r.Prompt);
+    var sent = await Editors.Open(r.Editor, r.Repo, r.Prompt, r.Watch);
     Editors.Chosen = r.Editor;
     return Results.Json(new { sent }, Json.Options);
 });

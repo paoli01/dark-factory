@@ -85,7 +85,15 @@ Choose "Copilot in the IDE" during installation. No agent CLI is installed. The 
 
 **Reviewing the spec.** When it is ready, the chat gives a link to a page anyone can read without knowing Markdown, as long as Dark Factory is open. There you correct a text, leave comments for the agent or approve. You can do the same in the chat: both work on the same `spec.md` files. A decision on the page (approve, comment, send back) moves the ticket to the next step and restarts the agent by itself, in a new chat of the IDE you chose the first time. That chat gets a short reading list, not the whole repository to analyse again. If the agent is stuck after five red checks, the page shows what still fails and lets you send it back with a hint. Every pass, red ones included, stays in the test report with its cause. At every stop, a "Your turn" box says what to do next, and the page opens by itself in your browser.
 
-**While the agent works,** the page says which step is running and for how long. If it lasts longer than usual, it tells you to look at the chat, which may be waiting for you to allow a command. The IDE is asked once per machine. On Windows, the page keeps the focus when a message goes to VS Code.
+**While the agent works,** the page says which step is running and for how long. If it lasts longer than usual, it tells you to look at the chat, which may be waiting for you to allow a command. The IDE is asked once per machine. On Windows, the page keeps the focus while the idea is refined and the spec written. From the approval on, VS Code comes to the front: that is where the agent changes the code.
+
+**Commands allowed in advance.** The hook of the project allows `factory clarify`, `spec`, `spec-review` and `status` without asking you: they change neither the code nor the branch. Everything else still asks, `factory start` and the code step included: stay in VS Code and follow what the agent does. If your version of VS Code asks anyway, add this to your **User** settings (Windows):
+
+```json
+"chat.tools.terminal.autoApprove": {
+  "/^\\.\\\\\\.dark-factory\\\\factory\\.cmd (clarify|spec|spec-review|status)$/": { "approve": true, "matchCommandLine": true }
+}
+```
 
 **What you approve is what you read.** The spec reaches you after the reviewer, who sends it back to the agent once at most. From then on the agent can no longer resubmit it: remaining gaps are shown to you, and you decide. If the files change anyway, the approval is refused and the new version is displayed. A change you ask for in the chat goes through `factory revise`.
 

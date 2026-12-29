@@ -521,15 +521,15 @@ const proof=(id,signed,returned)=>{if(!$('#sign'))return;
 
 /* a decision taken on the page restarts the agent by itself: the page moves to the next step, the message goes to the IDE */
 let relay=null;
-async function resume(id,repo,text,prompt){
-  relay={id,repo,text,prompt,state:'Starting the agent in your IDE…'};await review(id);await chats();window.scrollTo(0,0);await deliver(repo,prompt);
+async function resume(id,repo,text,prompt,watch=true){
+  relay={id,repo,text,prompt,state:'Starting the agent in your IDE…'};await review(id);await chats();window.scrollTo(0,0);await deliver(repo,prompt,watch);
 }
-async function deliver(repo,prompt){
+async function deliver(repo,prompt,watch=false){
   try{const list=(await api('editors')).filter(e=>e.id!=='folder'),mine=list.find(e=>e.id===myIde())||list.find(e=>e.chosen)||(list.length===1?list[0]:null);
     if(!mine){said('Choose your IDE. It is asked only once.');return await chooseEditor(repo,prompt)}
     if(!mine.chat){said(`Paste the message below in the chat of ${mine.label}, with the “Dark Factory” agent.`);$('.busy details')?.setAttribute('open','');return}
-    const {sent}=await api('open',{editor:mine.id,repo,prompt});
-    said(sent?`Sent to ${mine.label}, in a new chat. Nothing to do here: this page follows the agent.`:'The project is open, but the message did not go out. Paste it in the chat.')
+    const {sent}=await api('open',{editor:mine.id,repo,prompt,watch});
+    said(sent?`Sent to ${mine.label}, in a new chat. ${watch?'Follow it there, this page shows where it stands.':'This page follows the agent.'}`:'The project is open, but the message did not go out. Paste it in the chat.')
   }catch(e){said('The message did not go out: '+e.message)}
 }
 
@@ -556,7 +556,7 @@ async function review(id){
   $('#approve').onclick=e=>act(e.target,async()=>{guard();if($('#fix').value.trim())throw new Error('You wrote comments: send them, or clear them before approving.');
     await api(`review/${id}/approve`,{accepted:accepted()});await resume(id,rv.repo,'The spec is approved and frozen. The agent codes and tests on its own until the review.','The spec is approved. Run the factory status command, then continue.')});
   $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:$('#fix').value});
-    $('#fix').value='';await resume(id,rv.repo,'Your comments are saved. The agent corrects the spec, then this page shows it to you again.','I left comments on the spec. Run the factory status command, then apply them.')});
+    $('#fix').value='';await resume(id,rv.repo,'Your comments are saved. The agent corrects the spec, then this page shows it to you again.','I left comments on the spec. Run the factory status command, then apply them.',false)});
 }
 /* ---------- an idea refined before the ticket: one question at a time, then a brief ---------- */
 /* "Système de paiement" gives SystemeDePaiement. A name that is already valid does not change */
@@ -568,8 +568,8 @@ const offer=text=>new Promise(ok=>{const d=Object.assign(document.createElement(
   d.onclick=e=>{const b=e.target.closest('button');if(b){said=!!b.dataset.said;d.close()}};d.onclose=()=>{d.remove();ok(said)};document.body.append(d);d.showModal()});
 /* the wait, made visible: the time runs even where animations are turned off, as on many remote desktops */
 /* late: after how many seconds, and what to do then */
-const WAIT=({title,text,since,late,help='',sent,prompt,repo})=>`<div class="box busy" data-since="${since?+new Date(since):''}" data-late="${late}"><div class="busy-h"><i class="spin"></i><b role="status">${title}</b><span class="meta" id="elapsed"></span></div>
-  <p>${text} <b>Nothing to do for now.</b></p><div class="bones" aria-hidden="true"><i></i><i></i><i></i></div>${sent!==undefined?`<p class="meta" id="sent" aria-live="polite">${esc(sent)}</p>`:''}
+const WAIT=({title,text,since,late,help='',sent,prompt,repo,todo='Nothing to do for now.'})=>`<div class="box busy" data-since="${since?+new Date(since):''}" data-late="${late}"><div class="busy-h"><i class="spin"></i><b role="status">${title}</b><span class="meta" id="elapsed"></span></div>
+  <p>${text} <b>${todo}</b></p><div class="bones" aria-hidden="true"><i></i><i></i><i></i></div>${sent!==undefined?`<p class="meta" id="sent" aria-live="polite">${esc(sent)}</p>`:''}
   <p class="notice" id="late" hidden>${help}</p>
   ${prompt?`<details><summary>Nothing moves in the chat?</summary><p>Send the message again, or paste it in the chat with the “Dark Factory” agent.</p><p><code id="prompt">${esc(prompt)}</code></p><div class="row"><button type="button" data-send="${esc(repo)}">Send it again</button><button type="button" id="copy">Copy the message</button><button type="button" data-open="${esc(repo)}">Use another IDE</button></div></details>`:''}</div>`;
 const LATE={first:'<b>The chat has not started yet.</b> Look at VS Code: it may ask whether you trust the folder, or whether the agent may run a command. Accept, then come back here.',
@@ -579,9 +579,11 @@ const STEPS={Prepare:['Checking the starting point','The factory runs the existi
   SpecReview:['Reviewing the spec','A reviewer without context looks for what is unclear or missing in it.',300],Approve:['Preparing your approval','The spec is almost ready to read.',120],
   Code:['Writing the code and its tests','The agent works until every check is green.',900],Sensors:['Running the checks','Build, tests, security and traceability.',600],Holdout:['Replaying the hidden tests','The agent does not see them.',600],
   Review:['Reviewing the code','A separate review looks for what the tests do not show.',600],Sign:['Preparing the evidence','The test report is being written.',120],Publish:['Opening the pull request','The branch is being pushed.',120]};
+/* from the approval on, the agent changes the software: the user watches it in the IDE */
+const CODING=['Code','Sensors','Holdout','Review'];
 const STEP=(r,chat)=>{const [title,text,late]=r.stage==='Spec'&&r.specReview?['Correcting the spec','The reviewer found gaps, or you left comments. The agent corrects, then the spec comes back to you for approval.',300]:STEPS[r.stage]||['Work in progress','The agent is working.',300],mine=chat&&relay?.id===r.id;
   return r.status==='Queued'?WAIT({title:'Waiting for its turn',text:'Another ticket is running. This one starts right after.',since:r.stepSince,late:1e9})
-    :WAIT({title,text:mine?`${relay.text} ${text}`:text,since:r.stepSince,late,help:chat?LATE.chat:LATE.cli,...(mine?{sent:relay.state}:{}),...(chat?{prompt:mine?relay.prompt:'Run the factory status command, then continue.',repo:r.repo}:{})})};
+    :WAIT({title,...(chat&&CODING.includes(r.stage)?{todo:'Follow it in VS Code: it asks you before each command that acts on the code.'}:{}),text:mine?`${relay.text} ${text}`:text,since:r.stepSince,late,help:chat?LATE.chat:LATE.cli,...(mine?{sent:relay.state}:{}),...(chat?{prompt:mine?relay.prompt:'Run the factory status command, then continue.',repo:r.repo}:{})})};
 const BUSY=(c,sent)=>WAIT({title:'Analysis in progress',since:Date.now()-c.seconds*1000,late:c.chat?c.seen?90:30:180,help:c.chat?c.seen?LATE.chat:LATE.first:LATE.cli,
   text:c.turns.length?'Your answer is saved. The agent works out what is still missing, then its next question or the brief appears here.':'The agent reads your idea and what already exists, then its first question appears here.',
   ...(sent?{sent:relay.state}:{}),...(c.chat?{prompt:sent?relay.prompt:CALLBACK,repo:c.repo}:{})});

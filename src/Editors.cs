@@ -4,7 +4,8 @@ namespace DarkFactory;
 
 /// <summary>Chat: the command that can send a first message to the chat ("code chat").</summary>
 public record Editor(string Id, string Label, string Path, string Note = "", string? Chat = null);
-public record OpenRequest(string Editor, string Repo, string? Prompt = null);
+/// <summary>Watch: the user must follow the IDE, which then comes to the front. Otherwise the page stays there.</summary>
+public record OpenRequest(string Editor, string Repo, string? Prompt = null, bool Watch = false);
 
 /// <summary>The IDEs found on this machine, offered once the repo is ready.</summary>
 public static class Editors
@@ -38,7 +39,7 @@ public static class Editors
     }
 
     /// <summary>true: the first message went to the chat. false: the IDE is open, the message still has to be pasted.</summary>
-    public static async Task<bool> Open(string id, string repo, string? prompt)
+    public static async Task<bool> Open(string id, string repo, string? prompt, bool watch = false)
     {
         var editor = (await Find()).FirstOrDefault(e => e.Id == id) ?? throw new FactoryException("This IDE was not found on this machine.");
         if (prompt is not null && editor.Chat is not null)
@@ -46,7 +47,7 @@ public static class Editors
             // The message goes through code.cmd, so cmd.exe: nothing that has a meaning there.
             if (prompt.IndexOfAny(['"', '%', '&', '|', '<', '>', '^', '!', '\r', '\n']) >= 0) throw new FactoryException("Message rejected.");
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            Focus.Keep();
+            if (!watch) Focus.Keep();
             try
             {
                 // --mode alone is not enough: in a new window, VS Code sends before it has loaded the agents of the repo,
