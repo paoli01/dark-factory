@@ -42,7 +42,7 @@ flowchart LR
 3. The Installation page opens in your browser. Choose your agent or paste an API key, then "Install and test".
 4. Write your ticket: **new software** (the factory creates the project) or **existing software** (it adds itself on a separate branch, `forward-factory/setup`). New software is born with its Git repo. Existing software keeps its own; if it has none, the factory creates it and first commits the existing code as it is on `main`. After that, the main branch no longer moves: each ticket has its branch, and you are the one who pushes and opens the PR. Any language works, as long as a command can build or test the code. For new software, only the languages installed on the machine are offered.
 
-Keep the black window open: it is the application. After downloading a new version, start it once before going back to the chat: this also updates the `factory` command that the chat calls. If Windows shows a warning, it is because the file comes from the Internet and is not signed. The launcher then offers to remove that mark, in this folder only. If a GPO enforces signed scripts, you need to go through IT.
+Keep the black window open: it is the application. After downloading a new version, close the black window of the old one, then start the new one once before going back to the chat: this also updates the `factory` command that the chat calls. The version is written at the bottom of the menu. The agents and the hook of each project are updated by the next ticket, in a commit of their own. If Windows shows a warning, it is because the file comes from the Internet and is not signed. The launcher then offers to remove that mark, in this folder only. If a GPO enforces signed scripts, you need to go through IT.
 
 ## Getting started from the command line
 
@@ -93,7 +93,16 @@ Choose "Copilot in the IDE" during installation. No agent CLI is installed. The 
 
 **While the agent works,** the page says which step is running and for how long. It lists what the agent is doing as it happens: the commands it runs, the files it reads and writes, the checks of the factory. "Where the time went" splits the time of the ticket between the agent, the checks and you. If it lasts longer than usual, it tells you to look at the chat, which may be waiting for you to allow a command. The IDE is asked once per machine. On Windows, the page keeps the focus while the idea is refined and the spec written. From the approval on, VS Code comes to the front: that is where the agent changes the code.
 
-**Commands allowed in advance.** The hook of the project allows, without asking you, what reads, builds, runs or checks the software without modifying it: `factory start`, `clarify`, `spec`, `spec-review`, `status`, `check` and `finish`, and during a ticket `dotnet run`, `test` and `build` or their equivalents in Node, Python, Java, Go and Rust, and what only reads the files of the project or its Git history. Every command of the line must be one of these and stay in the folder of the project. Files written from the terminal are refused: the agent uses the file editor, where you see each change. The rest still asks: package installation, deleting a file, any other Git command, any unknown command. Approving, signing and resuming stay yours.
+**Commands allowed in advance.** Once the ticket is started, you do not have to watch the chat. The hook of the project answers for you:
+
+| The command | The hook |
+|---|---|
+| Reads, builds, runs or tests the software; the `factory` steps; deletes, moves or restores a named file of the project; `dotnet new`, `sln`, `add reference`, `restore`; `npm ci` | Allows it |
+| Anything else: script, loop, folder deletion, path outside the project, network, Git history | Refuses it, and tells the agent what to do instead |
+| Adds a package chosen by the agent | Leaves it to VS Code, which asks you |
+| `factory approve`, `sign`, `resume`, `allow-tests` | Asks you: these decisions are yours |
+
+Everything the agent changes stays on the branch of the ticket, and you see it in the diff. If VS Code asks before every command, it does not run the hook: the page says so. Check that the folder is trusted.
 
 Running the software runs the code the agent just wrote. The hook knows the command, not what that code does: if it writes to a database or calls a service, use a test environment.
 

@@ -17,7 +17,20 @@ if (-not (HasSdk)) {
     if (-not (HasSdk)) { throw 'The .NET 10 SDK could not be installed. Install it from https://dotnet.microsoft.com/download then run again.' }
 }
 
-dotnet build (Join-Path $PSScriptRoot 'src') -c Release -v quiet --nologo
+# The window of an older version still answers on the same address: the browser would show its page, and nothing would say so.
+$version = ([xml](Get-Content (Join-Path $PSScriptRoot 'src/ForwardFactory.csproj'))).Project.PropertyGroup.Version
+while ($true) {
+    try { $open = Invoke-RestMethod "http://127.0.0.1:$Port/api/state" -TimeoutSec 3 } catch { break }
+    if ("$($open.version)" -eq "$version".Trim()) {
+        Write-Host "Forward Factory $($open.version) is already open."
+        if (-not $NoBrowser) { Start-Process "http://127.0.0.1:$Port" }
+        exit 0
+    }
+    Write-Host "An older Forward Factory is still open ($(if ($open.version) { $open.version } else { 'before 0.9.0' })), this folder holds $version." -ForegroundColor Yellow
+    Read-Host 'Close its black window, then press Enter here' | Out-Null
+}
+
+dotnet build (Join-Path $PSScriptRoot 'src') --no-incremental -c Release -v quiet --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 # The `factory` command called by the IDE chat is a copy of this program: it must be the same version as the interface.
 $bin = Join-Path $(if ($env:FORWARD_FACTORY_HOME) { $env:FORWARD_FACTORY_HOME } else { Join-Path $HOME '.forward-factory' }) 'bin'

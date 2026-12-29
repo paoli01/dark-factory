@@ -42,7 +42,9 @@ app.Use(async (ctx, next) =>
     }
 });
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// Without this, a browser may show the page of the previous version for hours.
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+var version = typeof(Store).Assembly.GetName().Version!.ToString(3);
 
 var store = app.Services.GetRequiredService<Store>();
 var pipeline = app.Services.GetRequiredService<Pipeline>();
@@ -57,7 +59,7 @@ void Known(string repo) { if (!store.Repos().Contains(repo)) throw new FactoryEx
 
 app.MapGet("/api/state", async () => Results.Json(new
 {
-    runs = store.Runs, repos = store.Repos(), ideas = Clarification.All().Select(c => new { c.Id, c.Repo, c.Ticket.Title, c.AgentTurn }),
+    version, runs = store.Runs, repos = store.Repos(), ideas = Clarification.All().Select(c => new { c.Id, c.Repo, c.Ticket.Title, c.AgentTurn }),
     engine = engines.IdeMode ? Engines.Ide : engines.Current()?.Id,
     engines = Engines.All.Select(e => new { e.Id, e.Label, installed = e.Find() is not null, takesKey = e.KeyVariable is not null, hasKey = settings.HasKey(e), e.KeyPrefixes }),
     openspec = Shell.OpenSpec() is not null,
@@ -134,8 +136,8 @@ IEnumerable<object> Plans(Store s, FactoryRun r)
 }
 // What is happening right now. The page asks while it waits.
 app.MapGet("/api/now/{id}", async (string id) =>
-    Find(id) is { } f ? Results.Json(await Activity.Latest(f.Store.Dir(f.Run), f.Store.Worktree(f.Run), f.Run.CreatedAt), Json.Options)
-    : Clarification.Get(id) is { } c ? Results.Json(await Activity.Latest(Path.Combine(Store.DefaultHome, Clarification.Area, id), c.Repo, c.CreatedAt), Json.Options) : Results.Json(Array.Empty<Act>()));
+    Find(id) is { } f ? Results.Json(new { list = await Activity.Latest(f.Store.Dir(f.Run), f.Store.Worktree(f.Run), f.Run.CreatedAt), silent = f.Run.Engine == "ide" && !Activity.Hooked(f.Store.Dir(f.Run)) && DateTimeOffset.Now - f.Run.CreatedAt > TimeSpan.FromSeconds(45) }, Json.Options)
+    : Clarification.Get(id) is { } c ? Results.Json(new { list = await Activity.Latest(Path.Combine(Store.DefaultHome, Clarification.Area, id), c.Repo, c.CreatedAt), silent = false }, Json.Options) : Results.Json(new { list = Array.Empty<Act>(), silent = false }));
 app.MapGet("/api/chat", () => Results.Json(new Store("ide").Runs.Where(r => Directory.Exists(r.Repo)).Take(8).Select(r => new { r.Id, r.Title, r.Repo, r.Status }), Json.Options));
 app.MapGet("/api/overview", (int? days, string? repo) => Results.Json(Overview.Read([.. store.Runs.Select(r => (r, false)), .. new Store("ide").Runs.Select(r => (r, true))], days ?? 30, repo), Json.Options));
 app.MapGet("/api/project", async (string repo) => { Known(repo); return Results.Json(await Project.Read(repo, store, new Store("ide")), Json.Options); });

@@ -4,9 +4,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Shown on the page and compared at startup: raise it with each merge into main. -->
+    <Version>0.9.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The agents, the hook and the launcher of the projects: each new ticket brings them up to date. -->
+    <None Include="../ide/**" LinkBase="ide" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

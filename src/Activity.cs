@@ -34,6 +34,14 @@ public static class Activity
         return Get("query", "pattern", "includePattern") is { } q ? "Searches " + q : tool == "" ? "Works" : "Uses " + tool;
     }
 
+    /// <summary>The hook of the project has run at least once on this ticket. Otherwise the IDE ignores it, and asks before every command.</summary>
+    public static bool Hooked(string folder) => File.Exists(Path.Combine(folder, "hook.seen"));
+    public static void Seen(string folder)
+    {
+        try { if (Directory.Exists(folder) && !Hooked(folder)) File.WriteAllText(Path.Combine(folder, "hook.seen"), ""); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>How many lines of one kind since the last line that starts with `mark`.</summary>
     public static int Count(string folder, string start, Regex kind, string mark)
     {

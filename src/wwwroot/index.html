@@ -131,6 +131,7 @@ nav{flex:1;min-height:60px;padding:0;border:0}nav button{border-radius:8px;color
 nav button[aria-current=true]{background:#1b2c47;border-color:transparent;color:#fff}nav small,nav .meta{color:#a5b3c8}nav .meta{padding:0 12px}
 #side #engine{display:flex;align-items:center;gap:9px;margin-top:10px;padding:11px 12px;border:0;border-radius:10px;background:#14223a;color:#fff;text-align:left;font-size:13px}
 #side #engine::before{content:"";width:8px;height:8px;border-radius:50%;background:#34d399;flex:none}#side :focus-visible{outline-color:#93b4f8}
+#silent,#silent p{font-family:inherit;white-space:normal}#version{display:block;margin:8px 12px 0;color:#94a3b8;font-size:12px}
 /* what the agent is doing */
 .acts{list-style:none;margin:12px 0;padding:0;font-size:14px}.acts li{display:flex;gap:12px;justify-content:space-between;padding:5px 0;border-top:1px solid #e8ecf2;color:#47546a}.acts li:first-child{border:0;color:var(--text);font-weight:600}.acts span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.acts time{flex:none;font-variant-numeric:tabular-nums;font-weight:400;color:#536179}
 .spent ul{list-style:none;margin:10px 0 0;padding:0}.spent li{display:grid;grid-template-columns:220px 1fr 90px;gap:12px;align-items:center;padding:4px 0;font-size:14px}.spent i{height:10px;border-radius:5px;background:var(--brand)}.spent b{text-align:right;font-variant-numeric:tabular-nums}@media(max-width:700px){.spent li{grid-template-columns:1fr 90px}.spent i{display:none}}
@@ -201,7 +202,7 @@ table.ov td button{padding:0;border:0;background:none;font-weight:600;text-align
 <button type="button" class="item" id="newproject"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" aria-hidden="true"><path d="M9 4v10M4 9h10"/></svg>New project</button>
 <h2>Tickets</h2>
 <nav id="runs" aria-label="Tickets"></nav>
-<button type="button" id="engine"></button>
+<button type="button" id="engine"></button><small id="version"></small>
 </aside>
 <main id="main"></main>
 <dialog id="editors"></dialog>
@@ -587,9 +588,11 @@ const offer=text=>new Promise(ok=>{const d=Object.assign(document.createElement(
 let seen={id:'',list:[]};
 const since=d=>{const s=Math.max(0,Math.round((Date.now()-new Date(d))/1000));return s<5?'now':s<60?`${s} s ago`:s<3600?`${Math.floor(s/60)} min ago`:`${Math.floor(s/3600)} h ago`};
 const NOW=list=>list.length?`<ol class="acts">${list.map(a=>`<li><span>${esc(a.text)}</span><time>${since(a.at)}</time></li>`).join('')}</ol>`:'<div class="bones" aria-hidden="true"><i></i><i></i><i></i></div>';
+/* the hook never ran: the IDE will ask before each command */
+const SILENT=`<div class="box err" id="silent"><b>VS Code does not run the hook of this project, so it asks you before every command.</b><p>Check that the folder is trusted (Manage Workspace Trust). If it is, your organization may block hooks: the README gives the user setting that replaces them, under “Commands allowed in advance”.</p></div>`;
 async function follow(){const b=$('.busy'),id=b?.dataset.id;if(!id||document.hidden)return;
-  const list=await api('now/'+encodeURIComponent(id)).catch(()=>null);if(!list||$('.busy')?.dataset.id!==id)return;
-  seen={id,list};$('#now').innerHTML=NOW(list);if(list[0])$('.busy').dataset.last=+new Date(list[0].at)}
+  const now=await api('now/'+encodeURIComponent(id)).catch(()=>null),list=now?.list;if(!list||$('.busy')?.dataset.id!==id)return;
+  seen={id,list};$('#now').innerHTML=(now.silent?SILENT:'')+NOW(list);if(list[0])$('.busy').dataset.last=+new Date(list[0].at)}
 setInterval(follow,2500);
 /* late: after how many seconds, and what to do then */
 const WAIT=({title,text,since,late,help='',sent,prompt,repo,todo='Nothing to do for now.',id=''})=>`<div class="box busy" data-id="${esc(id)}" data-since="${since?+new Date(since):''}" data-late="${late}"><div class="busy-h"><i class="spin"></i><b role="status">${title}</b><span class="meta" id="elapsed"></span></div>
@@ -607,7 +610,7 @@ const STEPS={Prepare:['Checking the starting point','The factory runs the existi
 const CODING=['Code','Sensors','Holdout','Review'];
 const STEP=(r,chat)=>{const [title,text,late]=r.stage==='Spec'&&r.specReview?['Correcting the spec','The reviewer found gaps, or you left comments. The agent corrects, then the spec comes back to you for approval.',300]:STEPS[r.stage]||['Work in progress','The agent is working.',300],mine=chat&&relay?.id===r.id;
   return r.status==='Queued'?WAIT({id:r.id,title:'Waiting for its turn',text:'Another ticket is running. This one starts right after.',since:r.stepSince,late:1e9})
-    :WAIT({id:r.id,title,...(chat&&CODING.includes(r.stage)?{todo:'Follow it in VS Code: builds, tests and checks run on their own, it asks you before a command that changes something.'}:{}),text:mine?`${relay.text} ${text}`:text,since:r.stepSince,late,help:chat?LATE.chat:LATE.cli,...(mine?{sent:relay.state}:{}),...(chat?{prompt:mine?relay.prompt:'Run the factory status command, then continue.',repo:r.repo}:{})})};
+    :WAIT({id:r.id,title,...(chat&&CODING.includes(r.stage)?{todo:'Follow it in VS Code: you have nothing to confirm, except a package it wants to add.'}:{}),text:mine?`${relay.text} ${text}`:text,since:r.stepSince,late,help:chat?LATE.chat:LATE.cli,...(mine?{sent:relay.state}:{}),...(chat?{prompt:mine?relay.prompt:'Run the factory status command, then continue.',repo:r.repo}:{})})};
 const BUSY=(c,sent)=>WAIT({id:c.id,title:'Analysis in progress',since:Date.now()-c.seconds*1000,late:c.chat?c.seen?90:30:180,help:c.chat?c.seen?LATE.chat:LATE.first:LATE.cli,
   text:c.turns.length?'Your answer is saved. The agent works out what is still missing, then its next question or the brief appears here.':'The agent reads your idea and what already exists, then its first question appears here.',
   ...(sent?{sent:relay.state}:{}),...(c.chat?{prompt:sent?relay.prompt:CALLBACK,repo:c.repo}:{})});
@@ -847,7 +850,7 @@ async function view(){
 }
 async function load(){
   state={...await api('state'),chat:state.chat};
-  $('#engine').textContent=engine(state.engine)?.installed?'Agent: '+engine(state.engine).label:'Installation';nav();
+  $('#engine').textContent=engine(state.engine)?.installed?'Agent: '+engine(state.engine).label:'Installation';$('#version').textContent='Version '+state.version;nav();
 }
 function listen(){
   const es=new EventSource('/api/events');let first=true;

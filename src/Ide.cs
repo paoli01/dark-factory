@@ -292,6 +292,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             throw new FactoryException($"The code is already red before any change (check \"{red.Name}\"). Tell the user to repair it first, do not fix it as part of this ticket.\n{red.Detail}");
         }
         await Shell.GitOk(repo, "switch", "-c", run.Branch);
+        await Refresh(run);
         await Shell.Exec(Shell.OpenSpec()!, ["new", "change", run.Id], repo, null, default);
         await File.WriteAllTextAsync(Path.Combine(repo, ".factory", "spec-guide.md"), Prompts.Guide(run) + (Impact.Digest(repo) is { Length: > 0 } past ? "\n## " + past + "\n" : ""));
         return $"Ticket opened on branch {run.Branch}. {(fresh ? "The project is still empty." : "The existing checks are green.")}\nNext: read `.factory/spec-guide.md`, it holds the ticket and every format. Write all the files of the change `{run.Id}` in one go, then run `factory spec` once.\n{Direct}";
@@ -359,6 +360,29 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     }
 
     /// <summary>The user asks for a change in the chat: the only way back from their approval to the spec, with the comments of the page.</summary>
+    /// <summary>The agents, the hook and the launcher of this version, committed apart at the start of the ticket: nobody has to run the installer again after an update.</summary>
+    async Task Refresh(FactoryRun run)
+    {
+        var from = Path.Combine(AppContext.BaseDirectory, "ide");
+        if (!Directory.Exists(from)) return;
+        List<string> changed = [];
+        foreach (var file in Directory.EnumerateFiles(from, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+        {
+            var name = Path.GetRelativePath(from, file).Replace('\\', '/');
+            var to = Path.Combine(repo, name);
+            static string Text(string f) => File.ReadAllText(f).Replace("\r\n", "\n");
+            if (File.Exists(to) && Text(to) == Text(file)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(file, to, true);
+            changed.Add(name);
+        }
+        if (changed.Count == 0) return;
+        await Shell.GitOk(repo, ["add", "-f", "--", .. changed]);
+        await Pipeline.CommitIndex(run, repo, "chore: update the Forward Factory files of the project");
+        run.BaseCommit = await Shell.GitOk(repo, "rev-parse", "HEAD");
+        store.Save(run);
+    }
+
     /// <summary>The approved spec contradicts an existing test: without this, the agent can only go round in circles until it is stopped.</summary>
     async Task<string> AllowTests()
     {
@@ -685,7 +709,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             return Decide("ask", "Forward Factory: this command is yours. Accept only if you have read the spec or the evidence, if you want to restart a stopped ticket, or if existing tests may change.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())
             return Decide("deny", "Forward Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
-        return Harmless(command) ? Decide("allow", "Forward Factory: this command reads, builds, runs or checks the software. It does not modify it.") : "{}";
+        if (Harmless(command)) return Decide("allow", "Forward Factory: this command reads, builds, runs or checks the software, or changes only this project on the branch of the ticket.");
+        // Nobody has to watch the chat while the agent works. New code from the Internet is the only thing worth stopping the user for.
+        if (!Working() || Installs.IsMatch(command)) return "{}";
+        return Decide("deny", "Forward Factory: this command would stop the work until the user allows it. Do it another way: the file editor to create or change files; in the terminal, one plain command per call, inside the project, "
+            + "without variable, loop, redirection or inline script. Allowed: read and search files, build, run, test, `git status|diff|log`, `git restore -- <file>`, delete or move a file of the project, `dotnet new|sln|add reference`, and the `factory` commands. "
+            + "If the ticket cannot be done without it, say so to the user at the end of your reply.");
     }
 
     // Quoted text is inert, except what a shell still reads in double quotes. An escaped quote is not understood: the user is asked.
@@ -729,6 +758,14 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             if (Regex.IsMatch(p, @"^mkdir\s+(?:-p\s+)?[\w./\\-]+$")) { if (!Inside(p)) return false; known = true; continue; }
             if (OwnStep.IsMatch(p)) { known = own = true; continue; }
             if (Reads.IsMatch(p)) { if (!Inside(p)) return false; known = true; continue; }
+            if (Tidies.IsMatch(p) && OnFactoryBranch())
+            {
+                var words = p.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(Plain).ToList();
+                var git = p.StartsWith("git ", StringComparison.OrdinalIgnoreCase);
+                var touches = !Regex.IsMatch(p, @"^(?:npm|dotnet)\s", RegexOptions.IgnoreCase);
+                if (!Inside(p) || Regex.IsMatch(p, @"[*?,\[\]]") || touches && words.Skip(git ? 1 : 0).Any(w => Directory.Exists(Path.Combine(here, w)) || Regex.IsMatch(w, @"^-(?:\w?r\w?|rec\w*)$|(^|[\\/])\.(git|forward-factory|github)([\\/]|$)|(^|[\\/])openspec[\\/]specs|(^|[\\/])factory\.json$", RegexOptions.IgnoreCase))) return false;
+                known = true; continue;
+            }
             if (!Runs.IsMatch(p) || Regex.IsMatch(p, @"^(?:&\s*)?node\s.*\s(?:-e|-p|-r|--eval|--print|--require|--import|--loader|--experimental-loader)(?=[\s=]|$)")) return false;
             // After " -- " come the arguments of the software: a test case may look like a path.
             if (!Inside(Regex.Split(p, @"\s--(?:\s|$)")[0])) return false;
@@ -784,11 +821,29 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     /// <summary>Tells the page what the agent is about to do, on a ticket or while an idea is refined. Nothing is recorded outside of that.</summary>
     static void Record(string tool, JsonElement args)
     {
+        Activity.Seen(Folder());
         Activity.Add(Folder(), Activity.Describe(tool, args, Directory.GetCurrentDirectory()));
     }
 
     static string Folder() => Directory.GetCurrentDirectory() is var repo && Branch(repo) is { } b && b.StartsWith("factory/")
         ? Path.Combine(Store.DefaultHome, "ide", b["factory/".Length..]) : Path.Combine(Store.DefaultHome, Clarification.Area, Store.KeyOf(repo));
+
+    /// <summary>A package chosen by the agent: its code runs on this machine.</summary>
+    static readonly Regex Installs = new(@"(?:^|[\s;&|(])(?:dotnet\s+(?:add\s+(?:\S+\s+)?package|package\s+add|tool\s+install)|(?:npm|pnpm|yarn)\s+(?:i|install|add)\s+[^-\s]|(?:pip3?|uv\s+pip)\s+install|go\s+get|cargo\s+add)", RegexOptions.IgnoreCase);
+
+    /// <summary>The agent is at work on a ticket: not a chat about something else on the same branch, nor a step that waits for the user.</summary>
+    static bool Working()
+    {
+        try
+        {
+            using var run = JsonDocument.Parse(File.ReadAllText(Path.Combine(Folder(), "run.json")));
+            return OnFactoryBranch() && run.RootElement.GetProperty("status").GetString() == nameof(RunStatus.Running);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException) { return false; }
+    }
+
+    /// <summary>What changes only the project, on the branch of the ticket: `factory check` and the diff show it. Files are named one by one, never a folder.</summary>
+    static readonly Regex Tidies = new(@"^(?:(?:rm|del|Remove-Item)(?:\s+-(?:f|Force|LiteralPath|Path))*|git\s+(?:rm|mv)|mv|Move-Item|git\s+restore(?:\s+--source=\w+)?(?:\s+--)?|npm\s+(?:ci|install)$|dotnet\s+(?:restore|clean|format|new\s+(?!install|uninstall|update)[\w.]+|sln|add\s+\S+\s+reference))(?=\s|$)", RegexOptions.IgnoreCase);
 
     /// <summary>A file written from the terminal: a here-document or a PowerShell cmdlet.</summary>
     static readonly Regex Writes = new(@"<<-?\s*['""]?\w+|(?:^|[\s;&|(])(?:Set-Content|Add-Content|Out-File|New-Item)(?=\s|$)", RegexOptions.IgnoreCase);
