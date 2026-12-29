@@ -402,7 +402,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     static string CodeStep(FactoryRun run) =>
         $"read these files of `openspec/changes/{run.Id}/` once: `specs/*/spec.md`, `test-plan.json`, `tasks.md`. They replace the ticket, the spec guide, the brief, the proposal, the history and the chat before the approval: do not read those again. "
         + (run.Kind == TicketKind.NewSoftware && run.Iterations.Count == 0 ? "The software is new: there is no code of its own to analyse, only the starting skeleton. " : "In the code, read only what the spec touches. ")
-        + "Existing tests and everything under `openspec/` except tasks.md are locked: never change or delete them. Then implement it with one test per scenario in new test files, tick tasks.md, and run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
+        + "Existing tests and everything under `openspec/` except tasks.md are locked: never change or delete them. Then implement it with one test per scenario in new test files, tick tasks.md. Put many inputs of the same kind in one data-driven test (Theory, test.each, parametrize). Do not replay the cases by hand in the terminal, one command each: the tests do it in one go. Then run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
 
     async Task<string> Check()
     {
@@ -620,24 +620,73 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             return Decide("ask", "Dark Factory: this command is yours. Accept only if you have read the spec or the evidence, or if you want to restart a stopped ticket.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())
             return Decide("deny", "Dark Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
-        return Harmless(command) ? Decide("allow", "Dark Factory: this command prepares the spec. It changes neither the code nor the branch.") : "{}";
+        return Harmless(command) ? Decide("allow", "Dark Factory: this command reads, builds, runs or checks the software. It does not modify it.") : "{}";
     }
 
+    // Quoted text is inert, except what a shell still reads in double quotes. An escaped quote is not understood: the user is asked.
+    static readonly Regex Quoted = new(@"""[^""$`\r\n]*(?<!\\)""|'[^'\r\n]*'");
+    /// <summary>The factory: every step that leaves the code and the branch alone. Not `start`, which creates the branch, nor what the user decides.</summary>
+    static readonly Regex OwnStep = new(@"^(?:(?:&\s*)?(?:\.[\\/])?\.dark-factory[\\/]factory\.cmd|sh\s+(?:\./)?\.dark-factory/factory\.sh)\s+(?:clarify|spec|spec-review|status|check|finish)$");
+    /// <summary>Build, test and run, for the languages of the factory. No package installation, no inline code, no publishing.</summary>
+    static readonly Regex Runs = new(@"^(?:&\s*)?(?:dotnet\s+(?:run|test|build)|dotnet\s+[\w./\\-]+\.dll|(?:\.[\\/])?[\w./\\-]*(?:bin|dist|target)[\\/][\w./\\-]+|npm\s+(?:test|run\s+(?:test|build|lint))|node\s+(?:--(?:test|no-warnings|experimental-strip-types)\s+)*(?:--test|[\w./\\-]+\.[cm]?[jt]s)|(?:python3?|py)\s+-m\s+(?:pytest|unittest)|pytest|go\s+(?:run|test|build|vet)|cargo\s+(?:run|test|build|check)|mvn\s+(?:-q\s+|-B\s+)*(?:test|verify|compile))(?=\s|$)");
+    /// <summary>Reading only, in the folder of the project. Not the options that run a program or write a file.</summary>
+    static readonly Regex Reads = new(@"^(?:Get-Content|gc|cat|type|Get-ChildItem|gci|ls|dir|Select-String|sls|rg|grep|findstr|Test-Path|Get-Location|pwd|head|tail|wc|git\s+(?:--no-pager\s+)?(?:status|diff|log|show|ls-files|rev-parse|blame))(?=\s|$)(?!.*\s(?:--pre|--output|--ext-diff|--textconv|--hostname-bin|-O)(?=[\s=]|$))", RegexOptions.IgnoreCase);
+    /// <summary>What may follow a pipe: it shortens what is displayed.</summary>
+    static readonly Regex Filters = new(@"^(?:(?:Select-Object|Select-String|sls|Measure-Object|Sort-Object|Format-Table|Format-List|ft|fl|grep|findstr|head|tail|wc|sort)(?=\s|$)(?!.*\s(?:-o|--output)(?=[\s=]|$))|Out-String$)", RegexOptions.IgnoreCase);
+
     /// <summary>
-    /// The commands of the spec, which the user does not have to allow one by one. The whole line must be that command: nothing before, nothing after.
-    /// Not `start`, which creates the branch and runs the build, nor `check` and what follows: there, the user watches what the agent does.
+    /// What the user does not have to allow one by one: a check or a run repeated for each test case would stop the work every few seconds.
+    /// Every command of the line must be known, and stay in this folder. Anything else, the user is asked.
     /// </summary>
     static bool Harmless(string command)
     {
-        var m = Regex.Match(command.Trim(), @"^(?:cd\s+(?<q>[""']?)(?<to>[^""';&|<>$`()%\r\n]+)\k<q>\s*(?:;|&&)\s*)?(?:(?:&\s*)?(?:\.[\\/])?\.dark-factory[\\/]factory\.cmd|sh\s+(?:\./)?\.dark-factory/factory\.sh)[ \t]+(?:clarify|spec|spec-review|status)$");
-        if (!m.Success) return false;
         var here = Directory.GetCurrentDirectory();
-        static string Flat(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
-        if (m.Groups["to"] is { Success: true } to && !Flat(to.Value.Trim()).Equals(Flat(here), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return false;
+        if (command.Contains("\\\"")) return false;
+        // The exit code is what a test of a command line looks at.
+        var line = Regex.Replace(command.Trim(), @"\$LASTEXITCODE\b|\$\?", "0");
+        List<string> texts = [];
+        line = Quoted.Replace(line, m => { texts.Add(m.Value[1..^1]); return $"\u0001{texts.Count - 1}\u0002"; });
+        string Plain(string s) => Regex.Replace(s, "\u0001(\\d+)\u0002", m => texts[int.Parse(m.Groups[1].Value)]);
+        bool Inside(string words) => words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Plain).All(w => Within(w, here));
+        var (known, own) = (false, false);
+        foreach (var part in Regex.Split(line, @"\s*(?:;|&&|\r?\n)\s*").Where(p => p.Trim() != ""))
+        {
+            var p = part.Trim();
+            // Shown together: errors and output.
+            p = Regex.Replace(p, @"\s+2>&1(?=\s|$)", "");
+            var pipe = Regex.Split(p, @"\s*\|\s*");
+            if (pipe.Skip(1).Any(f => !Filters.IsMatch(f) || Regex.IsMatch(f, @"[&<>`$(){}%^]") || !Inside(f))) return false;
+            p = pipe[0].Trim();
+            if (Regex.IsMatch(p, @"[&|<>`$(){}%^\u0000]") && !(p.StartsWith("& ") && !Regex.IsMatch(p[2..], @"[&|<>`$(){}%^]"))) return false;
+            if (Regex.Match(p, @"^(?:cd|Set-Location)\s+(.+)$") is { Success: true } cd) { if (!Within(Plain(cd.Groups[1].Value).Trim(), here, exact: true)) return false; continue; }
+            if (Regex.IsMatch(p, "^(?:(?:echo|Write-Host|Write-Output)\\s+[^-].*|\u0001\\d+\u0002|0)$")) continue;
+            if (OwnStep.IsMatch(p)) { known = own = true; continue; }
+            if (Reads.IsMatch(p)) { if (!Inside(p)) return false; known = true; continue; }
+            if (!Runs.IsMatch(p) || Regex.IsMatch(p, @"^(?:&\s*)?node\s.*\s(?:-e|-p|-r|--eval|--print|--require|--import|--loader|--experimental-loader)(?=[\s=]|$)")) return false;
+            // After " -- " come the arguments of the software: a test case may look like a path.
+            if (!Inside(Regex.Split(p, @"\s--(?:\s|$)")[0])) return false;
+            known = true;
+        }
+        if (!known) return false;
+        if (!own) return OnFactoryBranch();
         // The launcher must be the committed one: rewritten by the agent, it could run anything under this name.
         string[] files = [".dark-factory/factory.cmd", ".dark-factory/factory.sh"];
         return files.All(f => Shell.Git(here, "cat-file", "-e", "HEAD:" + f).GetAwaiter().GetResult().Ok)
             && Shell.Git(here, ["status", "--porcelain", "--", .. files]).GetAwaiter().GetResult() is { Ok: true } r && r.Output.Trim() == "";
+    }
+
+    /// <summary>A word that is a path must stay in the repo.</summary>
+    static bool Within(string word, string repo, bool exact = false)
+    {
+        var how = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (word.StartsWith('~')) return false;
+        if (!exact && !Path.IsPathRooted(word) && !Regex.IsMatch(word, @"(^|[\\/=:])\.\.([\\/]|$)")) return true;
+        try
+        {
+            var (full, root) = (Path.TrimEndingDirectorySeparator(Path.GetFullPath(word, repo)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)));
+            return full.Equals(root, how) || !exact && full.StartsWith(root + Path.DirectorySeparatorChar, how);
+        }
+        catch (ArgumentException) { return false; }
     }
 
     static string Decide(string decision, string reason) => JsonSerializer.Serialize(new

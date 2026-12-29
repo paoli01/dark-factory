@@ -87,11 +87,16 @@ Choose "Copilot in the IDE" during installation. No agent CLI is installed. The 
 
 **While the agent works,** the page says which step is running and for how long. If it lasts longer than usual, it tells you to look at the chat, which may be waiting for you to allow a command. The IDE is asked once per machine. On Windows, the page keeps the focus while the idea is refined and the spec written. From the approval on, VS Code comes to the front: that is where the agent changes the code.
 
-**Commands allowed in advance.** The hook of the project allows `factory clarify`, `spec`, `spec-review` and `status` without asking you: they change neither the code nor the branch. Everything else still asks, `factory start` and the code step included: stay in VS Code and follow what the agent does. If your version of VS Code asks anyway, add this to your **User** settings (Windows):
+**Commands allowed in advance.** The hook of the project allows, without asking you, what reads, builds, runs or checks the software without modifying it: `factory clarify`, `spec`, `spec-review`, `status`, `check` and `finish`, and during a ticket `dotnet run`, `test` and `build` or their equivalents in Node, Python, Java, Go and Rust, and what only reads the files of the project or its Git history. Every command of the line must be one of these and stay in the folder of the project. The rest still asks: `factory start`, package installation, writing or deleting a file, any other Git command, any unknown command. Approving, signing and resuming stay yours.
+
+Running the software runs the code the agent just wrote. The hook knows the command, not what that code does: if it writes to a database or calls a service, use a test environment.
+
+If your version of VS Code asks anyway, add this to your **User** settings (Windows). It applies to all your projects:
 
 ```json
 "chat.tools.terminal.autoApprove": {
-  "/^\\.\\\\\\.dark-factory\\\\factory\\.cmd (clarify|spec|spec-review|status)$/": { "approve": true, "matchCommandLine": true }
+  "/^\\.\\\\\\.dark-factory\\\\factory\\.cmd (clarify|spec|spec-review|status|check|finish)$/": { "approve": true, "matchCommandLine": true },
+  "/^dotnet (run|test|build)\\b/": true
 }
 ```
 

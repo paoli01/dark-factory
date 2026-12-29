@@ -43,7 +43,8 @@ prints, until it says that the ticket is written. Then go on below.
 3. **Human approval.** Summarize the scenarios and the assumptions, then STOP and wait. Run `factory approve` only
    after the user approves in a new message. Until then the spec is theirs: change nothing, whatever
    the review said. If they ask for a change in the chat, run `factory revise <their words>`, edit the spec, then run `factory spec`.
-4. **Code.** Read the spec, `test-plan.json` and `tasks.md` once, then implement. Put a test for every scenario in new test files. Existing tests
+4. **Code.** Read the spec, `test-plan.json` and `tasks.md` once, then implement. Put a test for every scenario in new test files, with many
+   inputs of the same kind in one data-driven test. Do not replay the cases by hand in the terminal, one command each. Existing tests
    are locked. The spec is frozen: tick boxes in its tasks.md, change nothing else under `openspec/`. Never weaken,
    skip or special-case a test. Follow `test-plan.json`: each test at its level, its mitigation exercised, highest risk
    first. `factory approve` prints the test quality criteria. Write `.factory/trace.json` in the format that `factory approve` printed: it feeds the
