@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 public record AgentCall(string Worktree, string Dir, string Name, string? Model, bool ReadOnly, FactoryConfig Config, double UsdLeft)
 {
@@ -184,7 +184,7 @@ public partial class CodexEngine : Engine
     {
         var gh = Path.Combine(c.Dir, "gh-empty");
         Directory.CreateDirectory(gh);
-        return new() { ["GIT_CONFIG_PARAMETERS"] = "'remote.origin.pushurl=blocked-by-dark-factory'", ["GH_CONFIG_DIR"] = gh };
+        return new() { ["GIT_CONFIG_PARAMETERS"] = "'remote.origin.pushurl=blocked-by-forward-factory'", ["GH_CONFIG_DIR"] = gh };
     }
 
     public override IEnumerable<string> Args(AgentCall c)

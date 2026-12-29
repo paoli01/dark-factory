@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 public record QualityReport(List<string> Files, List<Finding> Findings);
 

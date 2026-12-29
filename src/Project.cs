@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>The project end to end, read from the repo and the factory state. Nothing more is stored: the Markdown and the committed evidence are authoritative.</summary>
 public static class Project

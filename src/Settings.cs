@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>
 /// Chosen engine and API keys. The engine is written by setup.ps1 in settings.json.

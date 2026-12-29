@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
-/// <summary>What a finished ticket proved. Committed in .dark-factory/history, next to its report, so that later tickets know what they touch.</summary>
+/// <summary>What a finished ticket proved. Committed in .forward-factory/history, next to its report, so that later tickets know what they touch.</summary>
 public record Evidence(string Ticket, string Title, DateTimeOffset At, string? SignedBy, List<EvidenceItem> Items, List<string>? Conditions = null);
 public record EvidenceItem(string Requirement, string Scenario, List<string> Tests, string? Source = null, string? Quote = null);
 public record Delta(string Kind, string Requirement);
@@ -15,8 +15,8 @@ public static class Impact
 {
     public const string EvidenceFile = "evidence.json";
 
-    /// <summary>The project history, in the repo. The agent may not write in .dark-factory: past evidence no longer moves.</summary>
-    public static string HistoryOf(string repo) => Path.Combine(repo, ".dark-factory", "history");
+    /// <summary>The project history, in the repo. The agent may not write in .forward-factory: past evidence no longer moves.</summary>
+    public static string HistoryOf(string repo) => Path.Combine(repo, ".forward-factory", "history");
 
     public static List<Delta> Deltas(string? specFolder)
     {
@@ -60,7 +60,7 @@ public static class Impact
         return $"""
             Project history: {history.Count} signed ticket(s), {known.Count} requirement(s) in force.
             {string.Join('\n', lines)}{(known.Count > Max ? $"\n- and {known.Count - Max} more in openspec/specs/" : "")}
-            Before writing the spec, read in openspec/specs/ the requirements this ticket may touch, and in .dark-factory/history/<ticket>/ their
+            Before writing the spec, read in openspec/specs/ the requirements this ticket may touch, and in .forward-factory/history/<ticket>/ their
             provenance.json and evidence.json, to know who asked for them and what proves them. That folder is read-only for you. Changing one of them is a MODIFIED or REMOVED requirement, never a silent side effect. What the user asked for in a past ticket stands until they say otherwise.
             """;
     }

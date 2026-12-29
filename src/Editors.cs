@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>Chat: the command that can send a first message to the chat ("code chat").</summary>
 public record Editor(string Id, string Label, string Path, string Note = "", string? Chat = null);
@@ -52,8 +52,8 @@ public static class Editors
             {
                 // --mode alone is not enough: in a new window, VS Code sends before it has loaded the agents of the repo,
                 // and the message goes to the default agent. The prompt file imposes its own agent when the message is sent.
-                if (File.Exists(Path.Combine(repo, ".github", "prompts", "dark-factory.prompt.md"))) prompt = "/dark-factory " + prompt;
-                var sent = await Shell.Exec(new(editor.Chat, []), ["chat", "--mode", "Dark Factory", prompt], repo, null, stop.Token);
+                if (File.Exists(Path.Combine(repo, ".github", "prompts", "forward-factory.prompt.md"))) prompt = "/forward-factory " + prompt;
+                var sent = await Shell.Exec(new(editor.Chat, []), ["chat", "--mode", "Forward Factory", prompt], repo, null, stop.Token);
                 if (sent.Ok) return true;
             }
             catch (OperationCanceledException) { return true; } // the command sometimes stays attached to the window it opened

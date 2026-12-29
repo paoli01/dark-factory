@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>A decision left to the user. To: null while it is still waiting.</summary>
 public record Wait(string Kind, DateTimeOffset From, DateTimeOffset? To);

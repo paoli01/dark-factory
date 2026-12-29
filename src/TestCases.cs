@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>The real test cases of the user, as typed in the page: text to cover, hidden cases, a folder that holds both, and the command that runs the software.</summary>
 public record CasesRequest(string? Repo, string? Cover, string? Hidden, string? Folder, string? Command, bool Clear = false, List<CaseFile>? Files = null);

@@ -4,11 +4,11 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 public record Event(string RunId, string Type, string Data);
 
-/// <summary>State on disk (~/.dark-factory): no database, everything can be read and deleted by hand.</summary>
+/// <summary>State on disk (~/.forward-factory): no database, everything can be read and deleted by hand.</summary>
 public class Store
 {
     readonly ConcurrentDictionary<string, FactoryRun> _runs = new();
@@ -16,8 +16,8 @@ public class Store
     readonly Lock _io = new();
 
     public string Home { get; } = DefaultHome;
-    public static string DefaultHome { get; } = Environment.GetEnvironmentVariable("DARK_FACTORY_HOME")
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dark-factory");
+    public static string DefaultHome { get; } = Environment.GetEnvironmentVariable("FORWARD_FACTORY_HOME")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".forward-factory");
 
     readonly string _area;
 
@@ -29,6 +29,7 @@ public class Store
         foreach (var file in Directory.EnumerateFiles(Path.Combine(Home, area), "run.json", SearchOption.AllDirectories))
         {
             var run = JsonSerializer.Deserialize<FactoryRun>(File.ReadAllText(file), Json.Options)!;
+            if (run.BaseBranch == Pipeline.OldSetupBranch) run.BaseBranch = Pipeline.SetupBranch;
             _runs[run.Id] = run;
             if (area == "runs" && run.Status is (RunStatus.Running or RunStatus.Queued))
             {

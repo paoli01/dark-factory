@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>
 /// The conversation happens on the page: sending a message to the IDE must not put the IDE in front of it.

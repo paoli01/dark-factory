@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>Repo: null = tools only.</summary>
 public record SetupRequest(string? Engine, string? Key, string? Repo, string? GitName, string? GitEmail, bool New = false, string? Proxy = null, string? NoProxy = null, string? Template = null, TicketRequest? Ticket = null);
@@ -33,8 +33,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         // An existing folder is judged by setup.ps1, which resumes an interrupted installation.
         if (r.New && r.Repo is null) throw new FactoryException("Give the folder of the project to create.");
         if (!r.New && r.Repo is not null && !Directory.Exists(r.Repo)) throw new FactoryException($"Folder not found: {r.Repo}");
-        var script = Path.Combine(Environment.GetEnvironmentVariable("DARK_FACTORY_ROOT") ?? "", "setup.ps1");
-        if (!File.Exists(script)) throw new FactoryException("setup.ps1 not found. Start the application with 'Dark Factory.cmd' or start.ps1.");
+        var script = Path.Combine(Environment.GetEnvironmentVariable("FORWARD_FACTORY_ROOT") ?? "", "setup.ps1");
+        if (!File.Exists(script)) throw new FactoryException("setup.ps1 not found. Start the application with 'Forward Factory.cmd' or start.ps1.");
 
         r = r with { Proxy = CleanProxy(r.Proxy) };
         lock (_gate)
@@ -123,6 +123,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
             // The requested outputs are added on the starting branch, not on the branch of a finished ticket.
             if (engines.IdeMode) await Ide.Free(repo, t.SetAside);
         }
+        else if (engines.IdeMode && Directory.Exists(repo) && await OldName(repo)) await Ide.Free(repo, t.SetAside);
         if (t.Intent == "new") Directory.CreateDirectory(Path.GetDirectoryName(repo)!);
         Start(new(engines.IdeMode ? Engines.Ide : engines.Current()!.Id, null, repo, null, null, t.Intent == "new", Template: t.Template, Ticket: t));
         return null;
@@ -191,7 +192,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     public async Task<(bool Exe, bool Docker, bool Ci)> Outputs(string repo)
     {
         var config = (await Shell.Git(repo, "show", "HEAD:factory.json")).Output.Replace(" ", "");
-        return (config.Contains("\"name\":\"executable\""), config.Contains("\"requires\":\"docker\""), (await Shell.Git(repo, "cat-file", "-e", "HEAD:.github/workflows/dark-factory.yml")).Ok);
+        return (config.Contains("\"name\":\"executable\""), config.Contains("\"requires\":\"docker\""), (await Shell.Git(repo, "cat-file", "-e", "HEAD:.github/workflows/forward-factory.yml")).Ok);
     }
 
     /// <summary>Checked once: without Docker, the Dockerfile is delivered but not verified here.</summary>
@@ -203,12 +204,15 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     /// <summary>Everything the factory needs is committed. It starts from the last commit, not from the files on disk.</summary>
     public async Task<bool> Prepared(string repo)
     {
-        if (!Directory.Exists(repo)) return false;
-        string[] needed = ["factory.json", "openspec/config.yaml", .. engines.IdeMode ? new[] { ".github/agents/dark-factory.agent.md", ".github/agents/dark-factory-goldfish.agent.md", ".github/prompts/dark-factory.prompt.md" } : []];
+        if (!Directory.Exists(repo) || await OldName(repo)) return false;
+        string[] needed = ["factory.json", "openspec/config.yaml", .. engines.IdeMode ? new[] { ".github/agents/forward-factory.agent.md", ".github/agents/forward-factory-goldfish.agent.md", ".github/prompts/forward-factory.prompt.md" } : []];
         foreach (var f in needed)
             if (!(await Shell.Git(repo, "cat-file", "-e", "HEAD:" + f)).Ok) return false;
         return true;
     }
+
+    /// <summary>Equipped when the product was called Dark Factory: setup.ps1 replaces its files before the next ticket.</summary>
+    public static async Task<bool> OldName(string repo) => (await Shell.Git(repo, "cat-file", "-e", "HEAD:.dark-factory")).Ok || (await Shell.Git(repo, "cat-file", "-e", "HEAD:.github/workflows/dark-factory.yml")).Ok;
 
     static string NewRepo(TicketRequest t)
     {

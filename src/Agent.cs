@@ -1,4 +1,4 @@
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>One call = a fresh session of the chosen CLI. Context does not pile up from one iteration to the next.</summary>
 public class Agent(Store store, Settings settings)

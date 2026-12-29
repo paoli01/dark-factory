@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>What the agent is doing right now, for a page that would otherwise look stopped. Two sources: the hook of the chat, and the files that change.</summary>
 public record Act(DateTimeOffset At, string Text);

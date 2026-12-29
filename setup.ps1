@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Prepares a Windows machine for Dark Factory: tools, agent CLI, OpenSpec, BMAD, then the target repo.
+  Prepares a Windows machine for Forward Factory: tools, agent CLI, OpenSpec, BMAD, then the target repo.
   The interface calls this same script from the Installation page.
 .EXAMPLE
   .\setup.ps1 -CheckOnly                      # diagnostics, changes nothing
@@ -72,7 +72,7 @@ $Engines = [ordered]@{
         Hint = 'key refused or quota exhausted: check on aistudio.google.com' }
 }
 
-$FactoryHome = if ($env:DARK_FACTORY_HOME) { $env:DARK_FACTORY_HOME } else { Join-Path $HOME '.dark-factory' }
+$FactoryHome = if ($env:FORWARD_FACTORY_HOME) { $env:FORWARD_FACTORY_HOME } else { Join-Path $HOME '.forward-factory' }
 
 function Step($t) { Write-Host "`n$t" -ForegroundColor Yellow }
 function Ok($t)   { Write-Host "  OK  $t" -ForegroundColor Green }
@@ -211,12 +211,14 @@ else {
 }
 
 # ---------------------------------------------------------------- 3. the blocking point
+. (Join-Path $PSScriptRoot 'move-old-data.ps1')
+MoveOldData $FactoryHome
 if ($Ide) {
     Step '3. Checking tool called by the chat'
     $bin = Join-Path $FactoryHome 'bin'
     # A separate output: the open interface locks its own.
     $output = Join-Path $FactoryHome 'build'
-    if ($RepoOnly -and (Test-Path (Join-Path $bin 'DarkFactory.dll'))) { Ok 'already installed' }
+    if ($RepoOnly -and (Test-Path (Join-Path $bin 'ForwardFactory.dll'))) { Ok 'already installed' }
     else {
     Native 'The build' { dotnet build (Join-Path $PSScriptRoot 'src') -c Release -o $output -v quiet --nologo | Out-Null }
     New-Item -ItemType Directory -Force $bin | Out-Null
@@ -277,7 +279,7 @@ if ($New) {
     $target = if ($Framework) { @('-f', $Framework) } else { @() }
     if ($Template -eq 'other' -and -not $Test) { throw 'Give the test command: the factory uses it to judge the code.' }
     # The mark says this folder is ours: an interrupted installation is resumed, someone else's folder is never touched.
-    $mark = Join-Path $RepoPath '.git/dark-factory-new'
+    $mark = Join-Path $RepoPath '.git/forward-factory-new'
     $resume = (Test-Path $mark) -and -not (git -C $RepoPath rev-list -n 1 --all)
     if ($resume) { Ok 'interrupted installation, resuming' }
     elseif (Test-Path $RepoPath) { throw "$RepoPath already exists. Delete it or choose another folder." }
@@ -356,7 +358,7 @@ if ($New) {
         }
         if ($recipe) {
             Put 'Dockerfile' $recipe
-            Put '.dockerignore' ".git`n.github`n.agents`n.claude`n.dark-factory`n.factory`nopenspec`n**/bin`n**/obj`n**/node_modules`n**/__pycache__`ntarget`n.env`n"
+            Put '.dockerignore' ".git`n.github`n.agents`n.claude`n.forward-factory`n.factory`nopenspec`n**/bin`n**/obj`n**/node_modules`n**/__pycache__`ntarget`n.env`n"
             Ok 'Dockerfile'
         }
         elseif ($Template -eq 'classlib') { Warn 'a library does not start: no Docker image'; $Docker = $false }
@@ -367,7 +369,7 @@ if ($New) {
 else { Step "4. Repo: $RepoPath" }
 
 $RepoPath = (Resolve-Path $RepoPath).Path
-$SetupBranch = 'dark-factory/setup'
+$SetupBranch = 'forward-factory/setup'
 if (-not (Test-Path (Join-Path $RepoPath '.git'))) {
     # A subfolder of a repo already has its history: creating a second one inside would break both.
     $parent = git -C $RepoPath rev-parse --show-toplevel 2>$null
@@ -380,7 +382,7 @@ if (-not (Test-Path (Join-Path $RepoPath '.git'))) {
             WriteUtf8 (Join-Path $RepoPath '.gitignore') "bin/`nobj/`n.vs/`n*.user`nnode_modules/`n__pycache__/`n*.pyc`n.venv/`ntarget/`n.gradle/`n.env`n.env.*`n*.pfx`n*.p12`n*.pem`n*.key`n"
         }
         Native 'git add' { git -c core.safecrlf=false add -A }
-        Native 'git commit' { git commit -q --allow-empty -m 'chore: initial state, before Dark Factory' }
+        Native 'git commit' { git commit -q --allow-empty -m 'chore: initial state, before Forward Factory' }
         Ok "the folder had no Git: repo created, with a first commit of the existing code ($(@(git ls-files).Count) files)"
     }
     finally { Pop-Location }
@@ -388,6 +390,13 @@ if (-not (Test-Path (Join-Path $RepoPath '.git'))) {
 Push-Location $RepoPath
 try {
     if (-not $New -and (git status --porcelain)) { throw 'The repo has changes in progress. Commit or stash them first.' }
+
+    # Repo equipped when the product was called Dark Factory.
+    if ((git rev-parse -q --verify 'refs/heads/dark-factory/setup') -and -not (git rev-parse -q --verify "refs/heads/$SetupBranch")) {
+        Native 'git branch' { git branch -m 'dark-factory/setup' $SetupBranch }
+        $target = git config dark-factory.target
+        if ($target) { Native 'git config' { git config forward-factory.target $target } }
+    }
 
     # The original code does not move: everything the factory adds goes on its own branch, which the user merges or discards.
     if (-not $New -and $Commit) {
@@ -398,8 +407,13 @@ try {
             # The main branch if known, otherwise the one the user is on.
             $main = @((git symbolic-ref --short -q refs/remotes/origin/HEAD) -replace '^origin/', '') + 'main', 'master' | Where-Object { $_ -and (git rev-parse -q --verify "refs/heads/$_") } | Select-Object -First 1
             if (-not $main) { $main = $from }
-            Native 'git config' { git config dark-factory.target $main }
-            if (git rev-parse -q --verify "refs/heads/$SetupBranch") { Native 'git switch' { git switch -q $SetupBranch } }
+            Native 'git config' { git config forward-factory.target $main }
+            if (git rev-parse -q --verify "refs/heads/$SetupBranch") {
+                Native 'git switch' { git switch -q $SetupBranch }
+                # Already merged, it only has to catch up with the main branch.
+                git merge-base --is-ancestor $SetupBranch $main
+                if ($LASTEXITCODE -eq 0) { Native 'git merge' { git merge -q --ff-only $main } }
+            }
             else { Native 'git switch' { git switch -q -c $SetupBranch $main } }
             Ok "branch $SetupBranch, created from ${main}: $main is not modified"
         }
@@ -447,11 +461,33 @@ try {
         Ok 'OpenSpec initialized'
     }
 
-    if ($Ide) {
+    # The old names go, the history of the project stays. Signed reports are not touched.
+    $renamed = Test-Path '.dark-factory/factory.cmd'
+    if (Test-Path '.dark-factory') {
+        New-Item -ItemType Directory -Force '.forward-factory/history' | Out-Null
+        foreach ($t in @(Get-ChildItem '.dark-factory/history' -Directory -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path ".forward-factory/history/$($t.Name)")) { Native 'git mv' { git mv ".dark-factory/history/$($t.Name)" ".forward-factory/history/$($t.Name)" } }
+        }
+        Native 'git rm' { git rm -rq --ignore-unmatch '.dark-factory' '.github/hooks/dark-factory.json' '.github/prompts/dark-factory.prompt.md' '.github/agents/dark-factory*.agent.md' }
+        if (Test-Path '.dark-factory') { Remove-Item '.dark-factory' -Recurse -Force }
+        Ok 'files of the previous version replaced, history kept'
+    }
+    if (Test-Path '.github/workflows/dark-factory.yml') {
+        Native 'git mv' { git mv '.github/workflows/dark-factory.yml' '.github/workflows/forward-factory.yml' }
+    }
+
+    foreach ($f in 'factory.json', '.dockerignore', '.github/workflows/forward-factory.yml') {
+        if (-not (Test-Path $f)) { continue }
+        $file = Join-Path $RepoPath $f
+        $text = [IO.File]::ReadAllText($file)
+        if ($text -match 'dark.factory') { WriteUtf8 $file (($text -replace 'Dark Factory', 'Forward Factory') -replace 'dark-factory', 'forward-factory') }
+    }
+
+    if ($Ide -or $renamed) {
         # Only the factory's files are written: the rest of .github is not touched.
         Copy-Item (Join-Path $PSScriptRoot 'ide/*') $RepoPath -Recurse -Force
-        if ($env:OS -ne 'Windows_NT') { Copy-Item (Join-Path $PSScriptRoot 'ide/.github'), (Join-Path $PSScriptRoot 'ide/.dark-factory') $RepoPath -Recurse -Force }
-        Ok 'agents, hooks and command placed in .github and .dark-factory'
+        if ($env:OS -ne 'Windows_NT') { Copy-Item (Join-Path $PSScriptRoot 'ide/.github'), (Join-Path $PSScriptRoot 'ide/.forward-factory') $RepoPath -Recurse -Force }
+        Ok 'agents, hooks and command placed in .github and .forward-factory'
     }
 
     if ($SkipBmad) { Warn 'BMAD skipped' }
@@ -501,7 +537,7 @@ try {
 $lines
   ],
   // Hidden acceptance tests (Golden Master) are given on the page. Or share a file of them, outside the repo:
-  // "holdout": { "command": "software-command {args}", "cases": "~/.dark-factory/holdouts/myapp.json" },
+  // "holdout": { "command": "software-command {args}", "cases": "~/.forward-factory/holdouts/myapp.json" },
   // What the agent may change. From the first zone on, any file not mentioned is off limits:
   // "zones": [{ "path": "src/Payment/**", "color": "red" }, { "path": "**", "color": "green" }],
   "allowTools": [$allow],
@@ -533,7 +569,7 @@ $lines
         Ok 'Dockerfile verified on every check, if Docker runs on this machine'
     }
     $config = [IO.File]::ReadAllText((Join-Path $RepoPath 'factory.json'))
-    if ($Ci -and (Test-Path '.github/workflows/dark-factory.yml')) { Ok 'CI already in place' }
+    if ($Ci -and (Test-Path '.github/workflows/forward-factory.yml')) { Ok 'CI already in place' }
     elseif ($Ci) {
         $steps = @((($config -split "`n" | Where-Object { $_ -notmatch '^\s*//' }) -join "`n" | ConvertFrom-Json).sensors)
         # The runners are on Linux.
@@ -579,17 +615,17 @@ $lines
           docker push --all-tags "$image"
 '@ -replace "`r", '' }
         $run = foreach ($step in $steps) { "      - name: $($step.name)`n        run: |`n          $(($step.command -replace '^mvnw\.cmd', 'sh mvnw') -replace '^gradlew\.bat', 'sh gradlew')`n" }
-        $branch = git config dark-factory.target
+        $branch = git config forward-factory.target
         if (-not $branch) { $branch = git symbolic-ref --short HEAD }
         New-Item -ItemType Directory -Force '.github/workflows' | Out-Null
-        WriteUtf8 (Join-Path $RepoPath '.github/workflows/dark-factory.yml') ("# The same checks as factory.json, replayed away from the author's machine.`nname: Dark Factory`non:`n  pull_request:`n  push:`n    branches: ['$branch']`npermissions:`n  contents: read`njobs:`n  checks:`n    runs-on: ubuntu-latest`n    steps:`n      - uses: actions/checkout@v7`n" + ($setup -join '') + ($run -join '') + $binary + $publish)
+        WriteUtf8 (Join-Path $RepoPath '.github/workflows/forward-factory.yml') ("# The same checks as factory.json, replayed away from the author's machine.`nname: Forward Factory`non:`n  pull_request:`n  push:`n    branches: ['$branch']`npermissions:`n  contents: read`njobs:`n  checks:`n    runs-on: ubuntu-latest`n    steps:`n      - uses: actions/checkout@v7`n" + ($setup -join '') + ($run -join '') + $binary + $publish)
         Ok 'GitHub Actions CI'
     }
 
     if ($New -or $Commit) {
         Native 'git add' { git -c core.safecrlf=false add -A }
         git diff --cached --quiet
-        if ($LASTEXITCODE -ne 0) { Native 'git commit' { git commit -q -m 'chore: set up Dark Factory' }; Ok 'repo committed, nothing was pushed' }
+        if ($LASTEXITCODE -ne 0) { Native 'git commit' { git commit -q -m 'chore: set up Forward Factory' }; Ok 'repo committed, nothing was pushed' }
     }
 }
 finally { Pop-Location }
@@ -599,9 +635,9 @@ $known = @($RepoPath) + @(if (Test-Path $repos) { Get-Content $repos -Encoding U
 WriteUtf8 $repos (($known -join "`n") + "`n")
 
 Step 'Done.'
-if (-not $New -and -not $Commit) { Write-Host '  Review then commit factory.json, openspec/, .agents/, skills-lock.json, and .github/ and .dark-factory/ if they were added: the factory starts from the last commit.' }
+if (-not $New -and -not $Commit) { Write-Host '  Review then commit factory.json, openspec/, .agents/, skills-lock.json, and .github/ and .forward-factory/ if they were added: the factory starts from the last commit.' }
 if ($Ide) {
     Write-Host "  1. Open $RepoPath in VS Code (accept to trust the folder) or Visual Studio 2026."
-    Write-Host '  2. In the Copilot chat, choose the "Dark Factory" agent and write your ticket.'
+    Write-Host '  2. In the Copilot chat, choose the "Forward Factory" agent and write your ticket.'
 }
 else { Write-Host '  Then run: .\start.ps1' }

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 public record ExecResult(int Code, string Output)
 {

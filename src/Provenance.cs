@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>Source: "ticket" (requested, with the sentence), "user" (corrected on the page), "chat" (said in the chat, cannot be verified here) or "added" (the agent's choice).</summary>
 public record Origin(string Requirement, string Scenario, string Source, string? Quote, string? Why);

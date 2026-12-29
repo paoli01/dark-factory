@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 public record ClarifyTurn(string Question, string? Why, List<string>? Options, string? Answer);
 /// <summary>Source: "user" (their words, with the quote) or "added" (proposed by the agent, with the reason).</summary>
@@ -16,7 +16,7 @@ public record ClarifyAccept(List<int>? Accepted);
 /// <summary>
 /// An idea refined before the ticket exists: the agent asks one question at a time, the user answers on the page, then the agent writes a brief.
 /// The factory holds the conversation, the agent never rewrites it: what the user said stays what they said.
-/// One at a time per repo, in ~/.dark-factory/clarify.
+/// One at a time per repo, in ~/.forward-factory/clarify.
 /// </summary>
 public class Clarification
 {

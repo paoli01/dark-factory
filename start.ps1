@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-  Starts the Dark Factory interface.
+  Starts the Forward Factory interface.
 #>
 param([int]$Port = 5199, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
-$env:DARK_FACTORY_PORT = "$Port"
-$env:DARK_FACTORY_ROOT = $PSScriptRoot
+$env:FORWARD_FACTORY_PORT = "$Port"
+$env:FORWARD_FACTORY_ROOT = $PSScriptRoot
 
 function HasSdk { (Get-Command dotnet -ErrorAction SilentlyContinue) -and (@(dotnet --list-sdks) -match '^1\d\.') }
 if (-not (HasSdk)) {
@@ -20,12 +20,15 @@ if (-not (HasSdk)) {
 dotnet build (Join-Path $PSScriptRoot 'src') -c Release -v quiet --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 # The `factory` command called by the IDE chat is a copy of this program: it must be the same version as the interface.
-$bin = Join-Path $(if ($env:DARK_FACTORY_HOME) { $env:DARK_FACTORY_HOME } else { Join-Path $HOME '.dark-factory' }) 'bin'
-if (Test-Path (Join-Path $bin 'DarkFactory.dll')) {
+$data = if ($env:FORWARD_FACTORY_HOME) { $env:FORWARD_FACTORY_HOME } else { Join-Path $HOME '.forward-factory' }
+. (Join-Path $PSScriptRoot 'move-old-data.ps1')
+MoveOldData $data
+$bin = Join-Path $data 'bin'
+if (Test-Path $bin) {
     try { Copy-Item (Join-Path $PSScriptRoot 'src/bin/Release/net10.0/*') $bin -Recurse -Force -ErrorAction Stop }
-    catch { Write-Host "The factory command could not be updated, an agent is using it. Stop the chat, then start Dark Factory again. $($_.Exception.Message)" -ForegroundColor Yellow }
+    catch { Write-Host "The factory command could not be updated, an agent is using it. Stop the chat, then start Forward Factory again. $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 if (-not $NoBrowser) {
     Start-Job { Start-Sleep 2; Start-Process "http://127.0.0.1:$using:Port" } | Out-Null
 }
-dotnet (Join-Path $PSScriptRoot 'src/bin/Release/net10.0/DarkFactory.dll')
+dotnet (Join-Path $PSScriptRoot 'src/bin/Release/net10.0/ForwardFactory.dll')

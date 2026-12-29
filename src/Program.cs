@@ -1,8 +1,8 @@
 using System.Text.Json;
-using DarkFactory;
+using ForwardFactory;
 using Microsoft.AspNetCore.DataProtection;
 
-// The copy in ~/.dark-factory/bin is the `factory` command: it never starts the interface, not even on a command that does not exist.
+// The copy in ~/.forward-factory/bin is the `factory` command: it never starts the interface, not even on a command that does not exist.
 var command = Path.GetFullPath(AppContext.BaseDirectory).StartsWith(Path.GetFullPath(Path.Combine(Store.DefaultHome, "bin")), StringComparison.OrdinalIgnoreCase);
 if (command && args.Length == 0) args = ["status"];
 if (Ide.Handles(args)) return await Ide.Run(args);
@@ -19,6 +19,7 @@ builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
 builder.Services.AddSingleton(_ => new Store()).AddSingleton<Settings>().AddSingleton<Engines>().AddSingleton<Agent>().AddSingleton<Pipeline>().AddSingleton<Setup>();
 var secrets = Path.Combine(Store.DefaultHome, "keys", "protection");
 Settings.PrivateDirectory(Path.GetDirectoryName(secrets)!);
+// The first name of the product. Changing it would make the API keys already saved unreadable.
 var protection = builder.Services.AddDataProtection().SetApplicationName("DarkFactory").PersistKeysToFileSystem(new(secrets));
 if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
 builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection", LogLevel.Error);
@@ -29,7 +30,7 @@ var app = builder.Build();
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Host.Host is not ("127.0.0.1" or "localhost")
-        || HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Headers["X-Dark-Factory"] != "1")
+        || HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Headers["X-Forward-Factory"] != "1")
     {
         ctx.Response.StatusCode = 403;
         return;
@@ -49,6 +50,7 @@ var pipeline = app.Services.GetRequiredService<Pipeline>();
 var settings = app.Services.GetRequiredService<Settings>();
 var engines = app.Services.GetRequiredService<Engines>();
 var setup = app.Services.GetRequiredService<Setup>();
+foreach (var known in store.Repos()) await Pipeline.RenameSetupBranch(known);
 
 IResult With(string id, Func<FactoryRun, object?> f) =>
     store.Get(id) is { } run ? Results.Json(f(run) ?? run, Json.Options) : Results.NotFound();
@@ -95,8 +97,9 @@ app.MapPost("/api/repo", async (RepoPath r) =>
 {
     var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo);
     var (exe, docker, ci) = prepared ? await setup.Outputs(r.Repo) : default;
+    var known = prepared || Path.IsPathFullyQualified(r.Repo) && Directory.Exists(r.Repo) && await Setup.OldName(r.Repo);
     var git = !Path.IsPathFullyQualified(r.Repo) || !Directory.Exists(r.Repo) || (await Shell.Git(r.Repo, "rev-parse", "--show-toplevel")).Ok;
-    return Results.Json(new { prepared, git, exe, docker, ci, dockerRuns = await setup.DockerRuns, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
+    return Results.Json(new { prepared, git, exe, docker, ci, dockerRuns = await setup.DockerRuns, open = known && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = known && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
 });
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
@@ -220,7 +223,7 @@ app.MapGet("/api/events", async (HttpContext ctx) =>
     finally { store.Unsubscribe(key); }
 });
 
-Console.WriteLine($"Dark Factory: http://127.0.0.1:{port}");
+Console.WriteLine($"Forward Factory: http://127.0.0.1:{port}");
 Console.WriteLine($"Data:         {store.Home}");
 app.Run();
 return 0;

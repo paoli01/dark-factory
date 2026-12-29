@@ -1,4 +1,4 @@
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>The prompts of the factory. This is where fine-tuning happens.</summary>
 public static class Prompts
@@ -96,7 +96,7 @@ public static class Prompts
         """;
 
     /// <summary>First message to the IDE chat, sent through a command line: no character that has a meaning there.</summary>
-    public const string ClarifyChat = "I have an idea to refine before the ticket, so there is no ticket yet. Run the factory clarify command yourself in the terminal and do exactly what it prints, nothing else. It waits for my answers, which I give on the Dark Factory page. Let it run.";
+    public const string ClarifyChat = "I have an idea to refine before the ticket, so there is no ticket yet. Run the factory clarify command yourself in the terminal and do exactly what it prints, nothing else. It waits for my answers, which I give on the Forward Factory page. Let it run.";
 
     /// <summary>
     /// The idea refined before the ticket, with the product brief of BMAD. Its scripts need uv and a setup that a repo may not have:

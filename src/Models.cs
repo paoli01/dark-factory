@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunStatus>))]
 public enum RunStatus { Queued, Running, AwaitingSpec, AwaitingProof, Ready, Published, Failed, Stopped }

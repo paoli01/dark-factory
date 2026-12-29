@@ -1,8 +1,14 @@
-# Dark Factory
+# Forward Factory
 
-A local software factory driven by the agent you already have: GitHub Copilot, Claude Code, Codex or Gemini. With no agent installed, an API key is enough. And if your company only allows Copilot in the IDE, the factory runs from the VS Code or Visual Studio chat. You write a ticket, you approve the spec, the loop codes until green, you review the PR.
+**The AI delivery lifecycle, from business requirement to acceptance.**
 
-> **Status: experimental.** Full flow validated on Linux with the real Claude Code, Codex and Gemini CLIs wired to a fake model, and in simulation for Copilot. IDE mode is validated for its checking command and its hooks; a first run in a real Copilot chat reached the spec step. The rest has not been tested against real models yet. On Windows, the installation passes; the rest of the flow has not been fully played there.
+The business writes what it needs, in its own words, and brings its test cases. The factory turns them into a spec that anyone can read, and asks for approval. An AI agent then writes the code, and each requirement comes back with the test that proves it, in a report that the business signs. Business and IT work on the same page, from the request to the evidence.
+
+It is made for the person between the two: a forward deployed engineer, a tech lead, a product owner.
+
+It runs on your machine, with the agent you already have: GitHub Copilot, Claude Code, Codex or Gemini. With no agent installed, an API key is enough. And if your company only allows Copilot in the IDE, the factory runs from the VS Code or Visual Studio chat.
+
+> **Status: early release.** A complete ticket, from the request to the signed evidence, has been delivered on new software with a real Copilot chat in VS Code, then a second one on the same project. Existing software that never saw the factory has not been tried on a real project yet. With the Claude Code, Codex and Gemini CLIs, the full flow has been validated on Linux with a fake model, and in simulation for Copilot CLI: it has not been tested against their real models yet.
 
 ```mermaid
 flowchart LR
@@ -32,9 +38,9 @@ flowchart LR
 ## Getting started without a terminal
 
 1. Download the folder (Code, then Download ZIP) and unzip it.
-2. Double-click `Dark Factory.cmd`. If the .NET 10 SDK is missing, it offers to install it.
+2. Double-click `Forward Factory.cmd`. If the .NET 10 SDK is missing, it offers to install it.
 3. The Installation page opens in your browser. Choose your agent or paste an API key, then "Install and test".
-4. Write your ticket: **new software** (the factory creates the project) or **existing software** (it adds itself on a separate branch, `dark-factory/setup`). New software is born with its Git repo. Existing software keeps its own; if it has none, the factory creates it and first commits the existing code as it is on `main`. After that, the main branch no longer moves: each ticket has its branch, and you are the one who pushes and opens the PR. Any language works, as long as a command can build or test the code. For new software, only the languages installed on the machine are offered.
+4. Write your ticket: **new software** (the factory creates the project) or **existing software** (it adds itself on a separate branch, `forward-factory/setup`). New software is born with its Git repo. Existing software keeps its own; if it has none, the factory creates it and first commits the existing code as it is on `main`. After that, the main branch no longer moves: each ticket has its branch, and you are the one who pushes and opens the PR. Any language works, as long as a command can build or test the code. For new software, only the languages installed on the machine are offered.
 
 Keep the black window open: it is the application. After downloading a new version, start it once before going back to the chat: this also updates the `factory` command that the chat calls. If Windows shows a warning, it is because the file comes from the Internet and is not signed. The launcher then offers to remove that mark, in this folder only. If a GPO enforces signed scripts, you need to go through IT.
 
@@ -66,7 +72,7 @@ Prerequisites: git, Node 22+, .NET 10 SDK. `gh` is used to open the PR, `uv` to 
 | Codex CLI | ChatGPT account | `sk-…` | tokens, per ticket only |
 | Gemini CLI | Google account | `AIza…` | tokens, per ticket only |
 
-A key alone cannot read a repo or run tests: the installation therefore adds the provider's CLI, and the key powers it. The key is encrypted in `~/.dark-factory/keys`, readable only by your Windows account, and is used only by agents launched by the factory. From the command line, set `ANTHROPIC_API_KEY`, `CODEX_API_KEY` or `GEMINI_API_KEY` instead.
+A key alone cannot read a repo or run tests: the installation therefore adds the provider's CLI, and the key powers it. The key is encrypted in `~/.forward-factory/keys`, readable only by your Windows account, and is used only by agents launched by the factory. From the command line, set `ANTHROPIC_API_KEY`, `CODEX_API_KEY` or `GEMINI_API_KEY` instead.
 
 The choice is specific to each machine. The prepared repo is the same for everyone: one colleague on Copilot and another on Claude work against the same `factory.json`. A ticket keeps the agent it was created with.
 
@@ -76,14 +82,14 @@ Choose "Copilot in the IDE" during installation. No agent CLI is installed. The 
 
 | File | Role |
 |---|---|
-| `.github/agents/dark-factory.agent.md` | The coordinator agent: spec, approval, code, checks, review |
-| `.github/agents/dark-factory-goldfish.agent.md` | The spec reviewer, without context |
-| `.github/agents/dark-factory-review.agent.md` | The code reviewer, read-only, with its own context |
-| `.github/prompts/dark-factory.prompt.md` | The `/dark-factory` command, which sends the ticket to the right agent |
-| `.github/hooks/dark-factory.json` | Prevents the agent from finishing without a green check, from pushing and from committing |
-| `.dark-factory/` | The `factory` command the agent calls at each step, and the project history in `history/` |
+| `.github/agents/forward-factory.agent.md` | The coordinator agent: spec, approval, code, checks, review |
+| `.github/agents/forward-factory-goldfish.agent.md` | The spec reviewer, without context |
+| `.github/agents/forward-factory-review.agent.md` | The code reviewer, read-only, with its own context |
+| `.github/prompts/forward-factory.prompt.md` | The `/forward-factory` command, which sends the ticket to the right agent |
+| `.github/hooks/forward-factory.json` | Prevents the agent from finishing without a green check, from pushing and from committing |
+| `.forward-factory/` | The `factory` command the agent calls at each step, and the project history in `history/` |
 
-**Reviewing the spec.** When it is ready, the chat gives a link to a page anyone can read without knowing Markdown, as long as Dark Factory is open. There you correct a text, leave comments for the agent or approve. You can do the same in the chat: both work on the same `spec.md` files. A decision on the page (approve, comment, send back) moves the ticket to the next step and restarts the agent by itself, in a new chat of the IDE you chose the first time. That chat gets a short reading list, not the whole repository to analyse again. If the agent is stuck after five red checks, the page shows what still fails and lets you send it back with a hint. Every pass, red ones included, stays in the test report with its cause. At every stop, a "Your turn" box says what to do next, and the page opens by itself in your browser.
+**Reviewing the spec.** When it is ready, the chat gives a link to a page anyone can read without knowing Markdown, as long as Forward Factory is open. There you correct a text, leave comments for the agent or approve. You can do the same in the chat: both work on the same `spec.md` files. A decision on the page (approve, comment, send back) moves the ticket to the next step and restarts the agent by itself, in a new chat of the IDE you chose the first time. That chat gets a short reading list, not the whole repository to analyse again. If the agent is stuck after five red checks, the page shows what still fails and lets you send it back with a hint. Every pass, red ones included, stays in the test report with its cause. At every stop, a "Your turn" box says what to do next, and the page opens by itself in your browser.
 
 **While the agent works,** the page says which step is running and for how long. It lists what the agent is doing as it happens: the commands it runs, the files it reads and writes, the checks of the factory. "Where the time went" splits the time of the ticket between the agent, the checks and you. If it lasts longer than usual, it tells you to look at the chat, which may be waiting for you to allow a command. The IDE is asked once per machine. On Windows, the page keeps the focus while the idea is refined and the spec written. From the approval on, VS Code comes to the front: that is where the agent changes the code.
 
@@ -95,7 +101,7 @@ If your version of VS Code asks anyway, add this to your **User** settings (Wind
 
 ```json
 "chat.tools.terminal.autoApprove": {
-  "/^\\.\\\\\\.dark-factory\\\\factory\\.cmd (start|clarify|spec|spec-review|status|check|finish)$/": { "approve": true, "matchCommandLine": true },
+  "/^\\.\\\\\\.forward-factory\\\\factory\\.cmd (start|clarify|spec|spec-review|status|check|finish)$/": { "approve": true, "matchCommandLine": true },
   "/^dotnet (run|test|build)\\b/": true
 }
 ```
@@ -106,9 +112,9 @@ If your version of VS Code asks anyway, add this to your **User** settings (Wind
 
 **What you approve is what you read.** The spec reaches you after the reviewer, who sends it back to the agent once at most. From then on the agent can no longer resubmit it: remaining gaps are shown to you, and you decide. If the files change anyway, the approval is refused and the new version is displayed. A change you ask for in the chat goes through `factory revise`.
 
-**Where is the page?** At `http://127.0.0.1:5199`, as long as the black window is open. It follows the open ticket live. Closed it? Double-click `Dark Factory.cmd` again.
+**Where is the page?** At `http://127.0.0.1:5199`, as long as the black window is open. It follows the open ticket live. Closed it? Double-click `Forward Factory.cmd` again.
 
-"New ticket" writes your ticket in the repo, then offers the IDEs found on the machine. With VS Code, the project opens and the first message goes to the chat by itself, to the "Dark Factory" agent (`code chat` command). Elsewhere, you paste the message. You can also write the ticket directly in the chat. Everything happens on a `factory/…` branch of your repo, and nothing is pushed.
+"New ticket" writes your ticket in the repo, then offers the IDEs found on the machine. With VS Code, the project opens and the first message goes to the chat by itself, to the "Forward Factory" agent (`code chat` command). Elsewhere, you paste the message. You can also write the ticket directly in the chat. Everything happens on a `factory/…` branch of your repo, and nothing is pushed.
 
 The factory and its reports are in English. The spec follows the language of your ticket.
 
@@ -172,7 +178,7 @@ The agent records the origin of each scenario in `provenance.json`, next to the 
 
 What comes from you prevails. The agent's additions are reviewed more strictly by the EGM reviewer, highlighted on the page and accepted or refused one by one before approval. What you refuse leaves the spec when you approve, without another round with the agent, and the report lists it. The software may still behave that way: a refusal means that nobody asks for it and nothing proves it. The origin appears in the matrix of the report. What the agent says it got from the chat cannot be verified by the factory, and the report says so.
 
-**The history follows the project.** `.dark-factory/history/<ticket>/` keeps the signed report, the evidence, the test plan and the origin of each scenario. The agent can read this folder, not change it. The specs stay in `openspec/`, where OpenSpec expects them. When a ticket opens, the agent receives the list of requirements in force, with the ticket they come from, and knows where to read the detail.
+**The history follows the project.** `.forward-factory/history/<ticket>/` keeps the signed report, the evidence, the test plan and the origin of each scenario. The agent can read this folder, not change it. The specs stay in `openspec/`, where OpenSpec expects them. When a ticket opens, the agent receives the list of requirements in force, with the ticket they come from, and knows where to read the detail.
 
 ## The gates
 
@@ -196,9 +202,9 @@ When you submit a ticket, the page asks whether to refine the idea first. "Refin
 The agent asks one question at a time, five at most, on the page. One of them is a pre-mortem: this is delivered and acceptance testing fails, why? You click an option or write your answer. It then writes a short brief, with the product brief method of BMAD (Mary, the analyst). Each line says whether it comes from you, with your words, which the factory checks, or from the agent. You accept its proposals one by one, or send a correction. The ticket keeps your text, your answers, the brief and what you refused.
 
 - **With a CLI or a key**, the factory calls the agent for each question, in a read-only session.
-- **With Copilot in the IDE**, the page sends one message to the chat. The agent runs `factory clarify`, which hands over its question and waits three minutes for your answer, without a model call. If you take longer, the chat stops and your answer calls it back in a new one. `DARK_FACTORY_WAIT` changes this time, in seconds.
+- **With Copilot in the IDE**, the page sends one message to the chat. The agent runs `factory clarify`, which hands over its question and waits three minutes for your answer, without a model call. If you take longer, the chat stops and your answer calls it back in a new one. `FORWARD_FACTORY_WAIT` changes this time, in seconds.
 
-The step appears in the progress line and in the report, "done" or "ignored". The refined ticket is kept in `.dark-factory/history/<ticket>/ticket.md`.
+The step appears in the progress line and in the report, "done" or "ignored". The refined ticket is kept in `.forward-factory/history/<ticket>/ticket.md`.
 
 ## Customer acceptance tests
 
@@ -215,7 +221,7 @@ You or your business analyst already prepared test cases? The "Customer acceptan
 
 On existing software, leave out the result of a hidden test: the factory records what the software answers today, then checks that nothing moved. Hidden tests need a command that runs the software: `{args}` is replaced by the arguments, `{file}` by the input file, otherwise the input goes to standard input. "Accepted" means exit code 0. The command is run once per test. With `dotnet run --project … -- {args}`, the factory builds once and starts the built program directly, which is much faster; a test that fails that way is replayed with your command before it counts. The output is compared exactly: a date or a generated identifier in it makes the test fail.
 
-They are stored in `~/.dark-factory/holdouts`, outside the repo: hidden, not encrypted. Use anonymized data. More can be added on the page until the spec is approved.
+They are stored in `~/.forward-factory/holdouts`, outside the repo: hidden, not encrypted. Use anonymized data. More can be added on the page until the spec is approved.
 
 **Conditional acceptance.** A test that is not met does not always have to block: a requirement to correct, a known limit. On the page, "Accept a test with a condition" lets it pass, with a mandatory reason. At the end, "Sign with this condition" accepts the evidence with something left to do. Neither blocks the pull request. Both are written at the top of the test report, which then says "Accepted with N conditions" instead of "All requirements are proven", and in the list of tickets of the project. The agent has no command for it.
 
@@ -234,7 +240,7 @@ The figures come from the tickets of this computer. The waiting time is recorded
 
 ## The project view
 
-The "Project" button shows the whole project in tabs: requirements and their evidence, impact of the open ticket, business and technical tests, security and zones, signed tickets. It reads the repo: `openspec/specs` and `.dark-factory/history`.
+The "Project" button shows the whole project in tabs: requirements and their evidence, impact of the open ticket, business and technical tests, security and zones, signed tickets. It reads the repo: `openspec/specs` and `.forward-factory/history`.
 
 When a spec changes or removes an existing requirement, the approval page and the chat say so first, with the business tests affected.
 
@@ -250,7 +256,7 @@ On every check, the factory writes an HTML report, printable in A4 landscape:
 
 The results are collected by the factory: TRX for .NET, JUnit for pytest, Maven and Gradle, text output for Go, Rust, Node and unittest. The link between a scenario and its tests is written by the agent in `.factory/trace.json`. The check is red if a scenario has no test, or if a cited test does not exist or does not pass.
 
-When everything is green, you sign the evidence or send it back with a remark, and the agent starts again from the code. The signed report is committed with the code, in `.dark-factory/history/<ticket>/`. It is a tracked statement, not a certified electronic signature.
+When everything is green, you sign the evidence or send it back with a remark, and the agent starts again from the code. The signed report is committed with the code, in `.forward-factory/history/<ticket>/`. It is a tracked statement, not a certified electronic signature.
 
 ## What comes out of the factory
 
@@ -260,7 +266,7 @@ Always: a branch with the code, its tests and its spec. The rest is ticked in th
 |---|---|
 | An executable | In `dist/`, for the system of the machine (`.exe` on Windows). .NET, Go and Rust only. It is not signed: a company machine may block it. |
 | A Dockerfile | The factory builds the image on every check if Docker runs on the machine. Otherwise it is delivered without being tried, and the check says so. |
-| A GitHub Actions CI/CD | `.github/workflows/dark-factory.yml` replays the checks on every PR. After the merge, it publishes the executable (Windows and Linux) and the image in the repo's registry. Deployment is up to you. |
+| A GitHub Actions CI/CD | `.github/workflows/forward-factory.yml` replays the checks on every PR. After the merge, it publishes the executable (Windows and Linux) and the image in the repo's registry. Deployment is up to you. |
 
 To try the image in front of someone: `docker build -t myapp .` then `docker run --rm -p 8080:8080 myapp`.
 
@@ -292,7 +298,7 @@ Start with a "Safety net" ticket. The agent adds tests that freeze the current b
 - An API key is visible to the agent that uses it. Use a dedicated key, with a spending limit set at the provider.
 - One ticket at a time.
 - Merging is never automatic. When a finished ticket is not yet in the starting branch, the next ticket offers to merge it locally.
-- State lives in `~/.dark-factory`. To clean up a ticket: `git worktree remove --force <path>`, then delete its folder in `runs`.
+- State lives in `~/.forward-factory`. To clean up a ticket: `git worktree remove --force <path>`, then delete its folder in `runs`.
 
 Prompts to tune: `src/Prompts.cs`, and `ide/.github/agents` for IDE mode. Adding an agent: `src/Engines.cs` and the `$Engines` table in `setup.ps1`.
 

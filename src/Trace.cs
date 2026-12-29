@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 public record SpecScenario(string Requirement, string Rule, string Name, List<string> Steps);
 

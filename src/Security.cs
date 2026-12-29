@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>InTicket: in a file that the ticket touched. The others are earlier debt, shown without blocking.</summary>
 public record Finding(string Tool, string Rule, string File, int Line, string Message, bool InTicket);

@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>A file of the spec. Hash: what the user had in front of them, so as not to overwrite a newer version.</summary>
 public record SpecFile(string Path, string Text, string Hash, bool Editable);

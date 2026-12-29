@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>The risk of a scenario and how to test it. Probability and Impact from 1 to 3; their product, the score, is computed by the factory.</summary>
 public record PlanItem(string Requirement, string Scenario, int Probability, int Impact, string? Priority, string? Level, string? Why, string? Mitigation)

@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>Outcome: "passed", "failed" or "skipped".</summary>
 public record TestResult(string Name, string Outcome, double Seconds, string Message);

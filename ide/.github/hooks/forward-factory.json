@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "command": "sh .forward-factory/factory.sh hook-tool",
+        "windows": ".\\.forward-factory\\factory.cmd hook-tool",
+        "bash": "sh .forward-factory/factory.sh hook-tool",
+        "powershell": ".\\.forward-factory\\factory.cmd hook-tool",
+        "timeoutSec": 15
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "sh .forward-factory/factory.sh hook-stop",
+        "windows": ".\\.forward-factory\\factory.cmd hook-stop",
+        "bash": "sh .forward-factory/factory.sh hook-stop",
+        "powershell": ".\\.forward-factory\\factory.cmd hook-stop",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

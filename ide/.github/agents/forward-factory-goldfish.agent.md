@@ -1,5 +1,5 @@
 ---
-name: Dark Factory Goldfish
+name: Forward Factory Goldfish
 description: Reads a specification with no context, before the user approves it. Elephant-Goldfish Model.
 tools: ['read', 'search', 'readfile', 'code_search']
 ---

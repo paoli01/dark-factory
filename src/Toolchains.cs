@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>A language on this machine. Versions: those that can be targeted, most recent first. Problem: why it is not offered.</summary>
 public record Toolchain(string Id, string Found, string[] Versions, string? Problem);

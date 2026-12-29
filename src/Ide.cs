@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>
 /// IDE mode: the agent is the Copilot chat of VS Code or Visual Studio. The factory does not launch it, it acts as its judge.
@@ -120,7 +120,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (string.IsNullOrWhiteSpace(name)) throw new FactoryException("Write your name to sign.");
         var (ide, run) = await Reviewed(id, RunStatus.AwaitingProof);
         if (run.GreenTree != await ide.Tree()) throw new FactoryException("The code changed after this evidence was produced, so it cannot be signed. Send it back to the agent so that it runs the checks again.");
-        await ide.Sign(name.Trim(), "the Dark Factory page", condition);
+        await ide.Sign(name.Trim(), "the Forward Factory page", condition);
     }
 
     public static async Task ReturnFromPage(string id, string reason)
@@ -171,7 +171,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
 
     static async Task<string> Follow(FactoryRun run) => await Pages.Ticket(run.Id) is { } page
         ? $"\nFollow it live, give this link too: {page}"
-        : "\nThe Dark Factory page is closed. Tell the user: double-click `Dark Factory.cmd`, and the ticket shows up in the browser.";
+        : "\nThe Forward Factory page is closed. Tell the user: double-click `Forward Factory.cmd`, and the ticket shows up in the browser.";
 
     /// <summary>The box that tells the user what is expected of them. The factory writes it, the agent copies it.</summary>
     static string YourTurn(string step, params (string Label, string Text)[] lines) =>
@@ -184,7 +184,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var hidden = (await TestCases.Load(repo, await Config(run)))?.Cases.Count ?? 0;
         if (page is not null) { Pages.Show(run, "spec", page); store.Save(run); }
         return YourTurn("step 4 of 9, approve the spec",
-            ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, double-click `Dark Factory.cmd`" : $"[read the spec as a page]({page}), and correct it there if you like"),
+            ("To do", page is null ? $"read `openspec/changes/{run.Id}/`. To read it as a page, double-click `Forward Factory.cmd`" : $"[read the spec as a page]({page}), and correct it there if you like"),
             ("If it is right", page is null ? "reply \"I approve\"" : "click \"Approve\" on the page, or reply \"I approve\" here"),
             ("Customer acceptance tests", $"{TestCases.Covered(run)} in the spec, {hidden} hidden, replayed at the end" + (hidden == 0 ? ". You can add hidden ones on the page, before approving" : "")),
             ("If not", "say here what to change"),
@@ -214,7 +214,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var file = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName, "ticket.md");
         await File.WriteAllTextAsync(file, $"# {t.Title.Trim()}\n\n{t.Description.Trim()}\n");
         var options = (t.Kind switch { TicketKind.SafetyNet => " --safety-net", TicketKind.NewSoftware => " --new", _ => "" }) + (t.AllowTestChanges ? " --allow-test-changes" : "");
-        return $"Follow the instructions in .github/agents/dark-factory.agent.md and answer me in the language of the ticket. The ticket is already written in .factory/ticket.md, do not rewrite it. First tell me in a short list what you are about to add to the software, then run `factory start{options}` and write the spec.";
+        return $"Follow the instructions in .github/agents/forward-factory.agent.md and answer me in the language of the ticket. The ticket is already written in .factory/ticket.md, do not rewrite it. First tell me in a short list what you are about to add to the software, then run `factory start{options}` and write the spec.";
     }
 
     /// <summary>A finished ticket leaves the repo on its branch: the next one starts again from the original branch.</summary>
@@ -245,13 +245,13 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         File.Delete(file);
         if (c.AgentTurn) return Prompts.Clarify(c, true, null);
 
-        var most = int.TryParse(Environment.GetEnvironmentVariable("DARK_FACTORY_WAIT"), out var s) ? s : 180;
+        var most = int.TryParse(Environment.GetEnvironmentVariable("FORWARD_FACTORY_WAIT"), out var s) ? s : 180;
         var now = await Clarification.Wait(c.Id, TimeSpan.FromSeconds(most));
         if (now is null) return "The user discarded this idea. Stop here, there is nothing to do.";
         if (now.Done) return "The user is done refining, and the ticket is written in .factory/ticket.md.\nNext: " + now.Prompt;
         if (now.AgentTurn) return brought ? Prompts.ClarifyNext(now) : Prompts.Clarify(now, true, null);
         return "The user needs more time. Stop here and end your reply, do not run anything else: the page calls you back when they have answered."
-            + YourTurn("refine the idea", ("To do", $"{(now.Brief is null ? "answer the question" : "read the brief")} on the Dark Factory page, http://127.0.0.1:{Pages.Port}/?idea={now.Id}"));
+            + YourTurn("refine the idea", ("To do", $"{(now.Brief is null ? "answer the question" : "read the brief")} on the Forward Factory page, http://127.0.0.1:{Pages.Port}/?idea={now.Id}"));
     }
 
     async Task<string> Start(TicketKind kind, bool allowTestChanges)
@@ -268,7 +268,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (await Shell.GitOk(repo, "status", "--porcelain") is { Length: > 0 } dirty)
             throw new FactoryException($"The working tree has uncommitted changes. Ask the user to commit or stash them, then retry.\n{dirty}");
         await LeaveFinishedTicket();
-        if (Shell.OpenSpec() is null) throw new FactoryException("OpenSpec is not installed. Ask the user to run the Dark Factory installer.");
+        if (Shell.OpenSpec() is null) throw new FactoryException("OpenSpec is not installed. Ask the user to run the Forward Factory installer.");
         foreach (var f in new[] { "openspec/config.yaml", "factory.json" })
             if (!(await Shell.Git(repo, "cat-file", "-e", "HEAD:" + f)).Ok)
                 throw new FactoryException($"{f} is not committed. Ask the user to commit the files added by the installer, then retry.");
@@ -321,12 +321,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         // The agent has just revised the spec: the comments from the page are handled.
         File.Delete(Comments);
         // A repo prepared before this step does not have the reviewer.
-        if (!File.Exists(Path.Combine(repo, ".github", "agents", "dark-factory-goldfish.agent.md"))) return await AskApproval(run);
+        if (!File.Exists(Path.Combine(repo, ".github", "agents", "forward-factory-goldfish.agent.md"))) return await AskApproval(run);
         File.Delete(SpecReviewFile);
         run.Stage = Stage.SpecReview;
         run.Status = RunStatus.Running;
         store.Save(run);
-        return $"The spec is valid.\nNext: call the custom agent named exactly `Dark Factory Goldfish` as a sub-agent. Not `Dark Factory`, which is you. Give it only the change name, `{run.Id}`: no summary, no context. It only reads files and needs no command. If this chat cannot call it, ask the user to open a new chat, pick `Dark Factory Goldfish`, type the change name and paste the answer here. Save its full answer, unedited, to .factory/spec-review.md, then run `factory spec-review`.";
+        return $"The spec is valid.\nNext: call the custom agent named exactly `Forward Factory Goldfish` as a sub-agent. Not `Forward Factory`, which is you. Give it only the change name, `{run.Id}`: no summary, no context. It only reads files and needs no command. If this chat cannot call it, ask the user to open a new chat, pick `Forward Factory Goldfish`, type the change name and paste the answer here. Save its full answer, unedited, to .factory/spec-review.md, then run `factory spec-review`.";
     }
 
     string SpecReviewFile => Path.Combine(repo, ".factory", "spec-review.md");
@@ -334,7 +334,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     async Task<string> ReadSpecReview()
     {
         var run = await Need(Stage.SpecReview);
-        var review = File.Exists(SpecReviewFile) ? await File.ReadAllTextAsync(SpecReviewFile) : throw new FactoryException("No spec review yet. Call the `Dark Factory Goldfish` agent and save its answer to .factory/spec-review.md.");
+        var review = File.Exists(SpecReviewFile) ? await File.ReadAllTextAsync(SpecReviewFile) : throw new FactoryException("No spec review yet. Call the `Forward Factory Goldfish` agent and save its answer to .factory/spec-review.md.");
         if (Pipeline.Ready(review) is not { } ready) throw new FactoryException("The answer has no `VERDICT: READY` or `VERDICT: GAPS` line. Call the agent again.");
         run.SpecReview = Agent.Tail(review, 4000);
         run.SpecReviews++;
@@ -424,7 +424,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         + (run.Kind == TicketKind.NewSoftware && run.Iterations.Count == 0 ? "The software is new: there is no code of its own to analyse, only the starting skeleton. " : "In the code, read only what the spec touches. ")
         + (run.AllowTestChanges ? "Existing tests may change only where the spec changes the behaviour they check. " : "Existing tests are locked: never change or delete them. If the approved spec contradicts one of them, do not look for a way around and do not check again: name the test, ask the user whether it may change, end your reply, and run `factory allow-tests` only after their yes. ") + "Everything under `openspec/` except tasks.md is locked. Then implement it with one test per scenario in new test files, tick tasks.md. Put many inputs of the same kind in one data-driven test (Theory, test.each, parametrize). Do not replay the cases by hand in the terminal, one command each: the tests do it in one go. Then run `factory check`: it runs the build, the tests and every gate, and lists every problem at once.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Prompts.Limits + "\nA separate review comes next. Check your own work against its criteria before `factory check`, a rejection costs a whole round:\n" + Prompts.Reasons + "\n" + "\n" + Trace.Format;
 
-    static string ReviewStep(FactoryRun run) => $"Next: call the custom agent named exactly `Dark Factory Review` as a sub-agent for `{run.Id}`. Not `Dark Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`." + (run.ReviewedTree is null ? "" : " Give it this message too, word for word:" + Prompts.Again);
+    static string ReviewStep(FactoryRun run) => $"Next: call the custom agent named exactly `Forward Factory Review` as a sub-agent for `{run.Id}`. Not `Forward Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`." + (run.ReviewedTree is null ? "" : " Give it this message too, word for word:" + Prompts.Again);
 
     async Task<string> Check()
     {
@@ -517,7 +517,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (run.GreenTree is null || run.GreenTree != await Tree())
             throw new FactoryException("The code changed since the last green check, or was never green. Run `factory check`.");
         var file = Path.Combine(repo, ".factory", "review.md");
-        var review = File.Exists(file) ? await File.ReadAllTextAsync(file) : throw new FactoryException("No review yet. Call the `Dark Factory Review` agent and save its answer to .factory/review.md.");
+        var review = File.Exists(file) ? await File.ReadAllTextAsync(file) : throw new FactoryException("No review yet. Call the `Forward Factory Review` agent and save its answer to .factory/review.md.");
         if (Pipeline.Verdict(review) != "PASS") throw new FactoryException("The review did not end with VERDICT: PASS. Fix the findings, run `factory check`, then ask for a new review.");
         run.ReviewSummary = Agent.Tail(review, 4000);
         run.Stage = Stage.Sign;
@@ -577,7 +577,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Shell.GitOk(repo, "add", "-A");
         await Pipeline.CommitIndex(run, repo, $"feat: {run.Title}");
         Close(run, RunStatus.Ready);
-        var report = $".dark-factory/history/{run.Id}/{Report.FileName}";
+        var report = $".forward-factory/history/{run.Id}/{Report.FileName}";
         return $"Done. Branch {run.Branch} is committed locally, nothing was pushed.{Try()}{(archive.Ok ? "" : "\nThe OpenSpec change could not be archived: tell the user to do it before merging.")}\nNext: ask the user to read the diff against {run.Target} and open the pull request themselves."
             + YourTurn("step 9 of 9, open the pull request", ("Read the code", $"the diff of `{run.Branch}` against `{run.Target}`, which was not modified"), ("If it is right", $"it is for you to push: `git push -u origin {run.Branch}`, then open a pull request to `{run.Target}`. Nothing was pushed"),
                 ("Evidence", $"the signed report is in the branch: `{report}`"), ("If not", "open a new ticket with what to change"));
@@ -630,10 +630,10 @@ public class Ide(Store store, Pipeline pipeline, string repo)
             (RunStatus.Failed or RunStatus.Stopped, _) => "ask the user. They can run `factory resume`.",
             (_, Stage.Spec) when File.Exists(Comments) => $"the user left comments on the spec in .factory/spec-comments.md. Read them and the files of `openspec/changes/{run.Id}/`, nothing else. Apply them, then run `factory spec`.",
             (_, Stage.Spec) => $"write the OpenSpec change named exactly `{run.Id}` with .factory/spec-guide.md, then run `factory spec`.",
-            (_, Stage.SpecReview) => $"call the custom agent named exactly `Dark Factory Goldfish` as a sub-agent, not `Dark Factory`, with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
+            (_, Stage.SpecReview) => $"call the custom agent named exactly `Forward Factory Goldfish` as a sub-agent, not `Forward Factory`, with only the change name, `{run.Id}`, save its answer to .factory/spec-review.md, then run `factory spec-review`.",
             (_, Stage.Approve) when File.Exists(Comments) => "the user left comments on the spec in .factory/spec-comments.md. Apply them to the spec, then run `factory spec`.",
             (_, Stage.Approve) => "stop and wait for the user's approval, then run `factory approve`. Change nothing in the spec meanwhile." + await SpecTurn(run),
-            (_, Stage.Review) => "call the custom agent named exactly `Dark Factory Review` as a sub-agent, not `Dark Factory`, save its answer to .factory/review.md, then run `factory finish`.",
+            (_, Stage.Review) => "call the custom agent named exactly `Forward Factory Review` as a sub-agent, not `Forward Factory`, save its answer to .factory/review.md, then run `factory finish`.",
             (_, Stage.Sign) => "wait for the user: `factory sign` if they sign the evidence, `factory return <their remark>` if they refuse it." + await ProofTurn(run),
             // After a refusal the last check is still the green one: a red one is more recent than the remark.
             _ when LastRed(run) is { } red => red,
@@ -676,22 +676,22 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("command", out var c) || c.ValueKind != JsonValueKind.String) return "{}";
         var command = c.GetString()!;
         if (OnFactoryBranch() && Regex.IsMatch(command, @"holdouts|hidden-results|/api/(review|cases)"))
-            return Decide("deny", "Dark Factory: the hidden acceptance tests of the user stay hidden.");
+            return Decide("deny", "Forward Factory: the hidden acceptance tests of the user stay hidden.");
         if (OnFactoryBranch() && Writes.IsMatch(command))
-            return Decide("deny", "Dark Factory: create and edit files with your file editor, not from the terminal, where the user has to confirm each time. Then run the command alone.");
+            return Decide("deny", "Forward Factory: create and edit files with your file editor, not from the terminal, where the user has to confirm each time. Then run the command alone.");
         if (OnFactoryBranch() && ByHand.IsMatch(command) && Activity.Count(Folder(), "Runs ", ByHand, "▶ sensor") > MaxByHand)
-            return Decide("deny", $"Dark Factory: {MaxByHand} runs by hand since the last check, that is enough. Put the remaining cases in one data-driven test (Theory, test.each, parametrize), then run `factory check`.");
+            return Decide("deny", $"Forward Factory: {MaxByHand} runs by hand since the last check, that is enough. Put the remaining cases in one data-driven test (Theory, test.each, parametrize), then run `factory check`.");
         if (Regex.IsMatch(command, @"factory\.(cmd|sh)\S*\s+(approve|resume|sign|allow-tests)\b"))
-            return Decide("ask", "Dark Factory: this command is yours. Accept only if you have read the spec or the evidence, if you want to restart a stopped ticket, or if existing tests may change.");
+            return Decide("ask", "Forward Factory: this command is yours. Accept only if you have read the spec or the evidence, if you want to restart a stopped ticket, or if existing tests may change.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())
-            return Decide("deny", "Dark Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
-        return Harmless(command) ? Decide("allow", "Dark Factory: this command reads, builds, runs or checks the software. It does not modify it.") : "{}";
+            return Decide("deny", "Forward Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
+        return Harmless(command) ? Decide("allow", "Forward Factory: this command reads, builds, runs or checks the software. It does not modify it.") : "{}";
     }
 
     // Quoted text is inert, except what a shell still reads in double quotes. An escaped quote is not understood: the user is asked.
     static readonly Regex Quoted = new(@"""[^""$`\r\n]*(?<!\\)""|'[^'\r\n]*'");
     /// <summary>The factory: every step that leaves the code and the branch alone. Not `start`, which creates the branch, nor what the user decides.</summary>
-    static readonly Regex OwnStep = new(@"^(?:(?:&\s*)?(?:\.[\\/])?\.dark-factory[\\/]factory\.cmd|sh\s+(?:\./)?\.dark-factory/factory\.sh)\s+(?:start(?:\s+--(?:new|safety-net|allow-test-changes))*|clarify|spec|spec-review|status|check|finish)$");
+    static readonly Regex OwnStep = new(@"^(?:(?:&\s*)?(?:\.[\\/])?\.forward-factory[\\/]factory\.cmd|sh\s+(?:\./)?\.forward-factory/factory\.sh)\s+(?:start(?:\s+--(?:new|safety-net|allow-test-changes))*|clarify|spec|spec-review|status|check|finish)$");
     /// <summary>Build, test and run, for the languages of the factory. No package installation, no inline code, no publishing.</summary>
     static readonly Regex Runs = new(@"^(?:&\s*)?(?:dotnet\s+(?:run|test|build)|dotnet\s+[\w./\\-]+\.dll|(?:\.[\\/])?[\w./\\-]*(?:bin|dist|target)[\\/][\w./\\-]+|npm\s+(?:test|run\s+(?:test|build|lint))|node\s+(?:--(?:test|no-warnings|experimental-strip-types)\s+)*(?:--test|[\w./\\-]+\.[cm]?[jt]s)|(?:python3?|py)\s+-m\s+(?:pytest|unittest)|pytest|go\s+(?:run|test|build|vet)|cargo\s+(?:run|test|build|check)|mvn\s+(?:-q\s+|-B\s+)*(?:test|verify|compile))(?=\s|$)");
     /// <summary>Reading only, in the folder of the project. Not the options that run a program or write a file.</summary>
@@ -737,7 +737,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (!known) return false;
         if (!own) return OnFactoryBranch();
         // The launcher must be the committed one: rewritten by the agent, it could run anything under this name.
-        string[] files = [".dark-factory/factory.cmd", ".dark-factory/factory.sh"];
+        string[] files = [".forward-factory/factory.cmd", ".forward-factory/factory.sh"];
         return files.All(f => Shell.Git(here, "cat-file", "-e", "HEAD:" + f).GetAwaiter().GetResult().Ok)
             && Shell.Git(here, ["status", "--porcelain", "--", .. files]).GetAwaiter().GetResult() is { Ok: true } r && r.Output.Trim() == "";
     }

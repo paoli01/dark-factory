@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>
 /// The test report: matrix of requirement, design, code and tests, then the evidence and what it takes to test by hand.
@@ -49,15 +49,15 @@ public static class Report
     {
         var repo = store.Worktree(run);
         var file = Path.Combine(repo, ".factory", "trace.json");
-        var (trace, problem) = await DarkFactory.Trace.Load(file);
+        var (trace, problem) = await ForwardFactory.Trace.Load(file);
         if (trace is not null) File.Copy(file, TraceOf(store, run), true); else File.Delete(TraceOf(store, run));
-        return DarkFactory.Trace.Verify([.. DarkFactory.Trace.Scenarios(pipeline.SpecFolder(run)).Where(s => run.WaiverOf(s.Name) is null)], trace, problem, complete == false ? [] : await Tests(store, run), repo, complete is not null);
+        return ForwardFactory.Trace.Verify([.. ForwardFactory.Trace.Scenarios(pipeline.SpecFolder(run)).Where(s => run.WaiverOf(s.Name) is null)], trace, problem, complete == false ? [] : await Tests(store, run), repo, complete is not null);
     }
 
     /// <summary>The commands to try the software, as the agent gives them.</summary>
     public static async Task<List<string>> TryIt(Store store, FactoryRun run)
     {
-        var (t, _) = await DarkFactory.Trace.Load(TraceOf(store, run));
+        var (t, _) = await ForwardFactory.Trace.Load(TraceOf(store, run));
         return [.. t?.Setup ?? [], .. string.IsNullOrWhiteSpace(t?.Start) ? (t?.Scenarios?.Select(s => s.Manual).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) is { } m ? new[] { m } : []) : [t.Start]];
     }
 
@@ -86,8 +86,8 @@ public static class Report
     public static async Task Write(Store store, Pipeline pipeline, FactoryRun run, string? copyTo = null)
     {
         var tests = await Tests(store, run);
-        var spec = DarkFactory.Trace.Scenarios(pipeline.SpecFolder(run));
-        var (trace, _) = await DarkFactory.Trace.Load(TraceOf(store, run));
+        var spec = ForwardFactory.Trace.Scenarios(pipeline.SpecFolder(run));
+        var (trace, _) = await ForwardFactory.Trace.Load(TraceOf(store, run));
         var last = run.Iterations.LastOrDefault();
         var testsRan = last?.Checks.Any(c => c.Name.StartsWith("traceability")) == true;
         var repo = store.Worktree(run);
@@ -95,8 +95,8 @@ public static class Report
         var reqs = spec.GroupBy(s => s.Requirement).ToList();
         var rows = reqs.SelectMany((g, r) => g.Select((s, n) =>
         {
-            var item = DarkFactory.Trace.For(trace, s);
-            var cited = (item?.Tests ?? []).Select(t => (Name: t, Runs: DarkFactory.Trace.Matching(t, tests))).ToList();
+            var item = ForwardFactory.Trace.For(trace, s);
+            var cited = (item?.Tests ?? []).Select(t => (Name: t, Runs: ForwardFactory.Trace.Matching(t, tests))).ToList();
             var runs = cited.SelectMany(c => c.Runs).ToList();
             var status = runs.Any(t => t.Outcome == "failed") ? "failed" : cited.Count == 0 ? "missing"
                 : tests.Count == 0 ? (testsRan ? "unverified" : "missing") : cited.Any(c => c.Runs.Count == 0) ? "missing" : runs.Any(t => t.Outcome == "skipped") ? "skipped" : "passed";

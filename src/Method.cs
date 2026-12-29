@@ -1,4 +1,4 @@
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>State: "done", "now", "red", "todo" or "off" (this step does not exist for this ticket).</summary>
 public record MethodStep(string Name, string Who, string How, string Proof, string State);

@@ -1,6 +1,6 @@
 using System.IO.Enumeration;
 
-namespace DarkFactory;
+namespace ForwardFactory;
 
 /// <summary>Color: "green" (free), "yellow" (only with a golden master), "red" (off limits to the agent). The first matching rule wins.</summary>
 public record Zone(string Path, string Color, string? Golden = null);
