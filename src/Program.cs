@@ -171,8 +171,9 @@ app.MapPost("/api/review/{id}/return", async (string id, Feedback c) =>
 // The customer acceptance tests: what the user typed is read back to them before anything starts.
 app.MapPost("/api/cases/check", (CasesRequest r) =>
 {
-    var set = TestCases.Read(r);
-    return Results.Json(new { cover = set.Cover.Select(c => c.Name), hidden = set.Hidden.Select(c => new { c.Name, c.Expected, c.Exit, c.Rule }), set.Problems, set.Ignored }, Json.Options);
+    // The page gives no repo for software that does not exist yet.
+    var set = TestCases.Read(r, r.Repo is null);
+    return Results.Json(new { cover = set.Cover.Select(c => c.Name), hidden = set.Hidden.Select(c => new { c.Name, c.Expected, c.Exit, c.Rule }), set.Problems, set.Ignored, set.Skipped }, Json.Options);
 });
 app.MapGet("/api/cases", async (string? template, string? name, string? repo) =>
 {

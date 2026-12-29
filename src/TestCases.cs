@@ -9,8 +9,8 @@ namespace DarkFactory;
 public record CasesRequest(string? Repo, string? Cover, string? Hidden, string? Folder, string? Command, bool Clear = false, List<CaseFile>? Files = null);
 /// <summary>An attached message. Shown: given to the agent, otherwise hidden. Expect: "accepted", "rejected", "answer" (exactly Answer) or "today" (recorded from the current software).</summary>
 public record CaseFile(string Name, string Content, bool Shown, string Expect, string? Answer);
-/// <summary>Cover: scenarios given to the agent, name and text. Hidden: kept for the final check. Ignored: files of the folder that are neither.</summary>
-public record CaseSet(List<(string Name, string Text)> Cover, List<HoldoutCase> Hidden, List<string> Problems, int Ignored);
+/// <summary>Cover: scenarios given to the agent, name and text. Hidden: kept for the final check. Ignored: files of the folder that are neither. Skipped: lines typed among the hidden tests that are not tests.</summary>
+public record CaseSet(List<(string Name, string Text)> Cover, List<HoldoutCase> Hidden, List<string> Problems, int Ignored, List<string> Skipped);
 /// <summary>The hidden cases of a repo, stored outside it.</summary>
 public record HiddenCases(string Command, List<HoldoutCase> Cases);
 public record CaseResult(string Name, string Args, bool Ok, string Expected, string Actual);
@@ -31,7 +31,43 @@ public static class TestCases
     static readonly Regex Exit = new(@"\s*\(exit (-?\d+)\)\s*$", I);
     static readonly Regex In = new(@"^(?<name>.+)\.in(?<ext>\.[^.]+)?$", I);
 
+    static readonly Regex InputLine = new(@"^\W*(?:Test )?(?:Inputs?|Entr[ée]es?)(?: data| value)?\W*?:\**\s*(?<v>.*)$", I);
+    static readonly Regex ExpectedLine = new(@"^\W*(?:Expected|Attendu|R[ée]sultat attendu)(?: results?| outputs?)?\W*?:\**\s*(?<v>.*)$", I);
+
     // ---------- reading ----------
+
+    /// <summary>
+    /// The way test sheets are often written: a name, then "Input: …" and "Expected: …", each on its line. Others: the lines that belong to no test,
+    /// an input without its expected result included.
+    /// </summary>
+    static (List<(string Name, string Input, string Expected)> Tests, List<string> Others) Sheet(string text)
+    {
+        List<(string Name, string Input, string Expected)> tests = [];
+        List<string> rest = [];
+        string? input = null, inputLine = null, title = null;
+        void Drop() { if (inputLine is not null) rest.Add(inputLine); input = inputLine = null; }
+        foreach (var line in text.Split('\n').Select(l => l.Trim()).Where(l => l != ""))
+        {
+            if (InputLine.Match(line) is { Success: true } i) { Drop(); (input, inputLine) = (i.Groups["v"].Value.Trim(), line); }
+            else if (input is not null && ExpectedLine.Match(line) is { Success: true } e)
+            {
+                // The line just above the input names the test.
+                if (title is not null) rest.RemoveAt(rest.LastIndexOf(title));
+                var name = (title ?? input).Trim('#', '*', '-', ':', ' ');
+                if (name == "") name = "empty input";
+                var same = tests.Count(t => t.Name == name || t.Name.StartsWith(name + " (")) + 1;
+                tests.Add((same == 1 ? name : $"{name} ({same})", input, e.Groups["v"].Value.Trim()));
+                input = inputLine = title = null;
+            }
+            else { Drop(); rest.Add(title = line); }
+        }
+        Drop();
+        return (tests, rest);
+    }
+
+    /// <summary>One value, one argument: "FR14 2004" must not become two.</summary>
+    static string Argument(string value) => value == "" || Regex.IsMatch(value, @"^[(<\[]?(empty|vide|empty string|blank)[)>\]]?$", I) ? "\"\""
+        : Regex.IsMatch(value, "^\"[^\"]*\"$") || Regex.IsMatch(value, @"^[\w./:,+=@-]+$") ? value : $"\"{(OperatingSystem.IsWindows() ? value.Replace("\"", "\\\"") : Regex.Replace(value, @"[\\""$`]", @"\$&"))}\"";
 
     /// <summary>Gherkin. A scenario tagged @golden is hidden: its Examples table gives the arguments and the expected output.</summary>
     static void Gherkin(string text, string from, CaseSet set)
@@ -78,18 +114,41 @@ public static class TestCases
             set.Hidden.Add(new($"{name} {i}", Cell(rows[i], args), input < 0 ? null : Cell(rows[i], input), Cell(rows[i], expected), int.TryParse(Cell(rows[i], exit), out var code) ? code : null));
     }
 
-    /// <summary>One case per line: arguments => expected output (exit 1). Without "=>", the output is recorded from the current software.</summary>
-    static void Lines(string text, CaseSet set)
+    /// <summary>
+    /// One case per line: arguments => expected output (exit 1). Without "=>", the output is recorded from the current software.
+    /// fresh: there is no software to record, so such a line is a title or an explanation pasted with the tests. It is left out, and said.
+    /// </summary>
+    static void Lines(string text, CaseSet set, bool fresh, bool byFile)
     {
+        if (text.Split('\n').Any(l => !Examples.IsMatch(l) && Scenario.IsMatch(l)))
+        {
+            set.Problems.Add("The hidden tests are written as scenarios (Given, When, Then): the factory cannot run a sentence. Move them to \"Tests the agent must cover\", or write them with their values, " + Format);
+            return;
+        }
+        var before = set.Hidden.Count;
+        var (sheet, rest) = Sheet(text);
+        foreach (var t in sheet)
+        {
+            int? exit = Exit.Match(t.Expected) is { Success: true } x ? int.Parse(x.Groups[1].Value) : null;
+            var output = Exit.Replace(t.Expected, "").Replace("\\n", "\n");
+            set.Hidden.Add(byFile ? new(t.Name, "", t.Input, output, exit) : new(t.Name, Argument(t.Input), null, output, exit));
+        }
+        // A sheet has titles and explanations: only what is written as a test counts, on existing software too.
+        foreach (var alone in rest.Where(l => InputLine.IsMatch(l))) set.Problems.Add($"\"{alone}\": the expected result is missing. Write \"Expected: …\" on the next line.");
+        if (sheet.Count > 0) { fresh = true; text = string.Join('\n', rest); }
         foreach (var line in text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')))
         {
             var cut = Regex.Match(line, @"^(?<args>.*?)\s*=>\s*(?<out>.*)$");
+            if (fresh && !cut.Success) { set.Skipped.Add(line); continue; }
             var args = cut.Success ? cut.Groups["args"].Value : line;
             var output = cut.Success ? cut.Groups["out"].Value : null;
             int? code = output is not null && Exit.Match(output) is { Success: true } e ? int.Parse(e.Groups[1].Value) : null;
             set.Hidden.Add(new(args == "" ? "no argument" : args, args, null, output is null ? null! : Exit.Replace(output, "").Replace("\\n", "\n"), code));
         }
+        if (set.Hidden.Count == before && set.Skipped.Count > 0) set.Problems.Add("No hidden test could be read in this text. Write them with their values, " + Format);
     }
+
+    const string Format = "one per line: \"FR00 1234\" => INVALID, or on two lines: Input: FR00 1234, then Expected: INVALID. Hidden tests are optional.";
 
     /// <summary>A folder of test preparation: .feature files, and pairs such as payment.in.xml / payment.out.xml.</summary>
     static void Folder(string folder, string? repo, CaseSet set, ref int ignored)
@@ -151,12 +210,18 @@ public static class TestCases
 
     static bool Inside(string path, string repo) => (Path.GetFullPath(path) + Path.DirectorySeparatorChar).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    public static CaseSet Read(CasesRequest r)
+    public static CaseSet Read(CasesRequest r, bool fresh = false)
     {
-        var set = new CaseSet([], [], [], 0);
+        var set = new CaseSet([], [], [], 0, []);
         var ignored = 0;
-        if (!string.IsNullOrWhiteSpace(r.Cover)) Gherkin(r.Cover, "the tests to cover", set);
-        if (!string.IsNullOrWhiteSpace(r.Hidden)) Lines(r.Hidden, set);
+        if (!string.IsNullOrWhiteSpace(r.Cover)) 
+        {
+            Gherkin(r.Cover, "the tests to cover", set);
+            // A test sheet without Gherkin: each test becomes a scenario, which the factory can follow.
+            if (set.Cover.Count == 0)
+                set.Cover.AddRange(Sheet(r.Cover).Tests.Select(t => (t.Name, $"Scenario: {t.Name}\n  When the software receives `{t.Input}`\n  Then it answers `{t.Expected}`")));
+        }
+        if (!string.IsNullOrWhiteSpace(r.Hidden)) Lines(r.Hidden, set, fresh, r.Command?.Contains("{file}") == true);
         if (r.Files is { Count: > 0 }) Attached(r.Files, set);
         if (r.Folder?.Trim().Trim('"') is { Length: > 0 } folder) Folder(folder, r.Repo, set, ref ignored);
         foreach (var twice in set.Cover.GroupBy(c => Key(c.Name)).Where(g => g.Count() > 1)) set.Problems.Add($"Two tests to cover have the same name: \"{twice.First().Name}\".");
@@ -172,7 +237,7 @@ public static class TestCases
     {
         if (r is null) return description;
         var set = Read(r);
-        var free = !string.IsNullOrWhiteSpace(r.Cover) && !r.Cover.Split('\n').Any(l => Scenario.IsMatch(l)) ? r.Cover.Trim() : "";
+        var free = !string.IsNullOrWhiteSpace(r.Cover) && !r.Cover.Split('\n').Any(l => Scenario.IsMatch(l)) ? Sheet(r.Cover) is { Tests.Count: > 0 } sheet ? string.Join('\n', sheet.Others) : r.Cover.Trim() : "";
         var all = string.Join("\n\n", new[] { free }.Concat(set.Cover.Select(c => c.Text)).Where(t => t != ""));
         // The hidden tests are secret, the way they start the software is not: without it the agent could build another interface.
         var run = set.Hidden.Count == 0 || string.IsNullOrWhiteSpace(r.Command) ? "" : $"\n\n## How the software is run\n\n`{r.Command.Trim()}`, from the root of the repository. "
@@ -224,7 +289,7 @@ public static class TestCases
     /// <summary>Checks what was typed, records what the current software answers where no result is given, and stores the cases. fresh: the software does not exist yet.</summary>
     public static async Task Save(string repo, CasesRequest r, bool fresh)
     {
-        var set = Read(r with { Repo = repo });
+        var set = Read(r with { Repo = repo }, fresh);
         if (set.Problems.Count > 0) throw new FactoryException(string.Join('\n', set.Problems));
         var file = FileOf(repo);
         // The messages shown to the agent belong to one ticket.

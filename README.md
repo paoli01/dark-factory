@@ -188,7 +188,7 @@ You or your business analyst already prepared test cases? The "Customer acceptan
 | **To cover** | The agent | Each one must become a scenario of the spec, with the same name, then a passing test. A forgotten one blocks the spec. |
 | **Hidden** (Golden Master) | You only | Replayed after every green check. The agent only learns how many fail: it cannot code just for them. The page shows you the detail. |
 
-- **Typed**: the tests to cover in Gherkin (BDD), in English or French; the hidden ones one per line, `arguments => expected output (exit 1)`.
+- **Typed**: the tests to cover in Gherkin (BDD), in English or French; the hidden ones one per line, `arguments => expected output (exit 1)`. Both also read a test sheet: the name of the test, then `Input: …` and `Expected: …`, each on its line. Titles and explanations around the tests are left out, and the page lists them.
 - **Attached files**, for whole messages, such as a new version of a message type. For each one: shown to the agent or hidden, and what is expected: accepted, rejected, an exact answer, or the same answer as today.
 - **A folder** of test preparation, outside the software: every `.feature` file, a scenario tagged `@golden` staying hidden (its `Examples` table needs the columns `arguments` or `input`, and `expected`); pairs `payment1.in.xml` and `payment1.out.xml`; messages in `accepted/` and `rejected/`.
 
