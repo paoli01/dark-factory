@@ -38,6 +38,9 @@ public static class Method
 
         return [
             new("Ticket", "You", "The need, in free text", run.Title, "done"),
+            run.Clarified is { } idea && idea.StartsWith("done")
+                ? new("Clarification", "You and the agent", "BMAD product brief: one question at a time, then a brief. Each proposal of the agent is accepted or refused", idea, "done")
+                : new("Clarification", "You and the agent", "BMAD product brief: one question at a time, then a brief", run.Clarified is not null ? "Ignored by the user" : "Not offered for this ticket", "off"),
             new("Baseline", "The factory", "Checks run before any change", run.Kind == TicketKind.NewSoftware ? "New project: a red baseline is accepted" : "The baseline must be green, otherwise the ticket does not open", run.Stage == Stage.Prepare ? "now" : "done"),
             run.Kind == TicketKind.NewSoftware
                 ? new("Framing", agent, "Lightweight BMAD: need, scope, principles, risks", "brief.md, reviewed with the spec", run.Stage == Stage.Prepare ? "todo" : run.Stage == Stage.Spec ? "now" : "done")

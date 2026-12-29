@@ -95,6 +95,49 @@ public static class Prompts
         Then derive the spec from the brief.
         """;
 
+    /// <summary>First message to the IDE chat, sent through a command line: no character that has a meaning there.</summary>
+    public const string ClarifyChat = "I have an idea to refine before the ticket, so there is no ticket yet. Run the factory clarify command yourself in the terminal and do exactly what it prints, nothing else. It waits for my answers, which I give on the Dark Factory page. Let it run.";
+
+    /// <summary>
+    /// The idea refined before the ticket, with the product brief of BMAD. Its scripts need uv and a setup that a repo may not have:
+    /// the method is applied, the factory holds the conversation.
+    /// </summary>
+    public static string Clarify(Clarification c, bool ide, string? problem) => $$"""
+        The user has an idea for {{(c.Ticket.Intent == "new" ? "software that does not exist yet" : "a change in this software")}}. Refine it with them before the ticket is written. You do not write the spec, and you change no file of the project.
+
+        Method: the product brief of BMAD (Mary, the business analyst). If it exists, read once `.agents/skills/bmod-method/doc-templates/template-brief.md`: its stance, and what "done" means for each section.
+        Do not run a BMAD script, do not load another skill, do not play a persona.
+        {{(c.Ticket.Intent == "new" ? "The project is an empty skeleton: do not explore it." : "Read first the code, and the requirements in `openspec/specs/`, that the idea touches, and nothing else. Never ask what they already answer.")}}
+
+        - Narrow, do not brainstorm: the smallest version that meets the need. Never widen the idea.
+        - One question at a time: the one whose answer changes the result the most. Skip what is already clear.
+        - A question is one short sentence that a business person understands, with 2 to 4 concrete options when that helps them answer.
+        - One of your questions is a pre-mortem, unless the idea is trivial: this is delivered and the acceptance testing fails, why?
+        - {{(c.Left == 0 ? "No question left: write the brief now." : $"At most {c.Left} more question(s). Fewer is better: as soon as nothing important is open, write the brief.")}}
+        - The brief is short, 5 to 15 lines in all: the need, who it is for, what is in scope, what is out of scope, the limits and error cases, how to see that it works. Leave out a section that has nothing to say.
+        - Each line of the brief says where it comes from: "user" with their exact words, or "added" for your own proposal. The user accepts your proposals one by one: never present your idea as theirs.
+        - Use the language of the idea, for the section names too.
+
+        <idea title="{{c.Ticket.Title}}">
+        {{c.Ticket.Description}}{{c.Tail}}
+        </idea>
+        {{(c.Turns.Count == 0 ? "" : $"\n<conversation>\n{string.Join('\n', c.Turns.Select(t => $"Question: {t.Question}\nAnswer: {(t.Answer == "" ? "(the user did not answer)" : t.Answer)}"))}\n</conversation>\n")}}
+        {{(ide ? ClarifyWrite : "Answer with this JSON object only, without anything around it.")}} Either a question:
+        { "question": "…", "why": "what the answer changes, in one short sentence", "options": ["…", "…"] }
+        or the brief:
+        { "brief": [
+          { "section": "Need", "text": "one sentence", "source": "user", "quote": "the exact words of the user" },
+          { "section": "Out of scope", "text": "one sentence", "source": "added", "why": "why you propose it, in one short sentence" }
+        ] }
+        {{(problem is null ? "" : $"\nYour previous answer was refused:\n{problem}\n")}}
+        """;
+
+    const string ClarifyWrite = "Write one JSON object to `.factory/clarify-reply.json`, then run `factory clarify` again, yourself, in the terminal. It gives it to the user, waits for their answer and prints what to do next: let it run, it can take minutes. Write nothing in the chat.";
+
+    /// <summary>The same chat goes on: it already has the instructions.</summary>
+    public static string ClarifyNext(Clarification c) => $"The user {(c.Turns[^1].Answer == "" ? "did not answer this question" : $"answered: {c.Turns[^1].Answer}")}\n"
+        + (c.Left == 0 ? "No question left: write the brief" : $"At most {c.Left} more question(s). Write the next one, or the brief if nothing important is open") + ", in the same format, to `.factory/clarify-reply.json`. Then run `factory clarify` again.";
+
     public const string Gaps = "The spec is valid, but a reader without context found gaps. Close each Blocker and Major in the spec files. When the ticket does not say, choose the simplest answer and record it under \"Assumptions\". Do not widen the scope.\n";
 
     /// <summary>Spec review by an agent that knows only the document (Google's EGM).</summary>

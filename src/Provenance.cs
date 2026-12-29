@@ -26,7 +26,7 @@ public static class Provenance
         """;
 
     /// <summary>A model rarely copies quotation marks, spaces and Markdown exactly: words and punctuation are compared.</summary>
-    static string Norm(string s) => Regex.Replace(Regex.Replace(Regex.Replace(s.Replace('’', '\''), @"[*_`""«»“”]", " "), @"\s+", " "), @" (?=[,.;:!?)])", "").Trim().ToLowerInvariant();
+    public static string Norm(string s) => Regex.Replace(Regex.Replace(Regex.Replace(s.Replace('’', '\''), @"[*_`""«»“”]", " "), @"\s+", " "), @" (?=[,.;:!?)])", "").Trim().ToLowerInvariant();
     static bool Same(Origin o, SpecScenario s) => Norm(o.Scenario ?? "") == Norm(s.Name) && Norm(o.Requirement ?? "") == Norm(s.Requirement);
 
     public static Origin? Of(List<Origin> all, SpecScenario s) => all.FirstOrDefault(o => Same(o, s));
@@ -48,7 +48,7 @@ public static class Provenance
         if (spec.Count == 0) return null;
         if (!File.Exists(Path.Combine(folder, FileName))) return "The origin of the scenarios is missing.\n" + Format(run.Id);
         var all = Read(folder);
-        var words = Norm(run.Description + "\n" + run.UserRemarks);
+        var words = Norm(Clarification.UserWords(run.Description) + "\n" + run.UserRemarks);
         List<string> bad = [];
         foreach (var s in spec)
         {

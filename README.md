@@ -6,7 +6,11 @@ A local software factory driven by the agent you already have: GitHub Copilot, C
 
 ```mermaid
 flowchart LR
-    T[Ticket] --> E{Existing code?}
+    I[Idea] --> R{Refine it?}
+    R -->|yes| Q[Questions, then a brief<br/>BMAD]
+    R -->|ignore| T[Ticket]
+    Q --> T
+    T --> E{Existing code?}
     E -->|new| B[Framing<br/>lightweight BMAD]
     E -->|existing| Z[Green baseline<br/>zones]
     B --> S[OpenSpec spec]
@@ -163,6 +167,17 @@ They run in order on every check. A red sends the agent back to the code.
 | Hidden acceptance tests | A real case of the customer, unknown to the agent, whose result is not the expected one (Golden Master). Inactive when none is given. |
 
 **Security.** For .NET: the Roslyn security rules, Sonar's if the project references `SonarAnalyzer.CSharp`, and `dotnet list package --vulnerable`. For npm: `npm audit`. For other languages: Semgrep, if it is installed and the repo has a `.semgrep.yml`. Secrets are searched everywhere. What could not be verified is written "not verified" in the report: this is the case of a corporate package source that does not publish known vulnerabilities. Debt older than the ticket is shown without blocking. This does not replace the SonarQube Quality Gate in CI/CD.
+
+## Refining the idea
+
+When you submit a ticket, the page asks whether to refine the idea first. "Refine the idea" is put forward; "Ignore" starts the ticket as it is. A safety net ticket is not asked.
+
+The agent asks one question at a time, five at most, on the page. One of them is a pre-mortem: this is delivered and acceptance testing fails, why? You click an option or write your answer. It then writes a short brief, with the product brief method of BMAD (Mary, the analyst). Each line says whether it comes from you, with your words, which the factory checks, or from the agent. You accept its proposals one by one, or send a correction. The ticket keeps your text, your answers, the brief and what you refused.
+
+- **With a CLI or a key**, the factory calls the agent for each question, in a read-only session.
+- **With Copilot in the IDE**, the page sends one message to the chat. The agent runs `factory clarify`, which hands over its question and waits three minutes for your answer, without a model call. If you take longer, the chat stops and your answer calls it back in a new one. `DARK_FACTORY_WAIT` changes this time, in seconds.
+
+The step appears in the progress line and in the report, "done" or "ignored". The refined ticket is kept in `.dark-factory/history/<ticket>/ticket.md`.
 
 ## Customer acceptance tests
 

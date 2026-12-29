@@ -207,12 +207,7 @@ public static class TestCases
 
     // ---------- hidden cases: outside the repo ----------
 
-    static string FileOf(string repo)
-    {
-        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)).Replace('\\', '/');
-        if (OperatingSystem.IsWindows()) path = path.ToLowerInvariant();
-        return Path.Combine(Store.DefaultHome, "holdouts", $"{Path.GetFileName(path)}-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..8].ToLowerInvariant()}.json");
-    }
+    static string FileOf(string repo) => Path.Combine(Store.DefaultHome, "holdouts", Store.KeyOf(repo) + ".json");
 
     /// <summary>factory.json wins: it is versioned with the project. Otherwise, what was given on the page.</summary>
     public static async Task<HiddenCases?> Load(string repo, FactoryConfig? cfg)

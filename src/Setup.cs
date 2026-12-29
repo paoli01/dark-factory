@@ -105,6 +105,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("A title and a description are required.");
         var repo = t.Intent switch { "new" => NewRepo(t), "change" or "safety" => Existing(t.Repo), _ => throw new FactoryException("Choose what you want to do.") };
 
+        if (Clarification.Open(repo) is { } idea) throw new FactoryException($"An idea is still being refined in this software: '{idea.Ticket.Title}'. Open it in the menu, then finish or discard it.");
         if (Directory.Exists(repo)) await Pipeline.LeaveSetupBranch(repo);
         var prepared = await Prepared(repo);
         if (t.Cases is not null && !(prepared && t.Intent == "new"))
@@ -126,13 +127,50 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         return null;
     }
 
-    async Task<TicketReady> Write(TicketRequest t, string repo)
+    /// <summary>The repo is ready, the ticket is not: the agent questions the user first.</summary>
+    async Task<TicketReady> Refine(TicketRequest t, string repo)
     {
+        // The agent reads the code the ticket will start from.
+        var done = t.Merge ? await Finished(repo) : null;
+        if (engines.IdeMode) await Ide.Free(repo, t.SetAside); else await Pipeline.ExcludeFactoryDir(repo);
+        if (done is not null) await Pipeline.Merge(done, repo);
+        var id = Store.KeyOf(repo);
+        Clarification.Discard(id);
+        // A finished ticket would pass for this one.
+        File.Delete(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName, "ticket.md"));
+        new Clarification
+        {
+            Id = id, Repo = repo, Engine = engines.IdeMode ? Engines.Ide : engines.Current()!.Id, Tail = TestCases.Describe("", t.Cases),
+            Ticket = t with { Cases = null, Refine = null, Merge = false, SetAside = false },
+        }.Save();
+        if (!engines.IdeMode) Clarification.Think(id, settings);
+        return new(repo, t.Title!, engines.IdeMode ? Prompts.ClarifyChat : null, null, id);
+    }
+
+    public void Answer(Clarification c, ClarifyAnswer a) { c.Reply(a); if (c.Engine != Engines.Ide) Clarification.Think(c.Id, settings); }
+    public void Retry(Clarification c) { c.Error = null; c.Save(); if (c.AgentTurn && c.Engine != Engines.Ide) Clarification.Think(c.Id, settings); }
+
+    /// <summary>The user is done refining: the ticket is written with what they said and accepted, and starts.</summary>
+    public async Task<TicketReady> Accept(Clarification c, List<int>? accepted)
+    {
+        if (engines.IdeMode != (c.Engine == Engines.Ide)) throw new FactoryException("The agent was changed since this idea was opened. Choose the same one in Installation, or discard the idea.");
+        var ready = await Write(c.Ticket with { Description = c.Compose(accepted) }, c.Repo, c.Tail);
+        var taken = c.ChatWaits;
+        c.Done = true;
+        c.Prompt = ready.Prompt;
+        c.Save();
+        return ready with { Taken = taken };
+    }
+
+    async Task<TicketReady> Write(TicketRequest t, string repo, string tail = "")
+    {
+        if (t.Refine == true) return await Refine(t, repo);
+        if (t.Refine == false) t = t with { Description = t.Description!.Trim() + "\n\nClarification: ignored" };
         var kind = t.Intent switch { "new" => TicketKind.NewSoftware, "safety" => TicketKind.SafetyNet, _ => TicketKind.Feature };
         if (!string.IsNullOrWhiteSpace(t.Reference)) t = t with { Description = t.Description!.Trim() + "\n\nReference: " + t.Reference.Trim().ReplaceLineEndings(" ") };
         if (t.Exe) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a self-contained executable, produced in dist/, that runs without installing anything alongside." };
         if (t.Docker) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a Dockerfile. Placed at the root, it builds and starts the software, with its dependencies and without any secret. A web application listens on port 8080." };
-        t = t with { Description = TestCases.Describe(t.Description!, t.Cases) };
+        t = t with { Description = TestCases.Describe(t.Description!, t.Cases) + tail };
         var done = t.Merge ? await Finished(repo) : null;
         if (engines.IdeMode)
         {

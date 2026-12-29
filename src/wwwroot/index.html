@@ -35,7 +35,7 @@ h2{font-size:16px;font-weight:600;margin:28px 0 8px}
 .meta{color:var(--dim);font-size:13.5px;overflow-wrap:anywhere}
 .head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
 /* the production line */
-.track{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));margin:26px 0;padding:0;list-style:none}
+.track{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));margin:26px 0;padding:0;list-style:none}
 .track li{position:relative;text-align:center;font-size:13px;color:var(--dim)}
 .track li::before{content:"";position:absolute;top:10px;left:-50%;width:100%;height:2px;background:var(--line)}
 .track li:first-child::before{display:none}
@@ -131,6 +131,11 @@ nav{flex:1;min-height:60px;padding:0;border:0}nav button{border-radius:8px;color
 nav button[aria-current=true]{background:#1b2c47;border-color:transparent;color:#fff}nav small,nav .meta{color:#a5b3c8}nav .meta{padding:0 12px}
 #side #engine{display:flex;align-items:center;gap:9px;margin-top:10px;padding:11px 12px;border:0;border-radius:10px;background:#14223a;color:#fff;text-align:left;font-size:13px}
 #side #engine::before{content:"";width:8px;height:8px;border-radius:50%;background:#34d399;flex:none}#side :focus-visible{outline-color:#93b4f8}
+/* an idea being refined */
+#offer p{margin:8px 0 6px;color:#47546a}#offer .go small{color:#dbe7ff}
+.q{font-size:18px;font-weight:600;letter-spacing:-.01em}.opts{display:flex;flex-direction:column;gap:8px;margin:0 0 16px}.opts button{text-align:left;padding:10px 14px}
+.turn section{margin-bottom:12px}.turn section h3{margin:0 0 4px;font-size:14.5px}.turn section p{margin:0 0 6px}.prop{padding:9px 12px;margin:0 0 6px;border:1px solid #f3d9a4;border-radius:8px;background:#fff}
+.talk h2{margin:0 0 8px}
 /* the steps of a ticket */
 .track{margin:20px 0;padding:22px 12px 18px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .track li{font-weight:500}.track li::before{top:17px;left:calc(-50% + 18px);width:calc(100% - 36px)}
@@ -194,8 +199,9 @@ table.ov td button{padding:0;border:0;background:none;font-weight:600;text-align
 <script>
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const STAGES=[['Prepare','Green baseline'],['Spec','Spec'],['SpecReview','Spec reviewed'],['Approve','Your approval'],['Code','Code'],['Sensors','Sensors'],['Holdout','Hidden tests'],['Review','Review'],['Sign','Evidence signed'],['Publish','Your PR']];
+const STAGES=[['Clarify','Idea refined'],['Prepare','Green baseline'],['Spec','Spec'],['SpecReview','Spec reviewed'],['Approve','Your approval'],['Code','Code'],['Sensors','Sensors'],['Holdout','Hidden tests'],['Review','Review'],['Sign','Evidence signed'],['Publish','Your PR']];
 const STATUS={Queued:['Queued','run'],Running:['Running','run'],AwaitingSpec:['Spec to approve','wait'],AwaitingProof:['Evidence to sign','wait'],Ready:['Ready to publish','ok'],Published:['PR open','ok'],Failed:['Failed',"bad"],Stopped:['Stopped','bad']};
+const CLARIFIED=r=>/^done/.test(r.clarified||'');
 let state={runs:[],repos:[],engines:[],setup:{}},current=null,tab='log',tabReq=0;
 
 async function api(path,body){
@@ -208,13 +214,13 @@ function toast(m){$('#toast').textContent=m;$('#toast').hidden=false;clearTimeou
 async function act(btn,fn){btn.disabled=true;try{await fn()}catch(e){toast(e.message)}finally{btn.disabled=false}}
 
 function nav(){
-  $('#runs').innerHTML=(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot ${STATUS[c.status][1]}"></span>${STATUS[c.status][0]}</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length?'':'<p class="meta">No ticket.</p>'));
+  $('#runs').innerHTML=(state.ideas||[]).map(c=>`<button data-idea="${esc(c.id)}" aria-current="${c.id===refining}"><span class="t">${esc(c.title)}</span><small><span class="dot ${c.agentTurn?'run':'wait'}"></span>${c.agentTurn?'Idea, the agent is thinking':'Idea to refine'}</small></button>`).join('')+(state.chat||[]).map(c=>`<button data-chat="${esc(c.id)}" aria-current="${c.id===reviewing}"><span class="t">${esc(c.title)}</span><small><span class="dot ${STATUS[c.status][1]}"></span>${STATUS[c.status][0]}</small></button>`).join('')+(state.runs.map(r=>`<button data-id="${esc(r.id)}" aria-current="${r.id===current}"><span class="t">${esc(r.title)}</span><small><span class="dot ${STATUS[r.status][1]}"></span>${STATUS[r.status][0]}</small></button>`).join('')||(state.chat?.length||state.ideas?.length?'':'<p class="meta">No ticket.</p>'));
 }
-$('#runs').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.chat?review(b.dataset.chat).catch(x=>toast(x.message)):open(b.dataset.id)};
-const ask=async fresh=>{current=reviewing=null;nav();if(!ov.projects){const d=await api('overview?days=7&repo='+encodeURIComponent(ov.repo)).catch(()=>null);ov.projects=d?.projects||[];ov.here=d?.repo}state.setup.running?(state.setup.asked?waiting():install()):form(fresh)};
+$('#runs').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.idea?idea(b.dataset.idea).catch(x=>toast(x.message)):b.dataset.chat?review(b.dataset.chat).catch(x=>toast(x.message)):open(b.dataset.id)};
+const ask=async fresh=>{current=reviewing=refining=null;nav();if(!ov.projects){const d=await api('overview?days=7&repo='+encodeURIComponent(ov.repo)).catch(()=>null);ov.projects=d?.projects||[];ov.here=d?.repo}state.setup.running?(state.setup.asked?waiting():install()):form(fresh)};
 $('#new').onclick=()=>ask(false);$('#newproject').onclick=()=>ask(true);
-$('#project').onclick=()=>{current=reviewing=null;nav();project().catch(e=>toast(e.message))};
-$('#engine').onclick=()=>{current=reviewing=null;nav();install()};
+$('#project').onclick=()=>{current=reviewing=refining=null;nav();project().catch(e=>toast(e.message))};
+$('#engine').onclick=()=>{current=reviewing=refining=null;nav();install()};
 $('#home').onclick=()=>overview().catch(e=>toast(e.message));
 const IDE={id:'ide',label:'Copilot in the IDE',installed:true,takesKey:false,hasKey:false,keyPrefixes:[],ide:true};
 const engine=id=>id==='ide'?IDE:state.engines.find(e=>e.id===id);
@@ -388,8 +394,8 @@ function form(fresh){
   f.command.oninput=()=>typed=true;for(const k of ['cover','hidden','folder'])f[k].onchange=readCases;
   f.name.addEventListener('change',command);f.template.addEventListener('change',command);f.repo.addEventListener('change',command);document.querySelectorAll('[name=intent]').forEach(i=>i.addEventListener('change',()=>{command();redraw();readCases()}));command();if(was.cases)readCases();
   $('form').onsubmit=ev=>{ev.preventDefault();act($('form .go'),async()=>{
-    const v=k=>f[k].value.trim();
-    const {ready}=await api('tickets',{intent:f.intent.value,name:v('name'),parent:v('parent'),template:f.template.value,framework:f.intent.value==='new'&&kit(f.template.value)==='dotnet'?f.framework.value||null:null,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),reference:f.intent.value==='safety'?null:v('reference'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked,merge:f.merge.checked,cases:casesOf(),...Object.fromEntries(['exe','docker','ci'].map(o=>[o,f.intent.value!=='safety'&&!f[o].disabled&&f[o].checked]))});
+    const v=k=>f[k].value.trim(),refine=f.intent.value==='safety'?null:await offer(v('description'));if(refine===undefined)return;
+    const {ready}=await api('tickets',{intent:f.intent.value,name:v('name'),parent:v('parent'),template:f.template.value,framework:f.intent.value==='new'&&kit(f.template.value)==='dotnet'?f.framework.value||null:null,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),reference:f.intent.value==='safety'?null:v('reference'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked,merge:f.merge.checked,cases:casesOf(),refine,...Object.fromEntries(['exe','docker','ci'].map(o=>[o,f.intent.value!=='safety'&&!f[o].disabled&&f[o].checked]))});
     if(ready)return done(ready);
     await load();state.setup.running?waiting():after()})};
 }
@@ -500,7 +506,9 @@ const proof=(id,signed,returned)=>{if(!$('#sign'))return;
 let relay=null;
 const RELAY=()=>`<div class="box"><p><b>${relay.text}</b></p><p id="sent" aria-live="polite">${esc(relay.state)}</p><details><summary>Nothing moves in the chat?</summary><p>Send this message again, or paste it in the chat with the “Dark Factory” agent.</p><p><code id="prompt">${esc(relay.prompt)}</code></p><div class="row"><button type="button" data-open="${esc(relay.repo)}">Send it again</button></div></details></div>`;
 async function resume(id,repo,text,prompt){
-  relay={id,repo,text,prompt,state:'Starting the agent in your IDE…'};await review(id);await chats();window.scrollTo(0,0);
+  relay={id,repo,text,prompt,state:'Starting the agent in your IDE…'};await review(id);await chats();window.scrollTo(0,0);await deliver(repo,prompt);
+}
+async function deliver(repo,prompt){
   try{const list=(await api('editors')).filter(e=>e.id!=='folder'),mine=list.find(e=>e.id===myIde())||(list.length===1?list[0]:null);
     if(!mine){said('Choose your IDE. It is asked only once.');return await chooseEditor(repo,prompt)}
     if(!mine.chat){said(`Paste the message below in the chat of ${mine.label}, with the “Dark Factory” agent.`);$('#sent')?.nextElementSibling?.setAttribute('open','');return}
@@ -510,10 +518,10 @@ async function resume(id,repo,text,prompt){
 }
 
 /* the spec of a ticket run in the IDE chat */
-let reviewing=null;
+let reviewing=null,refining=null;
 const stamp=rv=>rv.files.map(f=>f.hash).join()+JSON.stringify([rv.origins,rv.plans])+rv.status+rv.stage+rv.iterations.length;
 async function review(id){
-  current=null;reviewing=id;const rv=await api('review/'+id);nav();
+  current=refining=null;reviewing=id;const rv=await api('review/'+id);nav();
   if(reviewing!==id)return;
   const bad=['Failed','Stopped'].includes(rv.status),ready=rv.status==='Ready',its=itsOf(rv);
   const head=`<h1>${esc(rv.title)}</h1><p class="meta">${rv.reference?ref(rv.reference)+' · ':''}${esc(rv.repo)}</p>`+`<ol class="track">${trackOf(ready?{...rv,stage:'Publish'}:rv,bad,rv.status==='Running')}</ol>`;
@@ -534,6 +542,45 @@ async function review(id){
   $('#revise').onclick=e=>act(e.target,async()=>{guard();await api(`review/${id}/comment`,{comment:$('#fix').value});
     $('#fix').value='';await resume(id,rv.repo,'Your comments are saved. The agent corrects the spec, then this page shows it to you again.','I left comments on the spec. Run the factory status command, then apply them.')});
 }
+/* ---------- an idea refined before the ticket: one question at a time, then a brief ---------- */
+/* asked, not ticked: a box is forgotten. Refining comes first, ignoring stays one click away. undefined: the user closed the question */
+const offer=text=>new Promise(ok=>{const d=Object.assign(document.createElement('dialog'),{id:'offer'}),light=text.length<200;let said;
+  d.innerHTML=`<h2>Refine the idea first?</h2><p>${light?'<b>Your description is short.</b> ':''}The agent asks you five questions at most, one at a time, then sums up the need for you to correct. Unclear requirements cost the most later.</p>
+    <button type="button" class="go" data-said="1" autofocus>Refine the idea<small>A few minutes, on this page</small></button><button type="button" data-said="">Ignore<small>The ticket starts as it is. What is unclear becomes an assumption in the spec.</small></button>`;
+  d.onclick=e=>{const b=e.target.closest('button');if(b){said=!!b.dataset.said;d.close()}};d.onclose=()=>{d.remove();ok(said)};document.body.append(d);d.showModal()});
+const ideaStamp=c=>JSON.stringify([c.turns,c.brief,c.error,c.agentTurn,c.thinking]);
+async function idea(id){
+  const c=await api('clarify/'+encodeURIComponent(id));current=reviewing=null;refining=id;nav();
+  const asking=!c.agentTurn&&!c.brief,q=c.turns.at(-1),past=asking?c.turns.slice(0,-1):c.turns,nth=c.turns.length,mine=relay?.id===id;
+  const talk=past.length?`<div class="box talk"><h2>What you said</h2>${past.map(t=>`<p><span class="meta">${esc(t.question)}</span><br>${esc(t.answer||'Not answered')}</p>`).join('')}</div>`:'';
+  const own=(c.brief||[]).map((l,i)=>({...l,i})),groups=[...new Set(own.map(l=>l.section))],extra=own.filter(l=>l.source==='added').length;
+  $('#main').innerHTML=`<h1>${esc(c.title)}</h1><p class="meta">${esc(c.repo)}</p><ol class="track">${trackOf({stage:'Clarify',status:'Running',iterations:[]},false,c.agentTurn)}</ol>
+  ${c.error?`<div class="box err"><p>${esc(c.error)}</p><div class="row"><button type="button" id="retry">Try again</button></div></div>`
+  :asking?turn(`Question ${nth}, ${c.max} at most`,`<form id="reply"><p class="q">${esc(q.question)}</p>${q.why?`<p class="meta">${esc(q.why)}</p>`:''}${q.options?.length?`<div class="opts">${q.options.map(o=>`<button type="button" data-option>${esc(o)}</button>`).join('')}</div>`:''}
+    <label><span>${q.options?.length?'Or in your words':'Your answer'}</span><textarea id="said" style="min-height:64px"></textarea></label><div class="row"><button class="go">Send</button><button type="button" id="enough">No more questions, sum up</button></div></form>`)
+  :c.brief?turn('Read the brief',`<p>This is what the agent understood. ${extra?`${extra} line${extra>1?'s are its own proposals':' is its own proposal'}: tick what you want, the rest is left out and the agent is told so.`:'Every line comes from you.'}</p>
+    ${groups.map(g=>`<section><h3>${esc(g)}</h3>${own.filter(l=>l.section===g).map(l=>l.source==='added'?`<label class="check prop"><input type="checkbox" data-line="${l.i}"><span>${esc(l.text)}<small>Proposed by the agent: ${esc(l.why)}</small></span></label>`:`<p>${esc(l.text)}</p>`).join('')}</section>`).join('')}
+    <label style="margin-top:14px"><span>Something to correct?</span><textarea id="said" style="min-height:52px"></textarea></label><div class="row"><button type="button" class="go" id="start">Start the ticket</button><button type="button" id="correct">Send my correction</button></div>`)
+  :mine&&!c.waits?RELAY():`<div class="box" aria-live="polite"><p><b>The agent is thinking.</b> ${nth?'Its next question, or the brief, appears here.':'It reads your idea, then its first question appears here.'}</p>${c.chat?`<details><summary>Nothing moves in the chat?</summary><p><code id="prompt">${esc(CALLBACK)}</code></p><div class="row"><button type="button" data-open="${esc(c.repo)}">Send it again</button></div></details>`:!c.thinking?'<div class="row"><button type="button" id="retry">Try again</button></div>':''}</div>`}
+  ${talk}<details class="box"><summary>Your idea</summary><p style="white-space:pre-wrap;margin-top:10px">${esc(c.description)}</p></details>
+  <div class="row">${c.brief?'':`<button type="button" id="asis">Stop here and start the ticket${past.some(t=>t.answer)?' with my answers':' as it is'}</button>`}<button type="button" id="discard">Discard this idea</button></div>`;
+  $('#main').dataset.idea=ideaStamp(c);
+  const path='clarify/'+encodeURIComponent(id)+'/',on=(s,fn)=>{const b=$('#'+s);if(b)b.onclick=()=>act(b,fn)};
+  /* a chat that still waits takes the answer by itself; otherwise the message calls it back */
+  const reply=async(answer,enough)=>{const {waits}=await api(path+'answer',{answer,enough});const call=c.chat&&!waits;
+    relay=call?{id,repo:c.repo,text:'Your answer is saved. The agent goes on.',prompt:CALLBACK,state:'Calling the agent back in your IDE…'}:null;await load();await idea(id);if(call)await deliver(c.repo,CALLBACK)};
+  const start=async accepted=>{const t=await api(path+'accept',{accepted});refining=relay=null;await load();await done(t);if(t.runId)return;if(t.taken)said('The chat already has it, nothing to send: the agent writes the spec.');else await deliver(t.repo,t.prompt)};
+  if($('#reply'))$('#reply').onsubmit=e=>{e.preventDefault();act($('#reply .go'),()=>reply($('#said').value,false))};
+  document.querySelectorAll('[data-option]').forEach(b=>b.onclick=()=>act(b,()=>reply(b.textContent,false)));
+  on('enough',()=>reply($('#said').value,true));on('correct',()=>reply($('#said').value,false));
+  on('retry',async()=>{await api(path+'retry',{});await idea(id)});
+  on('start',async()=>{if($('#said').value.trim())throw new Error('You wrote a correction: send it, or clear it before starting.');await start([...document.querySelectorAll('[data-line]:checked')].map(x=>+x.dataset.line))});
+  on('asis',()=>start([]));
+  let sure=false;on('discard',async()=>{if(!sure){sure=true;$('#discard').textContent='Click again to discard it, with your answers';return}await api(path+'discard',{});refining=relay=null;await load();await overview()});
+}
+const CALLBACK='I am still refining my idea, there is no ticket yet. Run the factory clarify command yourself in the terminal and do exactly what it prints, nothing else.';
+setInterval(async()=>{const id=refining;if(!id)return;const c=await api('clarify/'+encodeURIComponent(id)).catch(()=>null);
+  if(c&&refining===id&&ideaStamp(c)!==$('#main').dataset.idea&&!$('#said')?.value&&!$('dialog[open]')){if(!c.agentTurn)relay=null;await load();if(refining===id)await idea(id).catch(()=>{})}},1500);
 /* at approval time: what the spec changes in the existing software, before anything else */
 async function impactBox(repo){const p=await api('project?repo='+encodeURIComponent(repo)).catch(()=>null),l=p?.open?.impact.requirements||[],el=$('#impact');if(!el||!l.length)return;
   el.innerHTML=`<div class="box err hitbox"><h2>⚠ This spec changes existing behaviour</h2>${l.map(t=>`<section><b>${DELTAS[t.kind]}: ${inline(t.requirement)}</b><br>${t.items.length?'Business tests affected: '+[...new Set(t.items.flatMap(x=>x.tests))].map(n=>`<code>${esc(n)}</code>`).join(', '):'No evidence recorded.'}</section>`).join('')}<p class="meta">If this is not intended, write it in the comments.</p></div>`}
@@ -597,7 +644,7 @@ function timeChart(list){
     s+=`<g><title>${esc(t.title)}: agent ${mins(t.agent)}, waiting ${mins(t.wait)}</title><rect x="${cx-slot/2}" y="0" width="${slot}" height="180" fill-opacity="0"/><rect x="${cx-11}" y="${a}" width="22" height="${Math.max(0,172-a)}" rx="3" fill="${C.blue}"/><rect x="${cx-11}" y="${w}" width="22" height="${Math.max(0,a-w-2)}" rx="3" fill="${C.amber}"/><text x="${cx}" y="200" text-anchor="middle" font-size="12" fill="#536179">${new Date(t.at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</text></g>`});
   return `<svg viewBox="0 0 600 206" role="img" aria-label="Time per signed ticket, split between the agent and waiting for a person">${s}</svg>`}
 async function overview(){
-  current=reviewing=null;nav();
+  current=reviewing=refining=null;nav();
   const d=ov.demo?DEMO(ov.days):await api(`overview?days=${ov.days}&repo=${encodeURIComponent(ov.repo)}`);ov.seen=JSON.stringify(d);if(!ov.demo){ov.projects=d.projects;ov.here=d.repo}
   const span=`previous ${d.days} days`,none='<span>No signed ticket in this period</span>',delta=(now,was,word,better)=>was==null||now==null?'':`<em class="${now===was?'flat':better?'':'warn'}">${word}</em> on the ${span}`;
   const lead=d.lead!=null&&d.leadBefore?Math.round(100*(d.lead-d.leadBefore)/d.leadBefore):null,pts=d.first!=null&&d.firstBefore!=null?Math.round(d.first-d.firstBefore):null,more=d.delivered-d.deliveredBefore;
@@ -665,6 +712,7 @@ async function project(){
 /* end of an installation (tools only) or of a project preparation (with a ticket) */
 function after(){const s=state.setup;s.asked?s.ok&&s.ready?done(s.ready):form():s.ok?form():install()}
 function done(t){
+  if(t.clarifyId)return load().then(()=>{if(t.prompt)relay={id:t.clarifyId,repo:t.repo,text:'The agent reads your idea and prepares its first question.',prompt:t.prompt,state:'Starting the agent in your IDE…'};return idea(t.clarifyId)}).then(()=>{if(t.prompt)deliver(t.repo,t.prompt)});
   if(t.runId)return load().then(()=>open(t.runId));
   handed=t.repo;$('#main').innerHTML=`<h1>${esc(t.title)}</h1><p class="meta">${esc(t.repo)}</p><div class="box ask"><p><b>Everything is ready. The rest happens in your IDE.</b></p>
     <p>With VS Code, the project opens and this message goes to the chat by itself, to the “Dark Factory” agent. In another IDE, paste it yourself.</p>
@@ -676,15 +724,15 @@ function done(t){
 const put=r=>{const i=state.runs.findIndex(x=>x.id===r.id);if(i<0)state.runs.unshift(r);else state.runs[i]=r};
 
 function open(id){
-  current=id;reviewing=null;tab=get()?.status==='AwaitingSpec'?'spec':'log';nav();
+  current=id;reviewing=refining=null;tab=get()?.status==='AwaitingSpec'?'spec':'log';nav();
   $('#main').innerHTML=`<div id="top"></div><div class="tabs" role="tablist">${[['log','Log'],['spec','Spec'],['diff','Diff']].map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('')}</div><pre id="view" tabindex="0"></pre><div id="spec" hidden></div>`;
   $('.tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;view()}};
   detail();view();
 }
 const get=()=>state.runs.find(r=>r.id===current);
 
-const trackOf=(r,bad,live)=>{const at=STAGES.findIndex(s=>s[0]===r.stage);return STAGES.map(([k,l],i)=>{const done=i<at||r.status==='Published';const now=i===at&&!done,off=k==='Holdout'&&done&&!r.iterations.some(x=>x.checks.some(c=>/^(hidden|holdout)/.test(c.name)));
-    return `<li class="${off?'off':''} ${['Approve','Sign','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}${off?'<br>not used':''}</li>`}).join('')};
+const trackOf=(r,bad,live)=>{const at=STAGES.findIndex(s=>s[0]===r.stage);return STAGES.map(([k,l],i)=>{const done=i<at||r.status==='Published';const now=i===at&&!done,off=k==='Clarify'?done&&!CLARIFIED(r):k==='Holdout'&&done&&!r.iterations.some(x=>x.checks.some(c=>/^(hidden|holdout)/.test(c.name)));
+    return `<li class="${off?'off':''} ${['Clarify','Approve','Sign','Publish'].includes(k)?'human':''} ${done?'done':''} ${now?'now':''} ${now&&live?'live':''} ${now&&bad?'bad':''}"${now?' aria-current="step"':''}><i></i>${l}${off?`<br>${r.clarified==='ignored'?k==='Clarify'?'ignored':'not used':'not used'}`:''}</li>`}).join('')};
 const wrong=c=>(c.detail||'').split('\n\n')[0];
 const itsOf=r=>r.iterations.map(i=>`<tr><td>${i.number}</td><td>${i.checks.map(c=>`<span class="chip ${c.ok?'ok':'bad'}">${c.ok?'✔':'✘'} ${esc(c.name)}</span>`).join('')||'<span class="meta">The agent is working</span>'}${i.checks.some(c=>!c.ok&&c.detail)?`<details class="why"><summary>What was wrong</summary>${i.checks.filter(c=>!c.ok&&c.detail).map(c=>`<p><b>${esc(c.name)}</b></p><pre class="code">${esc(wrong(c))}</pre>`).join('')}</details>`:''}</td></tr>`).join('');
 const HOW={done:['✔ done','ok'],now:['in progress',''],red:['✘ red','bad'],off:['not used',''],todo:['to do','']};
@@ -742,7 +790,8 @@ function listen(){
 }
 load().then(async()=>{
   const ready=engine(state.engine)?.installed&&state.openspec,s=state.setup;
-  await chats();const asked=new URLSearchParams(location.search).get('spec');
+  await chats();const asked=new URLSearchParams(location.search).get('spec'),thought=new URLSearchParams(location.search).get('idea')||(!s.running&&!asked&&state.ideas[0]?.id);
+  if(thought){idea(thought).catch(()=>overview()).catch(e=>toast(e.message));listen();return}
   if(asked){review(asked).catch(e=>{toast(e.message);form()});listen();return}
   s.running?(s.asked?waiting():install()):!ready?install():s.asked&&s.ready&&!live(state.chat,s.ready.repo)?done(s.ready):live(state.chat)?review(live(state.chat).id):overview();listen()}).catch(e=>toast(e.message));
 </script>

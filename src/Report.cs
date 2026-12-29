@@ -259,6 +259,8 @@ public static class Report
         {
             Directory.CreateDirectory(copyTo);
             await File.WriteAllTextAsync(Path.Combine(copyTo, FileName), html);
+            // What was asked, answered and refused before the spec: it exists nowhere else in the repo.
+            if (run.Clarified?.StartsWith("done") == true) await File.WriteAllTextAsync(Path.Combine(copyTo, "ticket.md"), run.Description + "\n");
             foreach (var name in new[] { Provenance.FileName, TestPlan.FileName })
                 if (pipeline.SpecFolder(run) is { } from && File.Exists(Path.Combine(from, name))) File.Copy(Path.Combine(from, name), Path.Combine(copyTo, name), true);
             var evidence = new Evidence(run.Id, run.Title, DateTimeOffset.Now, run.Signature?.Name, [.. rows.Select(r => new EvidenceItem(r.Spec.Requirement, r.Spec.Name, [.. r.Cited.SelectMany(c => c.Runs.Count > 0 ? c.Runs.Select(t => t.Name) : [c.Name]).Distinct()], Provenance.Of(origins, r.Spec)?.Source, Provenance.Of(origins, r.Spec)?.Quote))], conditions);

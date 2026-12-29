@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
@@ -19,7 +21,7 @@ public class Store
 
     readonly string _area;
 
-    /// <summary>area: "runs" for tickets from the interface, "ide" for those from the chat, which live in the open repo.</summary>
+    /// <summary>area: "runs" for tickets from the interface, "ide" for those from the chat and "clarify" for an idea being refined, which live in the open repo.</summary>
     public Store(string area = "runs")
     {
         _area = area;
@@ -40,8 +42,16 @@ public class Store
     public IEnumerable<FactoryRun> Runs => _runs.Values.OrderByDescending(r => r.CreatedAt);
     public FactoryRun? Get(string id) => _runs.GetValueOrDefault(id);
     public string Dir(FactoryRun r) => Path.Combine(Home, _area, r.Id);
-    public string Worktree(FactoryRun r) => _area == "ide" ? r.Repo : Path.Combine(Home, "wt", r.Id);
+    public string Worktree(FactoryRun r) => _area != "runs" ? r.Repo : Path.Combine(Home, "wt", r.Id);
     public string LogFile(FactoryRun r) => Path.Combine(Dir(r), "journal.log");
+
+    /// <summary>A name for what is kept about a repo outside of it.</summary>
+    public static string KeyOf(string repo)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)).Replace('\\', '/');
+        if (OperatingSystem.IsWindows()) path = path.ToLowerInvariant();
+        return $"{Path.GetFileName(path)}-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..8].ToLowerInvariant()}";
+    }
 
     public string[] Repos()
     {

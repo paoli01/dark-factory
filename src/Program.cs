@@ -57,7 +57,7 @@ void Known(string repo) { if (!store.Repos().Contains(repo)) throw new FactoryEx
 
 app.MapGet("/api/state", async () => Results.Json(new
 {
-    runs = store.Runs, repos = store.Repos(),
+    runs = store.Runs, repos = store.Repos(), ideas = Clarification.All().Select(c => new { c.Id, c.Repo, c.Ticket.Title, c.AgentTurn }),
     engine = engines.IdeMode ? Engines.Ide : engines.Current()?.Id,
     engines = Engines.All.Select(e => new { e.Id, e.Label, installed = e.Find() is not null, takesKey = e.KeyVariable is not null, hasKey = settings.HasKey(e), e.KeyPrefixes }),
     openspec = Shell.OpenSpec() is not null,
@@ -77,6 +77,18 @@ app.MapPost("/api/open", async (OpenRequest r) =>
 });
 app.MapGet("/api/toolchains", async () => Results.Json(await Toolchains.Find(), Json.Options));
 app.MapPost("/api/tickets", async (TicketRequest t) => Results.Json(new { ready = await setup.Ask(t) }, Json.Options));
+// The idea refined before the ticket. The interface reads it again while the agent, here or in the IDE chat, works on it.
+IResult Idea(string id, Func<Clarification, object?> f) => Clarification.Get(id) is { Done: false } c ? Results.Json(f(c), Json.Options) : Results.NotFound(new { error = "This idea is no longer being refined." });
+app.MapGet("/api/clarify/{id}", (string id) => Idea(id, c => new
+{
+    c.Id, c.Repo, c.Ticket.Title, c.Ticket.Description, c.Turns, c.Brief, c.Error, c.AgentTurn, max = Clarification.MaxQuestions, c.Left,
+    chat = c.Engine == Engines.Ide, waits = c.ChatWaits, thinking = Clarification.Thinking(c.Id),
+}));
+app.MapPost("/api/clarify/{id}/answer", (string id, ClarifyAnswer a) => Idea(id, c => { var waits = c.ChatWaits; setup.Answer(c, a); return new { waits }; }));
+app.MapPost("/api/clarify/{id}/retry", (string id) => Idea(id, c => { setup.Retry(c); return new { }; }));
+app.MapPost("/api/clarify/{id}/discard", (string id) => { Clarification.Discard(id); return Results.NoContent(); });
+app.MapPost("/api/clarify/{id}/accept", async (string id, ClarifyAccept a) =>
+    Clarification.Get(id) is { Done: false } c ? Results.Json(await setup.Accept(c, a.Accepted), Json.Options) : Results.NotFound(new { error = "This idea is no longer being refined." }));
 app.MapPost("/api/repo", async (RepoPath r) =>
 {
     var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo);
@@ -130,7 +142,7 @@ app.MapGet("/api/project/report", async (HttpContext ctx, string repo, string ti
 });
 app.MapGet("/api/method/{id}", async (string id) => Find(id) is { } f ? Results.Json(await Method.Steps(f.Store, f.Run), Json.Options) : Results.NotFound(new { error = "Ticket not found." }));
 app.MapGet("/api/review/{id}", async (string id) => Find(id) is { } f
-    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Reference, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, tests = await Cases(f.Store, f.Run), f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
+    ? Results.Json(new { f.Run.Id, f.Run.Title, f.Run.Reference, f.Run.Clarified, f.Run.Repo, f.Run.Status, f.Run.Stage, f.Run.Iterations, f.Run.SpecReview, tests = await Cases(f.Store, f.Run), f.Run.Branch, f.Run.Target, report = File.Exists(Report.PathOf(f.Store, f.Run)), chat = f.Store != store, origins = Origins(f.Store, f.Run), plans = Plans(f.Store, f.Run), files = await SpecReview.Read(f.Store, new Pipeline(f.Store, null!, null!), f.Run) }, Json.Options)
     : Results.NotFound(new { error = "Ticket not found." }));
 app.MapPost("/api/review/{id}", async (string id, SpecEdit e) =>
 {

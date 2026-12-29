@@ -113,6 +113,8 @@ public class FactoryRun
     public List<Iteration> Iterations { get; set; } = [];
     /// <summary>Where the request comes from: a Jira key, an Azure DevOps work item, a link. Read from the "Reference:" line of the ticket.</summary>
     public string? Reference => System.Text.RegularExpressions.Regex.Match(Description, @"^\s*Reference:[ \t]*(\S.*?)\s*$", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } m ? m.Groups[1].Value : null;
+    /// <summary>"done, …" or "ignored": whether the idea was refined before the ticket. null: it was not offered.</summary>
+    public string? Clarified => System.Text.RegularExpressions.Regex.Match(Description, @"^Clarification:[ \t]*(\S.*?)\s*$", System.Text.RegularExpressions.RegexOptions.Multiline) is { Success: true } m ? m.Groups[1].Value : null;
     /// <summary>The decisions left to the user, with their start and end: how long the ticket waited for a person.</summary>
     public List<Wait> Waits { get; set; } = [];
     /// <summary>True for a ticket whose waits were recorded from its first minute. Older tickets have no such record.</summary>
@@ -153,10 +155,10 @@ public class FactoryRun
 public record NewTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges);
 /// <summary>Ticket written in the interface for the IDE chat. SetAside: set aside the ticket open in this repo.</summary>
 public record IdeTicket(string Repo, string Title, string Description, TicketKind Kind, bool AllowTestChanges, bool SetAside);
-/// <summary>What the user asks for. Intent: "new" (Name, Parent, Template), "change" or "safety" (Repo).</summary>
-public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false, string? Framework = null, bool Exe = false, bool Docker = false, bool Ci = false, CasesRequest? Cases = null, string? Reference = null);
-/// <summary>The ticket is in place. Prompt: to paste in the IDE chat. RunId: ticket started from the interface.</summary>
-public record TicketReady(string Repo, string Title, string? Prompt, string? RunId);
+/// <summary>What the user asks for. Refine: true to refine the idea first, false when the user ignored the offer. Intent: "new" (Name, Parent, Template), "change" or "safety" (Repo).</summary>
+public record TicketRequest(string Intent, string? Repo, string? Name, string? Parent, string? Template, string? Title, string? Description, bool AllowTestChanges, bool SetAside, string? Build = null, string? Test = null, bool Merge = false, string? Framework = null, bool Exe = false, bool Docker = false, bool Ci = false, CasesRequest? Cases = null, string? Reference = null, bool? Refine = null);
+/// <summary>The ticket is in place. Prompt: to paste in the IDE chat. RunId: ticket started from the interface. ClarifyId: the idea is refined first. Taken: the chat already has the message.</summary>
+public record TicketReady(string Repo, string Title, string? Prompt, string? RunId, string? ClarifyId = null, bool Taken = false);
 public record Signature(string Name, DateTimeOffset At, string Via, string? Condition = null);
 /// <summary>An acceptance test the user accepts although it is not met, and why. Label: what the report says, without revealing a hidden test.</summary>
 public record Waiver(string Test, string Label, string Reason, string By, DateTimeOffset At);

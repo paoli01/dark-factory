@@ -23,6 +23,9 @@ know what to do next. Keep its link and write nothing after it.
 Before anything else, tell the user in one short message what you are about to add or change in the software, as a list
 taken from the ticket.
 
+If the user wants to refine an idea first, there is no ticket yet and nothing to announce: run `factory clarify` and do what it
+prints, until it says that the ticket is written. Then go on below.
+
 1. **Ticket.** Write the user's request to `.factory/ticket.md`: a short title on the first line, then the expected
    behaviour. Keep their wording. If they say the ticket is
    already written there, leave the file as it is. If they give where the request comes from (a Jira key, an Azure DevOps

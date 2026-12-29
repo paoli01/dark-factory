@@ -18,7 +18,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     public static bool Handles(string[] args) =>
         args.Length > 0 && (Commands.Contains(args[0]) || args[0] is "hook-stop" or "hook-tool");
 
-    public static readonly string[] Commands = ["start", "spec", "spec-review", "approve", "check", "finish", "sign", "return", "resume", "stop", "status"];
+    public static readonly string[] Commands = ["start", "spec", "spec-review", "approve", "check", "finish", "sign", "return", "resume", "stop", "status", "clarify"];
 
     public static async Task<int> Run(string[] args)
     {
@@ -42,6 +42,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
                 "sign" => await ide.Sign((await Shell.Git(ide.Repo, "config", "user.name")).Output.Trim(), "the chat, command authorized by the user"),
                 "return" => await ide.Return(string.Join(' ', args.Skip(1))),
                 "resume" => await ide.Resume(string.Join(' ', args.Skip(1))),
+                "clarify" => await ide.Clarify(),
                 "stop" => await ide.Stop(),
                 "hook-stop" => await ide.HookStop(),
                 _ => await ide.Status(),
@@ -220,11 +221,41 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         await Pipeline.LeaveSetupBranch(repo);
     }
 
+    // ---------- before the ticket: the idea is refined with the user ----------
+
+    /// <summary>
+    /// The agent brings its question or its brief, then the command waits for the user, who answers on the page: one chat for the whole
+    /// conversation, and no model call while they think. If they take longer, the chat stops and the page calls it back.
+    /// </summary>
+    async Task<string> Clarify()
+    {
+        if (Clarification.Open(repo) is not { } c) throw new FactoryException("No idea is being refined in this repository. Run `factory status`.");
+        var file = Clarification.ReplyFile(repo);
+        var brought = File.Exists(file);
+        if (brought && c.AgentTurn)
+        {
+            var text = await File.ReadAllTextAsync(file);
+            try { c.Take(text); }
+            catch (FactoryException ex) { throw new FactoryException($"{ex.Message}\nCorrect .factory/clarify-reply.json, then run `factory clarify` again."); }
+        }
+        File.Delete(file);
+        if (c.AgentTurn) return Prompts.Clarify(c, true, null);
+
+        var most = int.TryParse(Environment.GetEnvironmentVariable("DARK_FACTORY_WAIT"), out var s) ? s : 180;
+        var now = await Clarification.Wait(c.Id, TimeSpan.FromSeconds(most));
+        if (now is null) return "The user discarded this idea. Stop here, there is nothing to do.";
+        if (now.Done) return "The user is done refining, and the ticket is written in .factory/ticket.md.\nNext: " + now.Prompt;
+        if (now.AgentTurn) return brought ? Prompts.ClarifyNext(now) : Prompts.Clarify(now, true, null);
+        return "The user needs more time. Stop here and end your reply, do not run anything else: the page calls you back when they have answered."
+            + YourTurn("refine the idea", ("To do", $"{(now.Brief is null ? "answer the question" : "read the brief")} on the Dark Factory page, http://127.0.0.1:{Pages.Port}/?idea={now.Id}"));
+    }
+
     async Task<string> Start(TicketKind kind, bool allowTestChanges)
     {
         await Pipeline.ExcludeFactoryDir(repo);
         if (await Current() is { } open && InProgress(open))
             throw new FactoryException($"Ticket {open.Id} is already open on this branch. Run `factory status`.");
+        if (Clarification.Open(repo) is not null) throw new FactoryException("The user is still refining this idea, there is no ticket yet. Run `factory clarify`.");
         var ticket = Path.Combine(repo, ".factory", "ticket.md");
         if (!File.Exists(ticket)) throw new FactoryException("Write the ticket to .factory/ticket.md first: title on the first line, then the expected behaviour.");
         var text = (await File.ReadAllTextAsync(ticket)).Trim();
@@ -503,6 +534,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
 
     async Task<string> Status()
     {
+        if (Clarification.Open(repo) is not null) return "The user is refining an idea, there is no ticket yet.\nNext: run `factory clarify`.";
         if (await Current() is not { } run) return "No ticket on this branch.\nNext: write .factory/ticket.md, then run `factory start`.";
         var next = (run.Status, run.Stage) switch
         {
