@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- Shown on the page and compared at startup: raise it with each merge into main. -->
+    <!-- Shown on the page and compared at startup: raise it with each release, with its lines in CHANGELOG.md and a vX.Y.Z tag. -->
     <Version>0.9.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <InvariantGlobalization>true</InvariantGlobalization>

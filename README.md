@@ -37,7 +37,7 @@ flowchart LR
 
 ## Getting started without a terminal
 
-1. Download the folder (Code, then Download ZIP) and unzip it.
+1. Download the latest version from the [releases](https://github.com/paoli01/forward-factory/releases) (Source code, zip) and unzip it. What changed is in the [changelog](CHANGELOG.md).
 2. Double-click `Forward Factory.cmd`. If the .NET 10 SDK is missing, it offers to install it.
 3. The Installation page opens in your browser. Choose your agent or paste an API key, then "Install and test".
 4. Write your ticket: **new software** (the factory creates the project) or **existing software** (it adds itself on a separate branch, `forward-factory/setup`). New software is born with its Git repo. Existing software keeps its own; if it has none, the factory creates it and first commits the existing code as it is on `main`. After that, the main branch no longer moves: each ticket has its branch, and you are the one who pushes and opens the PR. Any language works, as long as a command can build or test the code. For new software, only the languages installed on the machine are offered.
