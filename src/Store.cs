@@ -29,7 +29,6 @@ public class Store
         foreach (var file in Directory.EnumerateFiles(Path.Combine(Home, area), "run.json", SearchOption.AllDirectories))
         {
             var run = JsonSerializer.Deserialize<FactoryRun>(File.ReadAllText(file), Json.Options)!;
-            if (run.BaseBranch == Pipeline.OldSetupBranch) run.BaseBranch = Pipeline.SetupBranch;
             _runs[run.Id] = run;
             if (area == "runs" && run.Status is (RunStatus.Running or RunStatus.Queued))
             {

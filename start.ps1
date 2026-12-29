@@ -20,11 +20,8 @@ if (-not (HasSdk)) {
 dotnet build (Join-Path $PSScriptRoot 'src') -c Release -v quiet --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 # The `factory` command called by the IDE chat is a copy of this program: it must be the same version as the interface.
-$data = if ($env:FORWARD_FACTORY_HOME) { $env:FORWARD_FACTORY_HOME } else { Join-Path $HOME '.forward-factory' }
-. (Join-Path $PSScriptRoot 'move-old-data.ps1')
-MoveOldData $data
-$bin = Join-Path $data 'bin'
-if (Test-Path $bin) {
+$bin = Join-Path $(if ($env:FORWARD_FACTORY_HOME) { $env:FORWARD_FACTORY_HOME } else { Join-Path $HOME '.forward-factory' }) 'bin'
+if (Test-Path (Join-Path $bin 'ForwardFactory.dll')) {
     try { Copy-Item (Join-Path $PSScriptRoot 'src/bin/Release/net10.0/*') $bin -Recurse -Force -ErrorAction Stop }
     catch { Write-Host "The factory command could not be updated, an agent is using it. Stop the chat, then start Forward Factory again. $($_.Exception.Message)" -ForegroundColor Yellow }
 }

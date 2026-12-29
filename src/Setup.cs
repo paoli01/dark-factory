@@ -123,7 +123,6 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
             // The requested outputs are added on the starting branch, not on the branch of a finished ticket.
             if (engines.IdeMode) await Ide.Free(repo, t.SetAside);
         }
-        else if (engines.IdeMode && Directory.Exists(repo) && await OldName(repo)) await Ide.Free(repo, t.SetAside);
         if (t.Intent == "new") Directory.CreateDirectory(Path.GetDirectoryName(repo)!);
         Start(new(engines.IdeMode ? Engines.Ide : engines.Current()!.Id, null, repo, null, null, t.Intent == "new", Template: t.Template, Ticket: t));
         return null;
@@ -204,15 +203,12 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     /// <summary>Everything the factory needs is committed. It starts from the last commit, not from the files on disk.</summary>
     public async Task<bool> Prepared(string repo)
     {
-        if (!Directory.Exists(repo) || await OldName(repo)) return false;
+        if (!Directory.Exists(repo)) return false;
         string[] needed = ["factory.json", "openspec/config.yaml", .. engines.IdeMode ? new[] { ".github/agents/forward-factory.agent.md", ".github/agents/forward-factory-goldfish.agent.md", ".github/prompts/forward-factory.prompt.md" } : []];
         foreach (var f in needed)
             if (!(await Shell.Git(repo, "cat-file", "-e", "HEAD:" + f)).Ok) return false;
         return true;
     }
-
-    /// <summary>Equipped when the product was called Dark Factory: setup.ps1 replaces its files before the next ticket.</summary>
-    public static async Task<bool> OldName(string repo) => (await Shell.Git(repo, "cat-file", "-e", "HEAD:.dark-factory")).Ok || (await Shell.Git(repo, "cat-file", "-e", "HEAD:.github/workflows/dark-factory.yml")).Ok;
 
     static string NewRepo(TicketRequest t)
     {

@@ -211,8 +211,6 @@ else {
 }
 
 # ---------------------------------------------------------------- 3. the blocking point
-. (Join-Path $PSScriptRoot 'move-old-data.ps1')
-MoveOldData $FactoryHome
 if ($Ide) {
     Step '3. Checking tool called by the chat'
     $bin = Join-Path $FactoryHome 'bin'
@@ -391,13 +389,6 @@ Push-Location $RepoPath
 try {
     if (-not $New -and (git status --porcelain)) { throw 'The repo has changes in progress. Commit or stash them first.' }
 
-    # Repo equipped when the product was called Dark Factory.
-    if ((git rev-parse -q --verify 'refs/heads/dark-factory/setup') -and -not (git rev-parse -q --verify "refs/heads/$SetupBranch")) {
-        Native 'git branch' { git branch -m 'dark-factory/setup' $SetupBranch }
-        $target = git config dark-factory.target
-        if ($target) { Native 'git config' { git config forward-factory.target $target } }
-    }
-
     # The original code does not move: everything the factory adds goes on its own branch, which the user merges or discards.
     if (-not $New -and $Commit) {
         $from = git symbolic-ref --short -q HEAD
@@ -461,29 +452,7 @@ try {
         Ok 'OpenSpec initialized'
     }
 
-    # The old names go, the history of the project stays. Signed reports are not touched.
-    $renamed = Test-Path '.dark-factory/factory.cmd'
-    if (Test-Path '.dark-factory') {
-        New-Item -ItemType Directory -Force '.forward-factory/history' | Out-Null
-        foreach ($t in @(Get-ChildItem '.dark-factory/history' -Directory -ErrorAction SilentlyContinue)) {
-            if (-not (Test-Path ".forward-factory/history/$($t.Name)")) { Native 'git mv' { git mv ".dark-factory/history/$($t.Name)" ".forward-factory/history/$($t.Name)" } }
-        }
-        Native 'git rm' { git rm -rq --ignore-unmatch '.dark-factory' '.github/hooks/dark-factory.json' '.github/prompts/dark-factory.prompt.md' '.github/agents/dark-factory*.agent.md' }
-        if (Test-Path '.dark-factory') { Remove-Item '.dark-factory' -Recurse -Force }
-        Ok 'files of the previous version replaced, history kept'
-    }
-    if (Test-Path '.github/workflows/dark-factory.yml') {
-        Native 'git mv' { git mv '.github/workflows/dark-factory.yml' '.github/workflows/forward-factory.yml' }
-    }
-
-    foreach ($f in 'factory.json', '.dockerignore', '.github/workflows/forward-factory.yml') {
-        if (-not (Test-Path $f)) { continue }
-        $file = Join-Path $RepoPath $f
-        $text = [IO.File]::ReadAllText($file)
-        if ($text -match 'dark.factory') { WriteUtf8 $file (($text -replace 'Dark Factory', 'Forward Factory') -replace 'dark-factory', 'forward-factory') }
-    }
-
-    if ($Ide -or $renamed) {
+    if ($Ide) {
         # Only the factory's files are written: the rest of .github is not touched.
         Copy-Item (Join-Path $PSScriptRoot 'ide/*') $RepoPath -Recurse -Force
         if ($env:OS -ne 'Windows_NT') { Copy-Item (Join-Path $PSScriptRoot 'ide/.github'), (Join-Path $PSScriptRoot 'ide/.forward-factory') $RepoPath -Recurse -Force }

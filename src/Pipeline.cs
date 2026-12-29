@@ -188,16 +188,6 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     /// <summary>On existing software, the factory's files live on their own branch: the main one stays untouched until the PR.</summary>
     public const string SetupBranch = "forward-factory/setup";
 
-    /// <summary>The same branch, when the product was called Dark Factory. Renamed once, when the application starts.</summary>
-    public const string OldSetupBranch = "dark-factory/setup";
-
-    public static async Task RenameSetupBranch(string repo)
-    {
-        if (!Directory.Exists(repo) || !(await Shell.Git(repo, "rev-parse", "-q", "--verify", "refs/heads/" + OldSetupBranch)).Ok) return;
-        if (!(await Shell.Git(repo, "branch", "-m", OldSetupBranch, SetupBranch)).Ok) return;
-        if (await Shell.Git(repo, "config", "dark-factory.target") is { Ok: true } t) await Shell.Git(repo, "config", "forward-factory.target", t.Output.Trim());
-    }
-
     /// <summary>The branch the PR targets.</summary>
     public static async Task<string> TargetOf(string repo, string branch) =>
         branch == SetupBranch && await Shell.Git(repo, "config", "forward-factory.target") is { Ok: true } t ? t.Output.Trim() : "";
@@ -225,20 +215,9 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
     {
         if ((await Shell.GitOk(repo, "rev-parse", "--abbrev-ref", "HEAD")) != run.BaseBranch) throw new FactoryException($"First switch the repo to {run.BaseBranch}, then try again.");
         var merge = await Shell.Git(repo, "merge", "--no-ff", "-m", $"merge: {run.Title}", run.Branch);
-        if (merge.Ok) { await KeepHistory(repo); return; }
+        if (merge.Ok) return;
         await Shell.Git(repo, "merge", "--abort");
         throw new FactoryException($"Merging '{run.Title}' failed, nothing changed. Do it by hand.\n{merge.Output.Trim()}");
-    }
-
-    /// <summary>A ticket finished when the product was called Dark Factory brings its evidence under the old name.</summary>
-    static async Task KeepHistory(string repo)
-    {
-        var old = Path.Combine(repo, ".dark-factory", "history");
-        if (!Directory.Exists(old)) return;
-        Directory.CreateDirectory(Impact.HistoryOf(repo));
-        foreach (var name in Directory.GetDirectories(old).Select(d => Path.GetFileName(d)!).Where(n => !Directory.Exists(Path.Combine(Impact.HistoryOf(repo), n))))
-            await Shell.GitOk(repo, "mv", $".dark-factory/history/{name}", $".forward-factory/history/{name}");
-        await Shell.GitOk(repo, "commit", "-q", "--amend", "--no-edit");
     }
 
     /// <summary>Verdict of the goldfish: null if it gave none.</summary>
