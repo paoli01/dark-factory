@@ -87,7 +87,7 @@ Choose "Copilot in the IDE" during installation. No agent CLI is installed. The 
 
 **While the agent works,** the page says which step is running and for how long. It lists what the agent is doing as it happens: the commands it runs, the files it reads and writes, the checks of the factory. "Where the time went" splits the time of the ticket between the agent, the checks and you. If it lasts longer than usual, it tells you to look at the chat, which may be waiting for you to allow a command. The IDE is asked once per machine. On Windows, the page keeps the focus while the idea is refined and the spec written. From the approval on, VS Code comes to the front: that is where the agent changes the code.
 
-**Commands allowed in advance.** The hook of the project allows, without asking you, what reads, builds, runs or checks the software without modifying it: `factory clarify`, `spec`, `spec-review`, `status`, `check` and `finish`, and during a ticket `dotnet run`, `test` and `build` or their equivalents in Node, Python, Java, Go and Rust, and what only reads the files of the project or its Git history. Every command of the line must be one of these and stay in the folder of the project. The rest still asks: `factory start`, package installation, writing or deleting a file, any other Git command, any unknown command. Approving, signing and resuming stay yours.
+**Commands allowed in advance.** The hook of the project allows, without asking you, what reads, builds, runs or checks the software without modifying it: `factory start`, `clarify`, `spec`, `spec-review`, `status`, `check` and `finish`, and during a ticket `dotnet run`, `test` and `build` or their equivalents in Node, Python, Java, Go and Rust, and what only reads the files of the project or its Git history. Every command of the line must be one of these and stay in the folder of the project. Files written from the terminal are refused: the agent uses the file editor, where you see each change. The rest still asks: package installation, deleting a file, any other Git command, any unknown command. Approving, signing and resuming stay yours.
 
 Running the software runs the code the agent just wrote. The hook knows the command, not what that code does: if it writes to a database or calls a service, use a test environment.
 
@@ -95,10 +95,14 @@ If your version of VS Code asks anyway, add this to your **User** settings (Wind
 
 ```json
 "chat.tools.terminal.autoApprove": {
-  "/^\\.\\\\\\.dark-factory\\\\factory\\.cmd (clarify|spec|spec-review|status|check|finish)$/": { "approve": true, "matchCommandLine": true },
+  "/^\\.\\\\\\.dark-factory\\\\factory\\.cmd (start|clarify|spec|spec-review|status|check|finish)$/": { "approve": true, "matchCommandLine": true },
   "/^dotnet (run|test|build)\\b/": true
 }
 ```
+
+**Fewer round trips.** A check lists every problem it can know at once: the tests, their quality, the traceability and the hidden tests, instead of one layer per round. The agent gets the criteria of the reviewer before it codes. The reviewer gives all its findings the first time; its next review verifies the corrections and what changed since, and rejects the rest only for a missing scenario or a bug it can demonstrate. A rejected review counts as a red round, up to `maxIterations`. And the agent may start the software by hand three times between two checks: after that, the hook refuses and asks for one data-driven test.
+
+**Existing tests that the ticket contradicts.** They are locked. When the approved spec makes one of them wrong, the agent names it and asks you, instead of going round in circles. If you agree, it runs `factory allow-tests`, which VS Code asks you to confirm.
 
 **What you approve is what you read.** The spec reaches you after the reviewer, who sends it back to the agent once at most. From then on the agent can no longer resubmit it: remaining gaps are shown to you, and you decide. If the files change anyway, the approval is refused and the new version is displayed. A change you ask for in the chat goes through `factory revise`.
 

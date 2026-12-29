@@ -75,7 +75,7 @@ public static class Trace
     }
 
     /// <summary>Every scenario of the spec must cite code that exists and tests that the factory saw pass.</summary>
-    public static Check Verify(List<SpecScenario> spec, TraceFile? trace, string? problem, List<TestResult> results, string repo)
+    public static Check Verify(List<SpecScenario> spec, TraceFile? trace, string? problem, List<TestResult> results, string repo, bool red = false)
     {
         List<string> bad = problem is null ? [] : [problem];
         if (trace is not null)
@@ -92,7 +92,7 @@ public static class Trace
                 {
                     var runs = Matching(t, results);
                     if (runs.Count == 0) bad.Add($"{at}: the test \"{t}\" did not run.");
-                    else if (runs.Any(r => r.Outcome != "passed")) bad.Add($"{at}: the test \"{t}\" did not pass.");
+                    else if (!red && runs.Any(r => r.Outcome != "passed")) bad.Add($"{at}: the test \"{t}\" did not pass.");
                 }
             }
         // Without the real names, the agent guesses and burns a round each time.

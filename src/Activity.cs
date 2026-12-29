@@ -34,6 +34,13 @@ public static class Activity
         return Get("query", "pattern", "includePattern") is { } q ? "Searches " + q : tool == "" ? "Works" : "Uses " + tool;
     }
 
+    /// <summary>How many lines of one kind since the last line that starts with `mark`.</summary>
+    public static int Count(string folder, string start, Regex kind, string mark)
+    {
+        try { return File.ReadLines(Path.Combine(folder, FileName)).Select(l => l[(l.IndexOf('|') + 1)..]).Aggregate(0, (n, t) => t.StartsWith(mark) ? 0 : t.StartsWith(start) && kind.IsMatch(t[start.Length..]) ? n + 1 : n); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
     /// <summary>The latest first. since: the start of the ticket, so that older files do not count.</summary>
     public static async Task<List<Act>> Latest(string folder, string repo, DateTimeOffset since, int most = 6)
     {

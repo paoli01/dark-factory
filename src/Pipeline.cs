@@ -275,22 +275,27 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             it.Checks.AddRange(await Gates(run, cfg, ct));
             await Report.Write(store, this, run);
             store.Save(run);
-            if (Red(it) is { } red) { feedback = red; continue; }
-
-            if (await TestCases.Load(run.Repo, cfg) is { } hidden)
+            if (Runnable(cfg, it.Checks) && await TestCases.Load(run.Repo, cfg) is { } hidden)
             {
                 Enter(run, Stage.Holdout);
                 var h = await TestCases.Replay(store, run, hidden, ct);
                 it.Checks.Add(h);
                 store.Save(run);
-                if (!h.Ok) { feedback = h.Detail; continue; }
             }
+            if (Red(it) is { } red) { feedback = red; continue; }
 
             Enter(run, Stage.Review);
             await Shell.GitOk(wt, "add", "-A");
             await File.WriteAllTextAsync(Path.Combine(wt, ".factory", "diff.patch"), await Shell.GitOk(wt, "diff", "--cached", run.SpecCommit), ct);
             var sw = Stopwatch.StartNew();
-            var review = await agent.Ask(run, cfg, "review", Prompts.Review(run), cfg.Models.Review, true, ct);
+            // The second review looks at the corrections, not at everything again.
+            var before = run.ReviewedTree;
+            run.ReviewedTree = await Shell.GitOk(wt, "write-tree");
+            var again = before is not null && File.Exists(Path.Combine(wt, ".factory", Prompts.Previous));
+            if (again) await File.WriteAllTextAsync(Path.Combine(wt, ".factory", Prompts.Since), await Shell.GitOk(wt, "diff", before!, run.ReviewedTree), ct);
+            var review = await agent.Ask(run, cfg, "review", Prompts.Review(run) + (again ? Prompts.Again : ""), cfg.Models.Review, true, ct);
+            if (Verdict(review) is null) run.ReviewedTree = before;
+            else await File.WriteAllTextAsync(Path.Combine(wt, ".factory", Prompts.Previous), review, ct);
             var verdict = Verdict(review);
             run.ReviewSummary = Agent.Tail(review, 4000);
             it.Checks.Add(new("review", verdict == "PASS", sw.Elapsed.TotalSeconds, verdict is null ? "The reviewer gave no verdict." : run.ReviewSummary));
@@ -330,7 +335,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         return [.. (diff + "\n" + fresh).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct()];
     }
 
-    /// <summary>Everything a check verifies, from the cheapest gate to the most expensive. A red stops the rest.</summary>
+    /// <summary>Everything a check verifies, from the cheapest gate to the most expensive. A red build or test spares the security audit only.</summary>
     public async Task<List<Check>> Gates(FactoryRun run, FactoryConfig cfg, CancellationToken ct)
     {
         var repo = store.Worktree(run);
@@ -339,10 +344,16 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         Report.FreshResults(store, run);
         if (Zones.Verify(cfg, repo, touched) is { } zones) { checks.Add(zones); if (!zones.Ok) return checks; }
         checks.AddRange(await RunSensors(run, cfg, ct));
-        if (checks.Any(c => !c.Ok)) return checks;
+        var red = checks.FindIndex(c => !c.Ok);
         var quality = await TestQuality.Audit(repo, run, cfg, touched);
         await Report.SaveQuality(store, run, quality);
         checks.Add(TestQuality.Judge(quality));
+        if (red >= 0)
+        {
+            // Each problem kept for the next check costs the agent a whole round: what can be known now is said now.
+            checks.Add(await Report.Trace(store, this, run, checks[red].Name == cfg.Sensors[^1].Name));
+            return [.. checks.Where((c, i) => i <= red || !c.Ok)];
+        }
         var sw = Stopwatch.StartNew();
         var audit = await Security.Audit(repo, cfg, touched, l => store.Log(run, l), ct);
         await Report.SaveSecurity(store, run, audit);
@@ -385,6 +396,9 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         await Report.SaveTests(store, run, TestResults.Read(results, store.Worktree(run), since, output), baseline ? "tests-before.json" : "tests.json");
         return checks;
     }
+
+    /// <summary>The hidden tests need software that builds and passes its own tests, not a complete trace.</summary>
+    public static bool Runnable(FactoryConfig cfg, List<Check> checks) => !checks.Any(c => !c.Ok && (c.Name.StartsWith("zones") || cfg.Sensors.Any(s => s.Name == c.Name)));
 
     /// <summary>What is wrong, without the instructions to the agent that follow.</summary>
     public static string Cause(Check c) => c.Detail.Split("\n\n")[0].Trim();

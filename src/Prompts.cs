@@ -181,11 +181,8 @@ public static class Prompts
         {(feedback is null ? "" : $"\nThis is a retry. Your previous work is already in the working tree. The last checks failed:\n<failures>\n{feedback}\n</failures>\nFix the cause, not the symptom.\n")}
         """;
 
-    public static string Review(FactoryRun r) => $"""
-        You are an independent reviewer. You did not write this code. You cannot modify files.
-        Read the diff in `.factory/diff.patch` and the spec in `openspec/changes/{r.Id}/`.
-        `.factory/trace.json` says which tests prove each scenario: open those tests.
-
+    /// <summary>Told to the reviewer, and to the agent before it codes: a rejection that could be foreseen costs a round.</summary>
+    public const string Reasons = """
         Reject only for one of these reasons:
         1. a spec scenario is not implemented, or is implemented differently;
         2. a test is weakened, tautological, special-cased, or does not prove the scenario that trace.json links it to. Apply the BMAD Test Architect criteria, starting with the
@@ -194,8 +191,24 @@ public static class Prompts
         3. a bug you can demonstrate with a concrete input;
         4. a change unrelated to the spec.
         Style preferences are not a reason to reject.
+        """;
 
-        Give each finding with file and line, in at most 15 lines total. Finish with exactly one line:
+    public const string Previous = "review-previous.md", Since = "diff-since-review.patch";
+    public const string Again = $"""
+
+
+        This code was already reviewed. `.factory/{Previous}` holds that review and `.factory/{Since}` holds what changed since.
+        Check that each of its findings is solved, then review what changed. Do not review the rest again: reject it only for a scenario that is not implemented or a bug you can demonstrate.
+        """;
+
+    public static string Review(FactoryRun r) => $"""
+        You are an independent reviewer. You did not write this code. You cannot modify files.
+        Read the diff in `.factory/diff.patch` and the spec in `openspec/changes/{r.Id}/`.
+        `.factory/trace.json` says which tests prove each scenario: open those tests.
+
+        {Reasons}
+
+        Give each finding with file and line, in one or two lines. Give them all now: the next review only looks at the corrections. Finish with exactly one line:
         VERDICT: PASS
         or
         VERDICT: FAIL

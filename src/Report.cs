@@ -45,13 +45,13 @@ public static class Report
         File.Exists(QualityOf(store, run)) ? JsonSerializer.Deserialize<QualityReport>(await File.ReadAllTextAsync(QualityOf(store, run)), Json.Options) : null;
 
     /// <summary>The traceability check. The checked version is set aside: it is the one the report shows, even if the agent changes the file later.</summary>
-    public static async Task<Check> Trace(Store store, Pipeline pipeline, FactoryRun run)
+    public static async Task<Check> Trace(Store store, Pipeline pipeline, FactoryRun run, bool? complete = null)
     {
         var repo = store.Worktree(run);
         var file = Path.Combine(repo, ".factory", "trace.json");
         var (trace, problem) = await DarkFactory.Trace.Load(file);
         if (trace is not null) File.Copy(file, TraceOf(store, run), true); else File.Delete(TraceOf(store, run));
-        return DarkFactory.Trace.Verify([.. DarkFactory.Trace.Scenarios(pipeline.SpecFolder(run)).Where(s => run.WaiverOf(s.Name) is null)], trace, problem, await Tests(store, run), repo);
+        return DarkFactory.Trace.Verify([.. DarkFactory.Trace.Scenarios(pipeline.SpecFolder(run)).Where(s => run.WaiverOf(s.Name) is null)], trace, problem, complete == false ? [] : await Tests(store, run), repo, complete is not null);
     }
 
     /// <summary>The commands to try the software, as the agent gives them.</summary>

@@ -13,6 +13,10 @@ Run it yourself in the terminal, never through an execution sub-agent: you need 
 Only the two reviewers below are sub-agents. Be quick: no `openspec` command, no other skill, no re-reading of what you have just
 written, no comment between two steps except the progress line. The factory checks for you.
 
+Create and edit files with your file editor, never from the terminal: the factory refuses it. In the terminal, one simple command
+per call, no script, no variable, no loop: anything else makes the user confirm by hand. Read all the files you need in one turn,
+write them all in one turn.
+
 Follow the steps in order. Every command prints what to do next. If one fails, do what it says; never work around it.
 If you are unsure where you are, the chat was restarted, or the user says to continue, run `factory status` and follow it:
 the user can also edit, comment and approve the spec on the Dark Factory page, outside this chat.
@@ -44,15 +48,16 @@ prints, until it says that the ticket is written. Then go on below.
    after the user approves in a new message. Until then the spec is theirs: change nothing, whatever
    the review said. If they ask for a change in the chat, run `factory revise <their words>`, edit the spec, then run `factory spec`.
 4. **Code.** Read the spec, `test-plan.json` and `tasks.md` once, then implement. Put a test for every scenario in new test files, with many
-   inputs of the same kind in one data-driven test. Do not replay the cases by hand in the terminal, one command each. Existing tests
-   are locked. The spec is frozen: tick boxes in its tasks.md, change nothing else under `openspec/`. Never weaken,
+   inputs of the same kind in one data-driven test. Do not replay the cases by hand in the terminal, one command each: after three, the factory refuses. Existing tests
+   are locked. If the approved spec contradicts one, ask the user whether it may change, end your reply, and run `factory allow-tests`
+   only after their yes. The spec is frozen: tick boxes in its tasks.md, change nothing else under `openspec/`. Never weaken,
    skip or special-case a test. Follow `test-plan.json`: each test at its level, its mitigation exercised, highest risk
    first. `factory approve` prints the test quality criteria. Write `.factory/trace.json` in the format that `factory approve` printed: it feeds the
-   traceability matrix and the test report. Then run `factory check`.
-5. **Fix.** While `check` is red, fix the cause and run it again. Hidden acceptance scenarios only report a count:
+   traceability matrix and the test report. Check your work against the criteria of the review, also printed, then run `factory check`.
+5. **Fix.** While `check` is red, fix every problem it lists in one go, then run it again. Hidden acceptance scenarios only report a count:
    re-read the spec, do not look for the cases.
-6. **Review.** When `check` is green, call the agent named exactly `Dark Factory Review` as a subagent and give it only the change
-   name. Save its full answer, unedited, to `.factory/review.md`. If subagents are not available, ask the user to
+6. **Review.** When `check` is green, call the agent named exactly `Dark Factory Review` as a subagent and give it the change
+   name, and the message about the previous review if `check` printed one. Save its full answer, unedited, to `.factory/review.md`. If subagents are not available, ask the user to
    open a new chat, pick the `Dark Factory Review` agent, and paste its answer here. On `VERDICT: FAIL`, go to 5.
 7. **Evidence.** Run `factory finish`, then STOP and wait: the user reads the test report. Run `factory sign` only after
    they say they sign, in a new message. If something is wrong, run `factory return <their remark>` and go back to 5.

@@ -18,7 +18,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     public static bool Handles(string[] args) =>
         args.Length > 0 && (Commands.Contains(args[0]) || args[0] is "hook-stop" or "hook-tool");
 
-    public static readonly string[] Commands = ["start", "spec", "spec-review", "approve", "check", "finish", "sign", "return", "resume", "stop", "status", "clarify", "revise"];
+    public static readonly string[] Commands = ["start", "spec", "spec-review", "approve", "check", "finish", "sign", "return", "resume", "stop", "status", "clarify", "revise", "allow-tests"];
 
     public static async Task<int> Run(string[] args)
     {
@@ -43,6 +43,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
                 "return" => await ide.Return(string.Join(' ', args.Skip(1))),
                 "resume" => await ide.Resume(string.Join(' ', args.Skip(1))),
                 "clarify" => await ide.Clarify(),
+                "allow-tests" => await ide.AllowTests(),
                 "revise" => await ide.Revise(string.Join(' ', args.Skip(1))),
                 "stop" => await ide.Stop(),
                 "hook-stop" => await ide.HookStop(),
@@ -297,7 +298,8 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     }
 
     /// <summary>A chat may delegate each command to a sub-agent: one more model call, and its summary drops the link and the box for the user.</summary>
-    const string Direct = "Run every `factory` command yourself in the terminal, never through an execution sub-agent: you need its exact output. Do not run `openspec` and do not load skills for this.";
+    const string Direct = "Run every `factory` command yourself in the terminal, never through an execution sub-agent: you need its exact output. Do not run `openspec` and do not load skills for this. "
+        + "Create and edit files with your file editor, never from the terminal. In the terminal, one simple command per call: no script, no variable, no loop, otherwise the user has to confirm it by hand. Group what does not depend on each other: read all the files you need in one turn, write them all in one turn.";
 
     async Task<string> Spec()
     {
@@ -357,6 +359,16 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     }
 
     /// <summary>The user asks for a change in the chat: the only way back from their approval to the spec, with the comments of the page.</summary>
+    /// <summary>The approved spec contradicts an existing test: without this, the agent can only go round in circles until it is stopped.</summary>
+    async Task<string> AllowTests()
+    {
+        var run = await Need(Stage.Spec, Stage.SpecReview, Stage.Approve, Stage.Code, Stage.Sensors, Stage.Review);
+        run.AllowTestChanges = true;
+        run.GreenTree = null;
+        store.Save(run);
+        return "The user allows changes to existing tests, only where the approved spec changes the behaviour they check.\nNext: change these tests and nothing else in them, then go on where you were (`factory status` says where).";
+    }
+
     async Task<string> Revise(string words)
     {
         var run = await Need(Stage.Approve);
@@ -403,9 +415,9 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     static string CodeStep(FactoryRun run) =>
         $"read these files of `openspec/changes/{run.Id}/` once: `specs/*/spec.md`, `test-plan.json`, `tasks.md`. They replace the ticket, the spec guide, the brief, the proposal, the history and the chat before the approval: do not read those again. "
         + (run.Kind == TicketKind.NewSoftware && run.Iterations.Count == 0 ? "The software is new: there is no code of its own to analyse, only the starting skeleton. " : "In the code, read only what the spec touches. ")
-        + "Existing tests and everything under `openspec/` except tasks.md are locked: never change or delete them. Then implement it with one test per scenario in new test files, tick tasks.md. Put many inputs of the same kind in one data-driven test (Theory, test.each, parametrize). Do not replay the cases by hand in the terminal, one command each: the tests do it in one go. Then run `factory check`: it runs the build, the tests and every gate.\n" + Direct + "\n\n" + TestQuality.Rules + "\n" + Trace.Format;
+        + (run.AllowTestChanges ? "Existing tests may change only where the spec changes the behaviour they check. " : "Existing tests are locked: never change or delete them. If the approved spec contradicts one of them, do not look for a way around and do not check again: name the test, ask the user whether it may change, end your reply, and run `factory allow-tests` only after their yes. ") + "Everything under `openspec/` except tasks.md is locked. Then implement it with one test per scenario in new test files, tick tasks.md. Put many inputs of the same kind in one data-driven test (Theory, test.each, parametrize). Do not replay the cases by hand in the terminal, one command each: the tests do it in one go. Then run `factory check`: it runs the build, the tests and every gate, and lists every problem at once.\n" + Direct + "\n\n" + TestQuality.Rules + "\nA separate review comes next. Check your own work against its criteria before `factory check`, a rejection costs a whole round:\n" + Prompts.Reasons + "\n" + "\n" + Trace.Format;
 
-    static string ReviewStep(FactoryRun run) => $"Next: call the custom agent named exactly `Dark Factory Review` as a sub-agent for `{run.Id}`. Not `Dark Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`.";
+    static string ReviewStep(FactoryRun run) => $"Next: call the custom agent named exactly `Dark Factory Review` as a sub-agent for `{run.Id}`. Not `Dark Factory`, which is you. Save its full answer to .factory/review.md, then run `factory finish`." + (run.ReviewedTree is null ? "" : " Give it this message too, word for word:" + Prompts.Again);
 
     async Task<string> Check()
     {
@@ -416,6 +428,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         if (run.GreenTree is { } green && run.Stage == Stage.Review && green == await Tree() && new[] { Path.Combine(repo, ".factory", "trace.json"), TestCases.FileOf(repo) }.All(f => File.GetLastWriteTimeUtc(f) < File.GetLastWriteTimeUtc(Report.PathOf(store, run))))
             return $"GREEN already: nothing changed since the last check.\n{ReviewStep(run)}";
         run.GreenTree = null;
+        await KeepReview(run);
+        if (run.Iterations.LastOrDefault() is { Green: false } refused && refused.Checks[^1].Name == "review" && run.RedsSinceReturn >= cfg.MaxIterations)
+        {
+            await Report.Write(store, pipeline, run);
+            return Stuck(run, cfg, Pipeline.Red(refused)!);
+        }
         // Saved right away: the page shows the check in progress.
         run.Stage = Stage.Sensors;
         store.Save(run);
@@ -433,7 +451,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         else
         {
             it.Checks.AddRange(await pipeline.Gates(run, cfg, default));
-            if (it.Checks.All(c => c.Ok) && await TestCases.Load(repo, cfg) is { } hidden) it.Checks.Add(await TestCases.Replay(store, run, hidden, default));
+            if (Pipeline.Runnable(cfg, it.Checks) && await TestCases.Load(repo, cfg) is { } hidden) it.Checks.Add(await TestCases.Replay(store, run, hidden, default));
         }
         var summary = string.Join('\n', it.Checks.Select(c => $"{(c.Ok ? "PASS" : "FAIL")} {c.Name}"));
         it.Green = it.Checks.All(c => c.Ok);
@@ -443,9 +461,7 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         {
             if (run.RedsSinceReturn >= cfg.MaxIterations)
             {
-                Close(run, RunStatus.Failed);
-                return $"{summary}\n\n{red}\n\nRED {cfg.MaxIterations} times. Stop now. Explain to the user what still fails and what you tried. Only they can decide to run `factory resume`."
-                    + YourTurn("the factory is stuck", ("To do", "read what still fails above, or on the page"), ("To try again", "write a hint on the page and click \"Try again\", or reply here with a hint or \"resume\""), ("To give up", "reply \"stop\". The code stays on its branch"));
+                return $"{summary}\n\n{Stuck(run, cfg, red)}";
             }
             store.Save(run);
             return $"{summary}\n\n{red}\n\nRED ({run.RedsSinceReturn} of {cfg.MaxIterations}).\nNext: fix every cause above in one go. A test renamed or replaced must be renamed in .factory/trace.json too. Then run `factory check` again.";
@@ -453,10 +469,39 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         run.Stage = Stage.Review;
         var dir = Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName;
         await File.WriteAllTextAsync(Path.Combine(dir, "diff.patch"), await Shell.GitOk(repo, "diff", run.SpecCommit, tree));
+        run.ToReview = tree;
+        if (run.ReviewedTree is { } seen) await File.WriteAllTextAsync(Path.Combine(dir, Prompts.Since), await Shell.GitOk(repo, "diff", seen, tree));
         // A review is only valid for the code it read.
         File.Delete(Path.Combine(dir, "review.md"));
         store.Save(run);
         return $"{summary}\n\nGREEN.\n{ReviewStep(run)}";
+    }
+
+    /// <summary>Too many red rounds, whether from the checks or from the review: the user takes over.</summary>
+    string Stuck(FactoryRun run, FactoryConfig cfg, string red)
+    {
+        Close(run, RunStatus.Failed);
+        return $"{red}\n\nRED {cfg.MaxIterations} times. Stop now. Explain to the user what still fails and what you tried. Only they can decide to run `factory resume`."
+            + YourTurn("the factory is stuck", ("To do", "read what still fails above, or on the page"), ("To try again", "write a hint on the page and click \"Try again\", or reply here with a hint or \"resume\""), ("To give up", "reply \"stop\". The code stays on its branch"));
+    }
+
+    /// <summary>The review that has just been answered: a rejection is a red round like the others, and the next review starts from it.</summary>
+    async Task KeepReview(FactoryRun run)
+    {
+        var file = Path.Combine(repo, ".factory", "review.md");
+        if (!File.Exists(file)) return;
+        // Without a green check of this ticket before it, the file comes from another ticket.
+        if (run.ToReview is not null && await File.ReadAllTextAsync(file) is var text && Pipeline.Verdict(text) is { } verdict)
+        {
+            if (verdict != "PASS" && run.Iterations.LastOrDefault() is { Green: true } last)
+            {
+                last.Checks.Add(new("review", false, 0, Agent.Tail(text, 4000)));
+                last.Green = false;
+            }
+            run.ReviewedTree = run.ToReview;
+            File.Move(file, Path.Combine(repo, ".factory", Prompts.Previous), true);
+        }
+        else File.Delete(file);
     }
 
     async Task<string> Finish()
@@ -624,8 +669,12 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         var command = c.GetString()!;
         if (OnFactoryBranch() && Regex.IsMatch(command, @"holdouts|hidden-results|/api/(review|cases)"))
             return Decide("deny", "Dark Factory: the hidden acceptance tests of the user stay hidden.");
-        if (Regex.IsMatch(command, @"factory\.(cmd|sh)\S*\s+(approve|resume|sign)\b"))
-            return Decide("ask", "Dark Factory: this command is yours. Accept only if you have read the spec or the evidence, or if you want to restart a stopped ticket.");
+        if (OnFactoryBranch() && Writes.IsMatch(command))
+            return Decide("deny", "Dark Factory: create and edit files with your file editor, not from the terminal, where the user has to confirm each time. Then run the command alone.");
+        if (OnFactoryBranch() && ByHand.IsMatch(command) && Activity.Count(Folder(), "Runs ", ByHand, "▶ sensor") > MaxByHand)
+            return Decide("deny", $"Dark Factory: {MaxByHand} runs by hand since the last check, that is enough. Put the remaining cases in one data-driven test (Theory, test.each, parametrize), then run `factory check`.");
+        if (Regex.IsMatch(command, @"factory\.(cmd|sh)\S*\s+(approve|resume|sign|allow-tests)\b"))
+            return Decide("ask", "Dark Factory: this command is yours. Accept only if you have read the spec or the evidence, if you want to restart a stopped ticket, or if existing tests may change.");
         if (Regex.IsMatch(command, @"(^|[\s;&|(])(git\s+(-[Cc]\s+\S+\s+|-\S+\s+)*(push|commit|reset|checkout|switch|worktree|merge|rebase)|gh|npm\s+publish|dotnet\s+nuget)(\s|$)") && OnFactoryBranch())
             return Decide("deny", "Dark Factory: commits, branch changes and publishing are done by `factory` or by the user, not by the agent.");
         return Harmless(command) ? Decide("allow", "Dark Factory: this command reads, builds, runs or checks the software. It does not modify it.") : "{}";
@@ -634,11 +683,11 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     // Quoted text is inert, except what a shell still reads in double quotes. An escaped quote is not understood: the user is asked.
     static readonly Regex Quoted = new(@"""[^""$`\r\n]*(?<!\\)""|'[^'\r\n]*'");
     /// <summary>The factory: every step that leaves the code and the branch alone. Not `start`, which creates the branch, nor what the user decides.</summary>
-    static readonly Regex OwnStep = new(@"^(?:(?:&\s*)?(?:\.[\\/])?\.dark-factory[\\/]factory\.cmd|sh\s+(?:\./)?\.dark-factory/factory\.sh)\s+(?:clarify|spec|spec-review|status|check|finish)$");
+    static readonly Regex OwnStep = new(@"^(?:(?:&\s*)?(?:\.[\\/])?\.dark-factory[\\/]factory\.cmd|sh\s+(?:\./)?\.dark-factory/factory\.sh)\s+(?:start(?:\s+--(?:new|safety-net|allow-test-changes))*|clarify|spec|spec-review|status|check|finish)$");
     /// <summary>Build, test and run, for the languages of the factory. No package installation, no inline code, no publishing.</summary>
     static readonly Regex Runs = new(@"^(?:&\s*)?(?:dotnet\s+(?:run|test|build)|dotnet\s+[\w./\\-]+\.dll|(?:\.[\\/])?[\w./\\-]*(?:bin|dist|target)[\\/][\w./\\-]+|npm\s+(?:test|run\s+(?:test|build|lint))|node\s+(?:--(?:test|no-warnings|experimental-strip-types)\s+)*(?:--test|[\w./\\-]+\.[cm]?[jt]s)|(?:python3?|py)\s+-m\s+(?:pytest|unittest)|pytest|go\s+(?:run|test|build|vet)|cargo\s+(?:run|test|build|check)|mvn\s+(?:-q\s+|-B\s+)*(?:test|verify|compile))(?=\s|$)");
     /// <summary>Reading only, in the folder of the project. Not the options that run a program or write a file.</summary>
-    static readonly Regex Reads = new(@"^(?:Get-Content|gc|cat|type|Get-ChildItem|gci|ls|dir|Select-String|sls|rg|grep|findstr|Test-Path|Get-Location|pwd|head|tail|wc|git\s+(?:--no-pager\s+)?(?:status|diff|log|show|ls-files|rev-parse|blame))(?=\s|$)(?!.*\s(?:--pre|--output|--ext-diff|--textconv|--hostname-bin|-O)(?=[\s=]|$))", RegexOptions.IgnoreCase);
+    static readonly Regex Reads = new(@"^(?:Get-Content|gc|cat|type|Get-ChildItem|gci|ls|dir|Select-String|sls|rg|grep|findstr|Test-Path|Get-Location|pwd|head|tail|wc|git\s+(?:--no-pager\s+)?(?:status|diff|log|show|ls-files|rev-parse|blame|branch\s+--show-current))(?=\s|$)(?!.*\s(?:--pre|--output|--ext-diff|--textconv|--hostname-bin|-O)(?=[\s=]|$))", RegexOptions.IgnoreCase);
     /// <summary>What may follow a pipe: it shortens what is displayed.</summary>
     static readonly Regex Filters = new(@"^(?:(?:Select-Object|Select-String|sls|Measure-Object|Sort-Object|Format-Table|Format-List|ft|fl|grep|findstr|head|tail|wc|sort)(?=\s|$)(?!.*\s(?:-o|--output)(?=[\s=]|$))|Out-String$)", RegexOptions.IgnoreCase);
 
@@ -660,14 +709,16 @@ public class Ide(Store store, Pipeline pipeline, string repo)
         foreach (var part in Regex.Split(line, @"\s*(?:;|&&|\r?\n)\s*").Where(p => p.Trim() != ""))
         {
             var p = part.Trim();
-            // Shown together: errors and output.
-            p = Regex.Replace(p, @"\s+2>&1(?=\s|$)", "");
+            // Errors shown with the output, or left out.
+            p = Regex.Replace(p, @"\s+2>\s?(?:&1|/dev/null|\$null)(?=\s|$)", "", RegexOptions.IgnoreCase);
             var pipe = Regex.Split(p, @"\s*\|\s*");
             if (pipe.Skip(1).Any(f => !Filters.IsMatch(f) || Regex.IsMatch(f, @"[&<>`$(){}%^]") || !Inside(f))) return false;
             p = pipe[0].Trim();
             if (Regex.IsMatch(p, @"[&|<>`$(){}%^\u0000]") && !(p.StartsWith("& ") && !Regex.IsMatch(p[2..], @"[&|<>`$(){}%^]"))) return false;
             if (Regex.Match(p, @"^(?:cd|Set-Location)\s+(.+)$") is { Success: true } cd) { if (!Within(Plain(cd.Groups[1].Value).Trim(), here, exact: true)) return false; continue; }
             if (Regex.IsMatch(p, "^(?:(?:echo|Write-Host|Write-Output)\\s+[^-].*|\u0001\\d+\u0002|0)$")) continue;
+            // An empty folder in the project: nothing that Git or a build would see.
+            if (Regex.IsMatch(p, @"^mkdir\s+(?:-p\s+)?[\w./\\-]+$")) { if (!Inside(p)) return false; known = true; continue; }
             if (OwnStep.IsMatch(p)) { known = own = true; continue; }
             if (Reads.IsMatch(p)) { if (!Inside(p)) return false; known = true; continue; }
             if (!Runs.IsMatch(p) || Regex.IsMatch(p, @"^(?:&\s*)?node\s.*\s(?:-e|-p|-r|--eval|--print|--require|--import|--loader|--experimental-loader)(?=[\s=]|$)")) return false;
@@ -725,10 +776,18 @@ public class Ide(Store store, Pipeline pipeline, string repo)
     /// <summary>Tells the page what the agent is about to do, on a ticket or while an idea is refined. Nothing is recorded outside of that.</summary>
     static void Record(string tool, JsonElement args)
     {
-        var repo = Directory.GetCurrentDirectory();
-        var folder = Branch(repo) is { } b && b.StartsWith("factory/") ? Path.Combine(Store.DefaultHome, "ide", b["factory/".Length..]) : Path.Combine(Store.DefaultHome, Clarification.Area, Store.KeyOf(repo));
-        Activity.Add(folder, Activity.Describe(tool, args, repo));
+        Activity.Add(Folder(), Activity.Describe(tool, args, Directory.GetCurrentDirectory()));
     }
+
+    static string Folder() => Directory.GetCurrentDirectory() is var repo && Branch(repo) is { } b && b.StartsWith("factory/")
+        ? Path.Combine(Store.DefaultHome, "ide", b["factory/".Length..]) : Path.Combine(Store.DefaultHome, Clarification.Area, Store.KeyOf(repo));
+
+    /// <summary>A file written from the terminal: a here-document or a PowerShell cmdlet.</summary>
+    static readonly Regex Writes = new(@"<<-?\s*['""]?\w+|(?:^|[\s;&|(])(?:Set-Content|Add-Content|Out-File|New-Item)(?=\s|$)", RegexOptions.IgnoreCase);
+
+    /// <summary>Starting the software to look at one case. Told not to, an agent still replays its whole list this way, one call and one wait each.</summary>
+    static readonly Regex ByHand = new(@"(?:^|[\s;&|(])(?:dotnet\s+run|dotnet\s+[\w./\\-]+\.dll|go\s+run|cargo\s+run|java\s+-jar|node\s+(?!.*--test)[\w./\\-]+\.[cm]?[jt]s|(?:python3?|py)\s+[\w./\\-]+\.py|(?:\.[\\/])?[\w./\\-]*(?:bin|dist|target)[\\/][\w./\\-]+)(?=\s|$)");
+    const int MaxByHand = 3;
 
     // ---------- tools ----------
 

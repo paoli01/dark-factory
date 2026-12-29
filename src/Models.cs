@@ -82,7 +82,7 @@ public class FactoryRun
     public required string Title { get; init; }
     public required string Description { get; init; }
     public TicketKind Kind { get; init; }
-    public bool AllowTestChanges { get; init; }
+    public bool AllowTestChanges { get; set; }
     public string? Engine { get; init; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset? FinishedAt { get; set; }
@@ -109,6 +109,9 @@ public class FactoryRun
     public int AgentCalls { get; set; }
     /// <summary>IDE mode: git tree of the last green check, and refusals to hand back since that check.</summary>
     public string? GreenTree { get; set; }
+    /// <summary>The code given to the reviewer, then the code of the last review: the next one looks at the difference.</summary>
+    public string? ToReview { get; set; }
+    public string? ReviewedTree { get; set; }
     public int StopBlocks { get; set; }
     /// <summary>IDE mode: the decisions for which the page was already opened in front of the user.</summary>
     public List<string> Shown { get; set; } = [];

@@ -19,7 +19,12 @@ Reject only for one of these reasons:
 4. a change unrelated to the spec.
 Style preferences are not a reason to reject.
 
-Give each finding with file and line, in at most 15 lines total. Finish with exactly one line:
+Give each finding with file and line, in one or two lines. Give them all now: the next review only looks at the corrections.
+
+If you are told that this code was already reviewed, read `.factory/review-previous.md` and `.factory/diff-since-review.patch`:
+check that each finding is solved, then review what changed. Reject the rest only for reason 1 or 3.
+
+Finish with exactly one line:
 VERDICT: PASS
 or
 VERDICT: FAIL
