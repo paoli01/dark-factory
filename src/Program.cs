@@ -95,10 +95,11 @@ app.MapPost("/api/clarify/{id}/accept", async (string id, ClarifyAccept a) =>
     Clarification.Get(id) is { Done: false } c ? Results.Json(await setup.Accept(c, a.Accepted), Json.Options) : Results.NotFound(new { error = "This idea is no longer being refined." }));
 app.MapPost("/api/repo", async (RepoPath r) =>
 {
-    var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo);
+    var ide = r.Engine is { Length: > 0 } chosen ? chosen == Engines.Ide : engines.IdeMode;
+    var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo, ide);
     var (exe, docker, ci) = prepared ? await setup.Outputs(r.Repo) : default;
     var git = !Path.IsPathFullyQualified(r.Repo) || !Directory.Exists(r.Repo) || (await Shell.Git(r.Repo, "rev-parse", "--show-toplevel")).Ok;
-    return Results.Json(new { prepared, git, exe, docker, ci, dockerRuns = await setup.DockerRuns, open = prepared && engines.IdeMode ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
+    return Results.Json(new { prepared, git, exe, docker, ci, dockerRuns = await setup.DockerRuns, agent = setup.AgentOf(r.Repo), open = prepared && ide ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo, ide) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
 });
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });

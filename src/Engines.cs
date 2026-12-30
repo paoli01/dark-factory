@@ -313,10 +313,8 @@ public class Engines(Settings settings)
     public static string LabelOf(string? id) => id == Ide ? IdeLabel : Get(id).Label;
     public bool IdeMode => settings.Engine == Ide;
 
-    /// <summary>The engine chosen at installation, otherwise the first CLI found.</summary>
-    public Engine? Current() => settings.Engine is { } id && id != Ide ? Get(id)
-        : IdeMode ? null
-        : All.FirstOrDefault(e => e.Find() is not null);
+    /// <summary>The CLI chosen by the user. Never guessed: a CLI found on the machine may be forbidden by the company.</summary>
+    public Engine? Current() => settings.Engine is { } id && id != Ide ? Get(id) : null;
 
     public static Engine? FromKey(string key) => All.SelectMany(e => e.KeyPrefixes.Select(p => (e, p)))
         .Where(x => key.StartsWith(x.p, StringComparison.Ordinal)).OrderByDescending(x => x.p.Length).Select(x => x.e).FirstOrDefault();

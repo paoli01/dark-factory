@@ -4,6 +4,12 @@ What changes for the user, version by version. The version number is shown in th
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor version may change how the factory works.
 
+## 0.9.2 - 2026-12-30
+
+- A new ticket starts with the choice of the agent, at the top, with a link to install another one. It suggests the one this software already works with.
+- The factory no longer picks a CLI by itself because it is installed on the machine. Without a choice, it asks, and "Copilot in the IDE" is put forward.
+- When the company blocks Copilot CLI, the page says so and offers to start the same ticket again with Copilot in the IDE.
+
 ## 0.9.1 - 2026-12-30
 
 - Context on a ticket: "+ Add context" takes texts, files, folders and links, as many as needed, each with a note on what to look at. The page says at once what the agent will get, and what it will not.

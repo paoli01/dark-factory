@@ -101,7 +101,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     /// <summary>Repo ready: the ticket is written right away. Otherwise the project is created or equipped first, and null is returned: the rest is in State.</summary>
     public async Task<TicketReady?> Ask(TicketRequest t)
     {
-        if (!engines.IdeMode && engines.Current() is null) throw new FactoryException("No agent installed. Open Installation.");
+        if (t.Engine is { Length: > 0 }) Choose(t.Engine);
+        if (!engines.IdeMode && engines.Current() is null) throw new FactoryException("No agent chosen. Open Installation.");
         if (t.Intent == "new" && string.IsNullOrWhiteSpace(t.Title)) t = t with { Title = $"First version of {t.Name?.Trim()}" };
         if (string.IsNullOrWhiteSpace(t.Title) || string.IsNullOrWhiteSpace(t.Description)) throw new FactoryException("A title and a description are required.");
         var repo = t.Intent switch { "new" => NewRepo(t), "change" or "safety" => Existing(t.Repo), _ => throw new FactoryException("Choose what you want to do.") };
@@ -121,13 +122,33 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         {
             if (t.Intent == "new") throw new FactoryException($"{repo} already exists. Change the name, or choose 'Existing software'.");
             var (exe, docker, ci) = await Outputs(repo);
-            if ((exe || !t.Exe) && (docker || !t.Docker) && (ci || !t.Ci)) return await Write(t, repo);
+            if ((exe || !t.Exe) && (docker || !t.Docker) && (ci || !t.Ci) && (!engines.IdeMode || HasCommand)) return await Write(t, repo);
             // The requested outputs are added on the starting branch, not on the branch of a finished ticket.
             if (engines.IdeMode) await Ide.Free(repo, t.SetAside);
         }
         if (t.Intent == "new") Directory.CreateDirectory(Path.GetDirectoryName(repo)!);
         Start(new(engines.IdeMode ? Engines.Ide : engines.Current()!.Id, null, repo, null, null, t.Intent == "new", Template: t.Template, Ticket: t));
         return null;
+    }
+
+    /// <summary>The `factory` command that the IDE chat calls. Missing when only a CLI was installed: the preparation adds it.</summary>
+    static bool HasCommand => File.Exists(Path.Combine(Store.DefaultHome, "bin", "ForwardFactory.dll"));
+
+    /// <summary>The agent of the last ticket of this software. One that failed before writing a spec proves nothing: its agent may be blocked.</summary>
+    public string? AgentOf(string repo) => Path.IsPathFullyQualified(repo)
+        ? store.Runs.Concat(new Store("ide").Runs).Where(r => Store.KeyOf(r.Repo) == Store.KeyOf(repo) && !(r.SpecCommit == "" && r.Status is RunStatus.Failed or RunStatus.Stopped))
+            .MaxBy(r => r.CreatedAt)?.Engine
+        : null;
+
+    void Choose(string id)
+    {
+        if (id == settings.Engine) return;
+        if (id != Engines.Ide && Engines.Get(id).Find() is null) throw new FactoryException($"{Engines.LabelOf(id)} is not installed. Open Installation, or choose another agent.");
+        lock (_gate)
+        {
+            if (_running) throw new FactoryException("An installation is already running.");
+            settings.Choose(id);
+        }
     }
 
     /// <summary>The repo is ready, the ticket is not: the agent questions the user first.</summary>
@@ -157,7 +178,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     /// <summary>The user is done refining: the ticket is written with what they said and accepted, and starts.</summary>
     public async Task<TicketReady> Accept(Clarification c, List<int>? accepted)
     {
-        if (engines.IdeMode != (c.Engine == Engines.Ide)) throw new FactoryException("The agent was changed since this idea was opened. Choose the same one in Installation, or discard the idea.");
+        // Another ticket may have chosen another agent since: the idea ends with the one that refined it.
+        Choose(c.Engine);
         var ready = await Write(c.Ticket with { Description = c.Compose(accepted) }, c.Repo, c.Tail);
         // The page shows it again if it is reloaded before the chat has started.
         lock (_gate) if (_ready?.ClarifyId == c.Id) _ready = ready;
@@ -203,13 +225,13 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
     public Task<bool> DockerRuns { get; } = Task.Run(async () => { try { return (await Shell.Exec(new("docker", []), ["info"], Path.GetTempPath(), null, new CancellationTokenSource(8000).Token)).Ok; } catch (OperationCanceledException) { return false; } });
 
     /// <summary>A finished ticket whose work would be missing from the next one.</summary>
-    public Task<FactoryRun?> Finished(string repo) => Pipeline.Unmerged(engines.IdeMode ? new Store("ide").Runs : store.Runs, repo);
+    public Task<FactoryRun?> Finished(string repo, bool? ide = null) => Pipeline.Unmerged(ide ?? engines.IdeMode ? new Store("ide").Runs : store.Runs, repo);
 
     /// <summary>Everything the factory needs is committed. It starts from the last commit, not from the files on disk.</summary>
-    public async Task<bool> Prepared(string repo)
+    public async Task<bool> Prepared(string repo, bool? ide = null)
     {
         if (!Directory.Exists(repo)) return false;
-        string[] needed = ["factory.json", "openspec/config.yaml", .. engines.IdeMode ? new[] { ".github/agents/forward-factory.agent.md", ".github/agents/forward-factory-goldfish.agent.md", ".github/prompts/forward-factory.prompt.md" } : []];
+        string[] needed = ["factory.json", "openspec/config.yaml", .. ide ?? engines.IdeMode ? new[] { ".github/agents/forward-factory.agent.md", ".github/agents/forward-factory-goldfish.agent.md", ".github/prompts/forward-factory.prompt.md" } : []];
         foreach (var f in needed)
             if (!(await Shell.Git(repo, "cat-file", "-e", "HEAD:" + f)).Ok) return false;
         return true;

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.DataProtection;
 namespace ForwardFactory;
 
 /// <summary>
-/// Chosen engine and API keys. The engine is written by setup.ps1 in settings.json.
+/// Chosen engine and API keys. The engine is written in settings.json, by setup.ps1 or when a ticket chooses another one.
 /// The keys are encrypted; on Windows, only the account that entered them can read them back (DPAPI).
 /// </summary>
 public class Settings(Store store, IDataProtectionProvider protection)
@@ -26,6 +26,9 @@ public class Settings(Store store, IDataProtectionProvider protection)
             catch (JsonException) { return null; }
         }
     }
+
+    /// <summary>The agent chosen on a ticket: kept for the next ones, like the one chosen at installation.</summary>
+    public void Choose(string engine) => File.WriteAllText(Path.Combine(store.Home, "settings.json"), JsonSerializer.Serialize(new { engine }));
 
     public bool HasKey(Engine e) => File.Exists(KeyFile(e));
 
