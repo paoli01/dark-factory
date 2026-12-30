@@ -349,6 +349,11 @@ const TESTS=(t,open,red)=>{if(!t)return'';const n=t.hidden.length;
   ${open&&!t.locked?`<label><span>Add hidden tests, one per line: arguments => expected output</span><textarea id="hidden" spellcheck="false" style="min-height:64px" placeholder="&quot;FR00 1234&quot; => INVALID (exit 1)"></textarea></label><div id="attached"></div><label><span>Or a folder that holds them</span><input type="text" id="casefolder" spellcheck="false"></label>
   <label><span>Command that runs the software</span><input type="text" id="casecmd" spellcheck="false" value="${esc(t.command)}"></label><div class="row"><button id="addcases">Save the hidden tests</button>${n?'<button id="clearcases">Remove them all</button>':''}</div><p class="meta">A test the agent must know goes in your comments, at the bottom of the page: it becomes a scenario of the spec.</p>`:''}</details>`};
 
+/* what would stop the preparation, said before "Start", with what to type */
+function BLOCKED(el,b,again){el.hidden=!b;if(!b)return;const n=b.files.length;
+  el.innerHTML=`<p><b>Before this ticket can start:</b></p><ul>${n?`<li>${n} file${n>1?'s are':' is'} not committed: ${b.files.slice(0,5).map(f=>`<code>${esc(f)}</code>`).join(', ')}${n>5?' …':''}. Commit them, or put them aside with <code>git stash -u</code>.</li>`:''}${b.branch?`<li>${n?'Then switch':'Switch'} to the main branch: the software is on the branch of a ticket, <code>${esc(b.branch)}</code>. If you want to keep its work, merge it into the main branch.</li>`:''}</ul><button type="button">Check again</button>`;
+  el.querySelector('button').onclick=again}
+
 function form(fresh,again){
   const e=engine(state.engine),missing=!e?.installed||!state.openspec;
   if(missing)return install();
@@ -368,6 +373,7 @@ function form(fresh,again){
   <label><span>Created in</span><input type="text" name="parent" spellcheck="false" value="${esc(was.parent||state.workspace)}"></label></div>
   ${fresh?'':`<div><label><span>Project</span><select name="repo">${known.map(p=>`<option value="${esc(p.repo)}" ${p.repo===here?'selected':''}>${esc(p.name)}</option>`).join('')}</select><small id="repohelp"></small></label></div>`}
   <div data-for="change safety" ${fresh?'':'hidden data-off'}><label><span>Software folder</span><input type="text" ${fresh?'name="repo"':''} list="repos" spellcheck="false" placeholder="C:\\src\\MyApp" value="${esc(was.repo||state.repos[0]||'')}"><datalist id="repos">${state.repos.map(r=>`<option value="${esc(r)}">`).join('')}</datalist><small id="repohelp"></small></label></div>
+  <div id="blocked" class="box ask" hidden></div>
   <div data-for="change safety"><label><span>Title</span><input type="text" name="title" maxlength="100" value="${esc(was.title)}"></label></div>
   <div data-for="new change"><label><span>Reference, if the request comes from a tracker</span><input type="text" name="reference" data-opt spellcheck="false" placeholder="PAY-142, AB#2381 or a link" value="${esc(was.reference)}"><small>A Jira key, an Azure DevOps work item or its link. It is shown in the overview and in the test report.</small></label></div>
   <div data-for="new change safety"><label><span id="desclabel"></span><textarea name="description">${esc(was.description)}</textarea><small id="deschelp"></small></label></div>
@@ -418,6 +424,7 @@ function form(fresh,again){
     if(!picked&&r.agent&&r.agent!==f.engine.value&&document.querySelector(`[name=engine][value="${r.agent}"]`)){f.engine.value=r.agent;return check()}
     $('#open').hidden=!r.open;$('#opentitle').textContent=r.open||'';f.aside.checked=false;$('#undone').hidden=!r.done;$('#donetitle').textContent=r.done?.title||'';$('#donebase').textContent=r.done?.baseBranch||'';f.merge.checked=false;
     for(const k of ['exe','docker','ci'])if(has[k]&&!r[k])f[k].checked=false;has=r;outs();
+    BLOCKED($('#blocked'),r.blocked,check);
     $('#repohelp').textContent=r.prepared?'':(r.git?'':'This folder has no Git: the factory creates the repo and first records the existing code in it, as it is. ')+'First time on this software: the factory adds its files on a separate branch. The main branch is not modified, nothing is pushed.'};
   const sync=()=>{const k=f.intent.value;document.querySelectorAll('[data-for]').forEach(d=>{d.hidden=!d.dataset.for.split(' ').includes(k);d.querySelectorAll('input[type=text]:not([data-opt]),textarea:not([data-opt])').forEach(i=>i.required=!d.hidden)});
     const other=k==='new'&&f.template.value==='other',c=$('#cmds');c.hidden=k==='new'&&!other;if(other)c.open=true;f.test.required=other;

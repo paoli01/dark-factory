@@ -110,6 +110,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (Clarification.Open(repo) is { } idea) throw new FactoryException($"An idea is still being refined in this software: '{idea.Ticket.Title}'. Open it in the menu, then finish or discard it.");
         if (Directory.Exists(repo)) await Pipeline.LeaveSetupBranch(repo);
         var prepared = await Prepared(repo);
+        if (!prepared && t.Intent != "new" && await Blocked(repo) is { } b)
+            throw new FactoryException(string.Join(' ', new[] { b.Files.Length > 0 ? $"{b.Files.Length} file(s) not committed in this software: {string.Join(", ", b.Files.Take(5))}. Commit or stash them." : "", b.Branch is null ? "" : $"It is on the branch of a ticket, {b.Branch}. Switch to the main branch." }.Where(x => x != "")));
         // Read before anything starts: a page that needs a sign-in is said now, not after the project is prepared.
         await Context.Save(repo, t.Context);
         if (t.Cases is not null && !(prepared && t.Intent == "new"))
@@ -129,6 +131,15 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (t.Intent == "new") Directory.CreateDirectory(Path.GetDirectoryName(repo)!);
         Start(new(engines.IdeMode ? Engines.Ide : engines.Current()!.Id, null, repo, null, null, t.Intent == "new", Template: t.Template, Ticket: t));
         return null;
+    }
+
+    /// <summary>What setup.ps1 would refuse, all at once and before it starts: the files not committed, and the branch when it is the one of a ticket. null: nothing in the way.</summary>
+    public static async Task<(string[] Files, string? Branch)?> Blocked(string repo)
+    {
+        if (!(await Shell.Git(repo, "rev-parse", "--git-dir")).Ok) return null;
+        var files = (await Shell.GitOk(repo, "-c", "core.quotePath=false", "status", "--porcelain")).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Select(l => l[(l.IndexOf(' ') + 1)..].Trim()).ToArray();
+        var branch = (await Shell.Git(repo, "symbolic-ref", "--short", "-q", "HEAD")).Output.Trim();
+        return files.Length == 0 && !branch.StartsWith("factory/") ? null : (files, branch.StartsWith("factory/") ? branch : null);
     }
 
     /// <summary>The `factory` command that the IDE chat calls. Missing when only a CLI was installed: the preparation adds it.</summary>

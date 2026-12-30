@@ -9,6 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor v
 - A new ticket starts with the choice of the agent, at the top, with a link to install another one. It suggests the one this software already works with.
 - The factory no longer picks a CLI by itself because it is installed on the machine. Without a choice, it asks, and "Copilot in the IDE" is put forward.
 - When the company blocks Copilot CLI, the page says so and offers to start the same ticket again with Copilot in the IDE.
+- On existing software, files not committed or a wrong branch are shown in the form, before the ticket starts, with what to do.
 
 ## 0.9.1 - 2026-12-30
 
