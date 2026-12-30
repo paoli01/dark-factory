@@ -151,6 +151,8 @@ public static class Context
     /// <summary>Generated or downloaded folders: they are not what the user points at.</summary>
     static readonly HashSet<string> Generated = new(StringComparer.OrdinalIgnoreCase) { ".git", ".vs", ".idea", ".factory", ".gradle", ".venv", "venv", "node_modules", "bin", "obj", "dist", "target", "__pycache__" };
     /// <summary>Files made to hold a secret: they would be sent to the provider of the agent.</summary>
+    public static bool HoldsSecret(string file) => File.Exists(file) && (Private.IsMatch(Path.GetFileName(file)) || new FileInfo(file).Length < MaxFile && Security.HasSecret(File.ReadAllText(file)));
+
     static readonly Regex Private = new(@"^(\.env(\..+)?|\.npmrc|\.netrc|secrets\.json|id_(rsa|dsa|ecdsa|ed25519).*|.+\.(pfx|p12|pem|key|snk|kdbx|jks))$", RegexOptions.IgnoreCase);
 
     static async Task<ContextRead> FromDisk(ContextItem i, int n, string? repo, string? keep)

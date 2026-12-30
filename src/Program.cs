@@ -99,9 +99,10 @@ app.MapPost("/api/repo", async (RepoPath r) =>
     var prepared = Path.IsPathFullyQualified(r.Repo) && await setup.Prepared(r.Repo, ide);
     var (exe, docker, ci) = prepared ? await setup.Outputs(r.Repo) : default;
     var git = !Path.IsPathFullyQualified(r.Repo) || !Directory.Exists(r.Repo) || (await Shell.Git(r.Repo, "rev-parse", "--show-toplevel")).Ok;
-    var blocked = !prepared && Path.IsPathFullyQualified(r.Repo) && Directory.Exists(r.Repo) ? await Setup.Blocked(r.Repo) : null;
-    return Results.Json(new { prepared, blocked = blocked is { } b ? new { b.Files, b.Branch } : null, git, exe, docker, ci, dockerRuns = await setup.DockerRuns, agent = setup.AgentOf(r.Repo), open = prepared && ide ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo, ide) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
+    var blocked = Path.IsPathFullyQualified(r.Repo) && Directory.Exists(r.Repo) ? await Setup.Blocked(r.Repo, prepared, ide) : null;
+    return Results.Json(new { prepared, blocked, git, exe, docker, ci, dockerRuns = await setup.DockerRuns, agent = setup.AgentOf(r.Repo), open = prepared && ide ? await Ide.OpenTicket(r.Repo) : null, done = prepared && await setup.Finished(r.Repo, ide) is { } d ? new { d.Title, d.BaseBranch } : null }, Json.Options);
 });
+app.MapPost("/api/repo/save", async (SaveWorkRequest r) => { await Setup.SaveWork(r); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/login", (string id) => { Setup.Login(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/engines/{id}/forget-key", (string id) => { settings.DeleteKey(Engines.Get(id)); return Results.NoContent(); });
 app.MapPost("/api/runs", (NewTicket t) => Results.Json(pipeline.Create(t), Json.Options));

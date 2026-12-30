@@ -182,6 +182,10 @@ public record Waiver(string Test, string Label, string Reason, string By, DateTi
 public record WaiverRequest(string Test, string Reason);
 public record Return(string Reason, DateTimeOffset At);
 public record SignRequest(string Name, string? Condition = null);
+/// <summary>What stops a ticket on existing software. Branch: the one of a ticket, where nothing can start.</summary>
+public record Blockage(string[] Files, string? Branch, string? Main);
+/// <summary>FromMain: the ticket starts from the main branch, without this work. Otherwise from the new branch.</summary>
+public record SaveWorkRequest(string? Repo, string? Branch, string? Message, bool FromMain = false);
 /// <summary>Engine: the agent selected in the form, null for the one in use.</summary>
 public record RepoPath(string Repo, string? Engine = null);
 public record Feedback(string Comment);

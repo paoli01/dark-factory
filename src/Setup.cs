@@ -110,7 +110,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (Clarification.Open(repo) is { } idea) throw new FactoryException($"An idea is still being refined in this software: '{idea.Ticket.Title}'. Open it in the menu, then finish or discard it.");
         if (Directory.Exists(repo)) await Pipeline.LeaveSetupBranch(repo);
         var prepared = await Prepared(repo);
-        if (!prepared && t.Intent != "new" && await Blocked(repo) is { } b)
+        if (t.Intent != "new" && await Blocked(repo, prepared, engines.IdeMode) is { } b)
             throw new FactoryException(string.Join(' ', new[] { b.Files.Length > 0 ? $"{b.Files.Length} file(s) not committed in this software: {string.Join(", ", b.Files.Take(5))}. Commit or stash them." : "", b.Branch is null ? "" : $"It is on the branch of a ticket, {b.Branch}. Switch to the main branch." }.Where(x => x != "")));
         // Read before anything starts: a page that needs a sign-in is said now, not after the project is prepared.
         await Context.Save(repo, t.Context);
@@ -133,13 +133,68 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         return null;
     }
 
-    /// <summary>What setup.ps1 would refuse, all at once and before it starts: the files not committed, and the branch when it is the one of a ticket. null: nothing in the way.</summary>
-    public static async Task<(string[] Files, string? Branch)?> Blocked(string repo)
+    /// <summary>
+    /// What would stop a ticket on existing software, all at once and before it starts: the files not committed, and the branch when it is the one of a ticket.
+    /// Main: the branch to go back to, null when there is none. null: nothing in the way.
+    /// </summary>
+    public static async Task<Blockage?> Blocked(string repo, bool prepared, bool ide)
     {
         if (!(await Shell.Git(repo, "rev-parse", "--git-dir")).Ok) return null;
-        var files = (await Shell.GitOk(repo, "-c", "core.quotePath=false", "status", "--porcelain")).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Select(l => l[(l.IndexOf(' ') + 1)..].Trim()).ToArray();
         var branch = (await Shell.Git(repo, "symbolic-ref", "--short", "-q", "HEAD")).Output.Trim();
-        return files.Length == 0 && !branch.StartsWith("factory/") ? null : (files, branch.StartsWith("factory/") ? branch : null);
+        var ticket = branch.StartsWith("factory/");
+        if (prepared)
+        {
+            // A CLI works in a copy taken from the last commit. In the IDE, an open ticket is set aside with its files, and a finished one leaves its branch by itself.
+            if (!ide || await Ide.OpenTicket(repo) is not null) return null;
+            ticket = ticket && new Store("ide").Get(branch["factory/".Length..]) is null;
+        }
+        var files = await Uncommitted(repo);
+        return files.Length == 0 && !ticket ? null : new(files, ticket ? branch : null, await MainOf(repo));
+    }
+
+    static async Task<string[]> Uncommitted(string repo) =>
+        [.. (await Shell.GitOk(repo, "-c", "core.quotePath=false", "status", "--porcelain", "--no-renames", "-uall", "-z")).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimStart()).Select(l => l[(l.IndexOf(' ') + 1)..].Trim())];
+
+    /// <summary>The same rule as setup.ps1.</summary>
+    static async Task<string?> MainOf(string repo)
+    {
+        var origin = (await Shell.Git(repo, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")).Output.Trim();
+        foreach (var b in new[] { origin.StartsWith("origin/") ? origin["origin/".Length..] : "", "main", "master" })
+            if (b != "" && (await Shell.Git(repo, "rev-parse", "-q", "--verify", "refs/heads/" + b)).Ok) return b;
+        return null;
+    }
+
+    /// <summary>The work in progress of the user goes on a new branch, that they name. Nothing is pushed, and the branch they were on does not move.</summary>
+    public static async Task SaveWork(SaveWorkRequest r)
+    {
+        var repo = Existing(r.Repo);
+        var branch = r.Branch?.Trim() ?? "";
+        if (branch == "" || branch.StartsWith('-') || !(await Shell.Git(repo, "check-ref-format", "--branch", branch)).Ok) throw new FactoryException("This branch name is not valid: no spaces, for example work/payment.");
+        if (branch.StartsWith("factory/") || branch.StartsWith("forward-factory/")) throw new FactoryException("Names in factory/ and forward-factory/ are kept for the factory. Choose another one.");
+        if ((await Shell.Git(repo, "rev-parse", "-q", "--verify", "refs/heads/" + branch)).Ok) throw new FactoryException($"The branch {branch} already exists. Choose another name.");
+        var files = await Uncommitted(repo);
+        if (files.Length > 0 && string.IsNullOrWhiteSpace(r.Message)) throw new FactoryException("Write the message of the commit.");
+        if (files.Where(f => Context.HoldsSecret(Path.Combine(repo, f))).ToList() is { Count: > 0 } secrets)
+            throw new FactoryException($"Not committed, a secret would enter the Git history: {string.Join(", ", secrets.Take(5))}. Add it to .gitignore, or commit it yourself if it is not one.");
+        var main = r.FromMain ? await MainOf(repo) ?? throw new FactoryException("The main branch was not found.") : null;
+
+        var from = (await Shell.Git(repo, "symbolic-ref", "--short", "-q", "HEAD")).Output.Trim();
+        await Shell.GitOk(repo, "switch", "-q", "-c", branch);
+        if (files.Length > 0)
+        {
+            var done = await Shell.Git(repo, "-c", "core.safecrlf=false", "add", "-A");
+            if (done.Ok) done = await Shell.Git(repo, "commit", "-q", "-m", r.Message!.Trim());
+            if (!done.Ok)
+            {
+                // A hook or a missing identity: everything goes back to where it was.
+                await Shell.Git(repo, "reset", "-q");
+                if (from != "" && (await Shell.Git(repo, "switch", "-q", from)).Ok) await Shell.Git(repo, "branch", "-q", "-D", branch);
+                throw new FactoryException($"Git refused the commit, nothing was changed:\n{done.Output.Trim()}");
+            }
+        }
+        if (main is not null) await Shell.GitOk(repo, "switch", "-q", main);
+        // Read by setup.ps1: the ticket starts from this branch, and not from the main one.
+        else await Shell.GitOk(repo, "config", "forward-factory.start", branch);
     }
 
     /// <summary>The `factory` command that the IDE chat calls. Missing when only a CLI was installed: the preparation adds it.</summary>

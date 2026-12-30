@@ -398,12 +398,19 @@ try {
             # The main branch if known, otherwise the one the user is on.
             $main = @((git symbolic-ref --short -q refs/remotes/origin/HEAD) -replace '^origin/', '') + 'main', 'master' | Where-Object { $_ -and (git rev-parse -q --verify "refs/heads/$_") } | Select-Object -First 1
             if (-not $main) { $main = $from }
+            # The user saved their work on this branch from the page, and wants the ticket to start from it.
+            $chosen = (git config forward-factory.start) -eq $from
+            if ($chosen) { $main = $from }
             Native 'git config' { git config forward-factory.target $main }
             if (git rev-parse -q --verify "refs/heads/$SetupBranch") {
                 Native 'git switch' { git switch -q $SetupBranch }
                 # Already merged, it only has to catch up with the main branch.
                 git merge-base --is-ancestor $SetupBranch $main
                 if ($LASTEXITCODE -eq 0) { Native 'git merge' { git merge -q --ff-only $main } }
+                elseif ($chosen) {
+                    git merge -q --no-edit $main
+                    if ($LASTEXITCODE -ne 0) { git merge --abort; git switch -q $main; throw "$SetupBranch and $main changed the same lines. Merge $SetupBranch into $main yourself, then try again." }
+                }
             }
             else { Native 'git switch' { git switch -q -c $SetupBranch $main } }
             Ok "branch $SetupBranch, created from ${main}: $main is not modified"
