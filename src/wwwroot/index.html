@@ -135,6 +135,8 @@ nav button[aria-current=true]{background:#1b2c47;border-color:transparent;color:
 /* what the agent is doing */
 .acts{list-style:none;margin:12px 0;padding:0;font-size:14px}.acts li{display:flex;gap:12px;justify-content:space-between;padding:5px 0;border-top:1px solid #e8ecf2;color:#47546a}.acts li:first-child{border:0;color:var(--text);font-weight:600}.acts span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.acts time{flex:none;font-variant-numeric:tabular-nums;font-weight:400;color:#536179}
 .spent ul{list-style:none;margin:10px 0 0;padding:0}.spent li{display:grid;grid-template-columns:220px 1fr 90px;gap:12px;align-items:center;padding:4px 0;font-size:14px}.spent i{height:10px;border-radius:5px;background:var(--brand)}.spent b{text-align:right;font-variant-numeric:tabular-nums}@media(max-width:700px){.spent li{grid-template-columns:1fr 90px}.spent i{display:none}}
+/* the context of a ticket */
+.ctx{border:0;padding:0;margin:0 0 16px}.ctx legend{padding:0}.ctx small{display:block;color:var(--dim)}.ctx .box{margin:10px 0 0}.ctx-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.ctx textarea{min-height:90px}.ctx textarea.short{min-height:42px;field-sizing:content;font-family:var(--mono);font-size:13px}.ctx input{margin-top:8px}.ctx .read p{margin:8px 0 0;overflow-wrap:anywhere}.ctx>.row{margin-top:10px}
 /* accept or refuse what the agent added */
 .pickone{display:flex;gap:8px;margin:0 0 10px}.pickone label{display:flex;gap:7px;align-items:center;margin:0;padding:5px 14px;border:1px solid var(--line,#c9d1de);border-radius:8px;background:#fff;cursor:pointer;font-weight:600;font-size:14px}.pickone label:has([value=yes]:checked){border-color:#0c6146;background:#e9f6f0;color:#0c6146}.pickone label:has([value=no]:checked){border-color:#a11d2c;background:#fdeeee;color:#a11d2c}.pickone input{margin:0}
 .pickone.missing{flex-wrap:wrap}.pickone.missing:not(:has(:checked))::after{content:'⚠ Not decided yet: accept or refuse';align-self:center;color:#a11d2c;font-weight:600;font-size:14px}.pickone.missing:not(:has(:checked)) label{border-color:#a11d2c}
@@ -290,6 +292,29 @@ function install(){
 const INTENTS=[['new','New software','From scratch: the factory creates the project'],['change','Existing software','A change or a fix'],['safety','Safety net','Tests on code that has none, without touching it']];
 const TEMPLATES=[['.NET',[['web','Website or web API'],['blazor','Web application with screens (Blazor)'],['console','Command-line tool'],['classlib','Library']]],['Other languages',[['node','TypeScript (Node)'],['python','Python'],['java','Java (Maven)'],['go','Go'],['rust','Rust'],['other','Another language']]]];
 
+/* the context of a ticket: as many texts, paths and links as needed. Each one is read back by the factory as soon as it is typed */
+const CONTEXT={text:['Text','Text','Paste an email, a rule, meeting notes…'],path:['File or folder','Path, one per line','C:\\src\\OldApp\\Billing'],url:['Link','Address, one per line','https://…']};
+function contexts(el,items,repo){
+  const size=b=>b<1000?`${b} characters`:b<1e6?`${Math.round(b/1000)} KB`:`${(b/1e6).toFixed(1)} MB`;
+  const said=r=>r.problem?`<p class="chip bad">✘ ${esc(r.from)}: ${esc(r.problem)}</p>`
+    :`<p><span class="chip ok">✔ ${esc(r.kind==='url'&&r.title?r.title:r.from)}</span><span class="meta">${r.where&&!r.where.startsWith('.factory/')?'already in the project':r.title==='folder'?`${r.files} file${r.files>1?'s':''}, ${size(r.bytes)}`:size(r.bytes)}</span></p>${r.skipped.length?`<p class="meta">${r.skipped.length} left out: ${r.skipped.slice(0,4).map(esc).join(', ')}${r.skipped.length>4?' …':''}</p>`:''}`;
+  const read=async it=>{const n=it.n=(it.n||0)+1,row=()=>el.querySelector(`[data-i="${items.indexOf(it)}"] .read`);
+    if(it.kind==='text'||!it.value.trim()){if(row())row().innerHTML='';return}
+    row().innerHTML='<p class="meta">Reading…</p>';
+    const r=await api('context/check',{repo:repo(),items:[{kind:it.kind,value:it.value,note:it.note}]}).catch(e=>[{from:'',problem:e.message,skipped:[]}]);
+    if(n===it.n&&row())row().innerHTML=r.map(said).join('')};
+  const draw=()=>{el.innerHTML=`<fieldset class="ctx"><legend>Context <span class="meta">optional</span></legend><small>What the agent should start from: a text, an existing folder, a page. Add as many as you need.</small>
+    ${items.map((it,i)=>{const [name,label,hint]=CONTEXT[it.kind];return `<div class="box" data-i="${i}"><div class="ctx-h"><b>${name}</b><button type="button" class="link" data-drop aria-label="Remove this ${name.toLowerCase()}">Remove</button></div>
+      <textarea data-k="value" data-opt aria-label="${label}" ${it.kind==='text'?'':'spellcheck="false" class="short"'} placeholder="${esc(hint)}">${esc(it.value)}</textarea>${it.kind==='text'?'':`<small>${label}.</small><input type="text" data-k="note" data-opt aria-label="What to look at in it" placeholder="What to look at in it (optional)" value="${esc(it.note)}">`}<div class="read" aria-live="polite"></div></div>`}).join('')}
+    <div class="row"><button type="button" data-more aria-expanded="false">+ Add context</button><span class="row" data-kinds hidden>${Object.entries(CONTEXT).map(([k,[name]])=>`<button type="button" data-kind="${k}">${name}</button>`).join('')}</span></div></fieldset>`};
+  const all=()=>items.forEach(read);
+  el.oninput=e=>{const k=e.target.dataset.k;if(k)items[e.target.closest('[data-i]').dataset.i][k]=e.target.value};
+  el.onchange=e=>{if(e.target.dataset.k==='value')read(items[e.target.closest('[data-i]').dataset.i])};
+  el.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+    if('more' in b.dataset){const k=el.querySelector('[data-kinds]');k.hidden=!k.hidden;b.setAttribute('aria-expanded',!k.hidden);if(!k.hidden)k.firstElementChild.focus()}
+    else if(b.dataset.kind){items.push({kind:b.dataset.kind,value:'',note:''});draw();all();el.querySelector(`[data-i="${items.length-1}"] textarea`).focus()}
+    else if('drop' in b.dataset){items.splice(b.closest('[data-i]').dataset.i,1);draw();all();el.querySelector('[data-more]').focus()}};
+  draw();all();return all}
 /* attached messages: for each one, who sees it and what is expected. x.in.xml with x.out.xml: the second is the answer of the first */
 const EXPECT=[['accepted','must be accepted'],['rejected','must be rejected'],['answer','must answer exactly'],['today','must answer as today']];
 function attach(el,files,{shown,fresh,changed}){
@@ -344,6 +369,7 @@ function form(fresh){
   <div data-for="change safety"><label><span>Title</span><input type="text" name="title" maxlength="100" value="${esc(was.title)}"></label></div>
   <div data-for="new change"><label><span>Reference, if the request comes from a tracker</span><input type="text" name="reference" data-opt spellcheck="false" placeholder="PAY-142, AB#2381 or a link" value="${esc(was.reference)}"><small>A Jira key, an Azure DevOps work item or its link. It is shown in the overview and in the test report.</small></label></div>
   <div data-for="new change safety"><label><span id="desclabel"></span><textarea name="description">${esc(was.description)}</textarea><small id="deschelp"></small></label></div>
+  <div data-for="new change safety" id="context"></div>
   <div data-for="change"><label class="check"><input type="checkbox" name="tests" ${was.allowTestChanges?'checked':''}><span>Allow changes to existing tests<small>Only if the ticket changes behaviour that is already tested.</small></span></label></div>
   <details id="cases" class="box" data-for="new change safety" ${was.cases?'open':''}><summary><b>Customer acceptance tests</b> <span class="meta" id="caseshere">optional</span></summary>
   <p class="meta">You or your business analyst already prepared test cases? Give them here. They win over what the agent would invent.</p>
@@ -396,6 +422,9 @@ function form(fresh){
       :k==='safety'?'The tests freeze what the code does today, bugs included.':'Give the limits, the rounding and the error cases. What you do not say becomes an assumption in the spec.'};
   $('[data-off]')?.remove();if($('#fresh'))$('#fresh').onclick=()=>form(true);
   document.querySelectorAll('[name=intent]').forEach(i=>i.onchange=()=>{sync();check()});f.template.onchange=()=>{tools();sync();outs()};f.repo.onchange=check;sync();check();
+  const context=(was.context||[]).map(c=>({...c})),project=()=>f.intent.value==='new'?null:f.repo.value.trim(),reread=contexts($('#context'),context,project);
+  /* a path may be relative to the software, or already in it */
+  f.repo.addEventListener('change',reread);document.querySelectorAll('[name=intent]').forEach(i=>i.addEventListener('change',reread));
   /* the acceptance tests are read back before anything starts */
   const files=[...(was.cases?.files||[])];
   const casesOf=()=>{const v=k=>f[k].value.trim();return v('cover')||v('hidden')||v('folder')||files.length?{files,repo:f.intent.value==='new'?null:v('repo'),cover:v('cover'),hidden:v('hidden'),folder:v('folder'),command:v('command')}:null};
@@ -409,7 +438,7 @@ function form(fresh){
   f.name.addEventListener('change',()=>{f.name.value=codeName(f.name.value);command()});f.template.addEventListener('change',command);f.repo.addEventListener('change',command);document.querySelectorAll('[name=intent]').forEach(i=>i.addEventListener('change',()=>{command();redraw();readCases()}));command();if(was.cases)readCases();
   $('form').onsubmit=ev=>{ev.preventDefault();act($('form .go'),async()=>{
     const v=k=>f[k].value.trim(),refine=f.intent.value==='safety'?null:await offer(v('description'));if(refine===undefined)return;
-    const {ready}=await api('tickets',{intent:f.intent.value,name:codeName(v('name')),parent:v('parent'),template:f.template.value,framework:f.intent.value==='new'&&kit(f.template.value)==='dotnet'?f.framework.value||null:null,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),reference:f.intent.value==='safety'?null:v('reference'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked,merge:f.merge.checked,cases:casesOf(),refine,...Object.fromEntries(['exe','docker','ci'].map(o=>[o,f.intent.value!=='safety'&&!f[o].disabled&&f[o].checked]))});
+    const {ready}=await api('tickets',{intent:f.intent.value,name:codeName(v('name')),parent:v('parent'),template:f.template.value,framework:f.intent.value==='new'&&kit(f.template.value)==='dotnet'?f.framework.value||null:null,build:$('#cmds').hidden?null:v('build'),test:$('#cmds').hidden?null:v('test'),repo:v('repo'),title:f.intent.value==='new'?null:v('title'),description:v('description'),reference:f.intent.value==='safety'?null:v('reference'),allowTestChanges:f.intent.value==='change'&&f.tests.checked,setAside:f.aside.checked,merge:f.merge.checked,cases:casesOf(),context:context.filter(c=>c.value.trim()).map(({kind,value,note})=>({kind,value,note})),refine,...Object.fromEntries(['exe','docker','ci'].map(o=>[o,f.intent.value!=='safety'&&!f[o].disabled&&f[o].checked]))});
     if(ready)return done(ready);
     await load();state.setup.running?waiting():after()})};
 }

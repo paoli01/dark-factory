@@ -4,6 +4,11 @@ What changes for the user, version by version. The version number is shown in th
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor version may change how the factory works.
 
+## 0.9.1 - 2026-12-30
+
+- Context on a ticket: "+ Add context" takes texts, files, folders and links, as many as needed, each with a note on what to look at. The page says at once what the agent will get, and what it will not.
+- The test report lists the files, folders and pages given as context.
+
 ## 0.9.0 - 2026-12-29
 
 First public version.

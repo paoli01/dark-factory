@@ -215,6 +215,24 @@ The agent asks one question at a time, five at most, on the page. One of them is
 
 The step appears in the progress line and in the report, "done" or "ignored". The refined ticket is kept in `.forward-factory/history/<ticket>/ticket.md`.
 
+## Context: what the ticket starts from
+
+An email, the code of an older software, a page of rules: "+ Add context" on a new ticket takes them, for new and existing software. Add as many as you need:
+
+| | What you give | What the agent gets |
+|---|---|---|
+| **Text** | Anything you paste | The text, word for word, in the ticket |
+| **File or folder** | Paths, one per line. In existing software, a path may be relative to it | A copy. What is already in the project is read in place |
+| **Link** | Addresses, one per line | The text of the page, as it was when the ticket was created |
+
+A path or a link takes a note, "What to look at in it". It counts as your words: with "reproduce the rounding rules of this file", the scenarios that come from it are yours. Without such a sentence, a rule found only in the context is an addition of the agent, which you accept or refuse.
+
+The factory reads everything itself, when you type it and when you start: the agent needs neither the network nor access to your other folders. The copies are in `.factory/context/`, outside Git. The test report lists the sources, it does not keep their content.
+
+- **Left out, and the page says so:** files that are not text (Word, PDF and images included), files over 1 MB, files with a secret in them or made to hold one. Folders such as `.git`, `node_modules`, `bin` and `obj` are not read. A folder is limited to 2000 files and 20 MB.
+- **Pages that need a sign-in** (Confluence, SharePoint, Jira) are refused, as are those that only a browser can build: paste their text.
+- What you give is sent to the provider of your agent, like the code. The search for secrets knows the common forms, not all of them.
+
 ## Customer acceptance tests
 
 You or your business analyst already prepared test cases? The "Customer acceptance tests" section of a new ticket takes them, in two families:

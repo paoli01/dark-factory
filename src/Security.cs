@@ -14,6 +14,9 @@ public record SecurityReport(List<SecurityTool> Tools, List<Finding> Findings);
 /// </summary>
 public static class Security
 {
+    /// <summary>A file with a secret in it is not given to the agent as context.</summary>
+    public static bool HasSecret(string text) => Secrets.Any(s => s.Pattern.IsMatch(text));
+
     static readonly (string Rule, string What, Regex Pattern)[] Secrets =
     [
         ("private-key", "private key", new(@"-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY")),

@@ -258,6 +258,9 @@ public class GeminiEngine : Engine
         var factory = Path.Combine(c.Worktree, ".factory");
         var prompt = File.ReadAllText(Path.Combine(factory, "prompt.md"));
         var diff = Path.Combine(factory, "diff.patch");
+        var step = c.Name[(c.Name.IndexOf('-') + 1)..];
+        // To write the spec or refine the idea: everything. To code: what the tasks name. The reviewers judge without it.
+        if (step is "spec" or "clarify" or "code") prompt += Context.Inline(c.Worktree, step == "code");
         return c.ReadOnly && File.Exists(diff) ? $"{prompt}\n\nContent of .factory/diff.patch:\n<diff>\n{File.ReadAllText(diff)}\n</diff>\n" : prompt;
     }
 

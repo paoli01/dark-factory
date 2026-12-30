@@ -32,6 +32,8 @@ public class Clarification
     public required TicketRequest Ticket { get; init; }
     /// <summary>What the acceptance tests add at the end of the ticket.</summary>
     public string Tail { get; init; } = "";
+    /// <summary>What the ticket says of its context: the agent reads it before asking.</summary>
+    public string Context { get; init; } = "";
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public List<ClarifyTurn> Turns { get; set; } = [];
     public List<BriefLine>? Brief { get; set; }
@@ -111,7 +113,7 @@ public class Clarification
     // ---------- what each side brings ----------
 
     /// <summary>Everything the user wrote, to check a quote.</summary>
-    string Words => string.Join('\n', [Ticket.Title, Ticket.Description, Tail, .. Turns.Select(t => t.Answer)]);
+    string Words => string.Join('\n', [Ticket.Title, Ticket.Description, Context, Tail, .. Turns.Select(t => t.Answer)]);
 
     /// <summary>Takes the answer of the agent. Refused with everything that is wrong, for the agent to correct.</summary>
     public void Take(string text)

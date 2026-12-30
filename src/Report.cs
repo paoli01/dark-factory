@@ -137,6 +137,7 @@ public static class Report
         void Fact(string k, string v) { if (v != "") h.Append($"<tr><th>{k}</th><td>{v}</td></tr>"); }
         Fact("Ticket", E(run.Id));
         Fact("Reference", run.Reference is not { } origin ? "" : Uri.TryCreate(origin, UriKind.Absolute, out var link) && link.Scheme is "http" or "https" ? $"<a href='{E(origin)}'>{E(origin)}</a>" : E(origin));
+        Fact("Context given", string.Join("<br>", Context.Sources(run.Description).Select(E)));
         Fact("Branch", $"<code>{E(run.Branch)}</code>, meant for <code>{E(run.Target)}</code>, which was not modified");
         Fact("Spec approved by", approval == "" ? "" : $"{E(approval)}, commit <code>{E(run.SpecCommit[..Math.Min(10, run.SpecCommit.Length)])}</code>");
         if (run.RefusedAdditions.Count > 0) Fact("Refused at approval", "Proposed by the agent, taken out of the spec by the user, neither built nor tested:<br>" + string.Join("<br>", run.RefusedAdditions.Select(E)));

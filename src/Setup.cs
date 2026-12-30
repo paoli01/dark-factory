@@ -109,6 +109,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (Clarification.Open(repo) is { } idea) throw new FactoryException($"An idea is still being refined in this software: '{idea.Ticket.Title}'. Open it in the menu, then finish or discard it.");
         if (Directory.Exists(repo)) await Pipeline.LeaveSetupBranch(repo);
         var prepared = await Prepared(repo);
+        // Read before anything starts: a page that needs a sign-in is said now, not after the project is prepared.
+        await Context.Save(repo, t.Context);
         if (t.Cases is not null && !(prepared && t.Intent == "new"))
         {
             // A result is recorded from the software as it is today, not from the work of an open ticket.
@@ -141,9 +143,10 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         File.Delete(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, ".factory")).FullName, "ticket.md"));
         new Clarification
         {
-            Id = id, Repo = repo, Engine = engines.IdeMode ? Engines.Ide : engines.Current()!.Id, Tail = TestCases.Describe("", t.Cases),
+            Id = id, Repo = repo, Engine = engines.IdeMode ? Engines.Ide : engines.Current()!.Id, Tail = TestCases.Describe("", t.Cases), Context = Context.Describe(repo, t.Context),
             Ticket = t with { Cases = null, Refine = null, Merge = false, SetAside = false },
         }.Save();
+        Context.AttachTo(repo, Context.Describe(repo, t.Context));
         if (!engines.IdeMode) Clarification.Think(id, settings);
         return new(repo, t.Title!, engines.IdeMode ? Prompts.ClarifyChat : null, null, id);
     }
@@ -173,7 +176,8 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
         if (!string.IsNullOrWhiteSpace(t.Reference)) t = t with { Description = t.Description!.Trim() + "\n\nReference: " + t.Reference.Trim().ReplaceLineEndings(" ") };
         if (t.Exe) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a self-contained executable, produced in dist/, that runs without installing anything alongside." };
         if (t.Docker) t = t with { Description = t.Description!.Trim() + "\n\nDelivery: a Dockerfile. Placed at the root, it builds and starts the software, with its dependencies and without any secret. A web application listens on port 8080." };
-        t = t with { Description = TestCases.Describe(t.Description!, t.Cases) + tail };
+        // Before the acceptance tests, which run to the end of the ticket.
+        t = t with { Description = TestCases.Describe(t.Description!.Trim() + Context.Describe(repo, t.Context), t.Cases) + tail };
         var done = t.Merge ? await Finished(repo) : null;
         if (engines.IdeMode)
         {
@@ -181,6 +185,7 @@ public class Setup(Store store, Settings settings, Engines engines, Pipeline pip
             var prompt = await Ide.WriteTicket(new(repo, t.Title!, t.Description!, kind, t.AllowTestChanges, t.SetAside));
             if (done is not null) await Pipeline.Merge(done, repo);
             TestCases.Attach(repo, repo, t.Description!);
+            Context.AttachTo(repo, t.Description!);
             return new(repo, t.Title!, prompt, null);
         }
         if (done is not null) await Pipeline.Merge(done, repo);

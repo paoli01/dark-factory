@@ -183,6 +183,8 @@ app.MapPost("/api/cases/check", (CasesRequest r) =>
     var set = TestCases.Read(r, r.Repo is null);
     return Results.Json(new { cover = set.Cover.Select(c => c.Name), hidden = set.Hidden.Select(c => new { c.Name, c.Expected, c.Exit, c.Rule }), set.Problems, set.Ignored, set.Skipped }, Json.Options);
 });
+// The context of a ticket: what the agent will really get, before anything starts.
+app.MapPost("/api/context/check", async (ContextRequest r) => Results.Json(await Context.Check(r), Json.Options));
 app.MapGet("/api/cases", async (string? template, string? name, string? repo) =>
 {
     var there = Path.IsPathFullyQualified(repo ?? "") && Directory.Exists(repo) ? await TestCases.Load(repo!, null) : null;

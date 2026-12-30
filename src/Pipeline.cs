@@ -27,6 +27,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
             Kind = t.Kind, AllowTestChanges = t.AllowTestChanges, Engine = engine.Id, Timed = true,
         };
         store.Save(run);
+        Context.Keep(run.Repo, store.Dir(run), run.Description);
         Start(run, async ct => { await Prepare(run, ct); await WriteSpec(run, null, ct); });
         return run;
     }
@@ -154,6 +155,7 @@ public partial class Pipeline(Store store, Agent agent, Engines engines)
         Directory.CreateDirectory(Path.GetDirectoryName(wt)!);
         await Shell.GitOk(run.Repo, "worktree", "add", "-b", run.Branch, wt, run.BaseCommit);
         TestCases.Attach(run.Repo, wt, run.Description);
+        Context.Attach(Path.Combine(store.Dir(run), "context"), wt, run.Description);
         await ExcludeFactoryDir(wt);
 
         // A red baseline would make the agent repair failures unrelated to the ticket.
