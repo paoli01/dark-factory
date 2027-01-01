@@ -28,9 +28,9 @@ flowchart LR
     H1 -->|frozen| C[Code and tests]
     C --> K[Gates: zones, tests, test quality,<br/>security, traceability, golden master]
     K -->|red| C
-    K --> R[Review by a<br/>separate session]
-    R -->|FAIL| C
-    R -->|PASS| P{You sign<br/>the evidence}
+    K --> RV[Review by a<br/>separate session]
+    RV -->|FAIL| C
+    RV -->|PASS| P{You sign<br/>the evidence}
     P -->|sent back| C
     P -->|signed| O[Your PR, then<br/>acceptance testing]
 ```
