@@ -1,0 +1,22 @@
+flowchart TB
+    I[Idea] --> R{Refine it?}
+    R -->|yes| Q[Questions, then a brief<br/>BMAD]
+    R -->|ignore| T[Ticket]
+    Q --> T
+    T --> E{Existing code?}
+    E -->|new| B[Framing<br/>lightweight BMAD]
+    E -->|existing| Z[Green baseline<br/>zones]
+    B --> S[OpenSpec spec]
+    Z --> S
+    S --> G[Review without<br/>context, EGM]
+    G -->|gaps| S
+    G --> H1{You approve<br/>the spec}
+    H1 -->|correction| S
+    H1 -->|frozen| C[Code and tests]
+    C --> K[Gates: zones, tests, test quality,<br/>security, traceability, golden master]
+    K -->|red| C
+    K --> RV[Review by a<br/>separate session]
+    RV -->|FAIL| C
+    RV -->|PASS| P{You sign<br/>the evidence}
+    P -->|sent back| C
+    P -->|signed| O[Your PR, then<br/>acceptance testing]

@@ -10,30 +10,11 @@ It runs on your machine, with the agent you already have: GitHub Copilot, Claude
 
 > **Status: early release.** A complete ticket, from the request to the signed evidence, has been delivered on new software with a real Copilot chat in VS Code, then a second one on the same project. Existing software that never saw the factory has not been tried on a real project yet. With the Claude Code, Codex and Gemini CLIs, the full flow has been validated on Linux with a fake model, and in simulation for Copilot CLI: it has not been tested against their real models yet.
 
-```mermaid
-flowchart LR
-    I[Idea] --> R{Refine it?}
-    R -->|yes| Q[Questions, then a brief<br/>BMAD]
-    R -->|ignore| T[Ticket]
-    Q --> T
-    T --> E{Existing code?}
-    E -->|new| B[Framing<br/>lightweight BMAD]
-    E -->|existing| Z[Green baseline<br/>zones]
-    B --> S[OpenSpec spec]
-    Z --> S
-    S --> G[Review without<br/>context, EGM]
-    G -->|gaps| S
-    G --> H1{You approve<br/>the spec}
-    H1 -->|correction| S
-    H1 -->|frozen| C[Code and tests]
-    C --> K[Gates: zones, tests, test quality,<br/>security, traceability, golden master]
-    K -->|red| C
-    K --> RV[Review by a<br/>separate session]
-    RV -->|FAIL| C
-    RV -->|PASS| P{You sign<br/>the evidence}
-    P -->|sent back| C
-    P -->|signed| O[Your PR, then<br/>acceptance testing]
-```
+<p align="center">
+  <img src="docs/flow.png" alt="Forward Factory flow: idea, optional refining, ticket, spec reviewed without context, your approval, code and tests, gates, review by a separate session, your signature, your pull request" width="440">
+</p>
+
+The source of this diagram is [`docs/flow.mmd`](docs/flow.mmd) (Mermaid). To redraw it: `mmdc -i docs/flow.mmd -o docs/flow.png -c docs/flow.mermaid.json -w 900 -s 2 -b white`.
 
 ## Getting started without a terminal
 
